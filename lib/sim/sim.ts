@@ -1,0 +1,1205 @@
+import { Rng, angDiff, clamp, smooth } from "./rng.ts";
+import { D, HOSPITAL, LABOR, LANE, NC, ND, NW, Terrain, W, WORKS } from "./terrain.ts";
+import type { Kind, Trench } from "./terrain.ts";
+import type { Battalion, Company, Ev, FireMode, Form, Objective, Order, OrderKind, Route, Side, Soldier, Step, Surface } from "./types.ts";
+import { Commander } from "./commander.ts";
+import { MedCorps } from "./medics.ts";
+import { AMMO, RUNNERS, SLOTS, Supply } from "./supply.ts";
+import { Artillery } from "./artillery.ts";
+import { CAV, Cavalry, RIDE, gait } from "./cavalry.ts";
+import { Wild } from "./wild.ts";
+import { planTrench } from "./plan.ts";
+import type { Seg, TrenchPlan } from "./plan.ts";
+
+export const DT = 0.05;
+export const EYE = [1.55, 1.0, 0.4], TALL = [1.7, 1.15, 0.45];
+/** Minié raiada (Brasil) x mosquete de alma lisa (Paraguai): alcance contra ímpeto. */
+export const ARMS = [
+  { range: 260, p0: 0.084, fall: 75, reload: 10, pref: 115, assault: 26, melee: 0.9, mor: 80 },
+  { range: 125, p0: 0.3, fall: 40, reload: 10.5, pref: 52, assault: 38, melee: 1.3, mor: 93 },
+] as const;
+/** Arma de cada tropa. */
+export const arm = (c: Company) => (c.cav ? CAV : ARMS[c.side]);
+const tall = (s: Soldier) => (s.up ? 2.5 : TALL[s.pose]); // homem a cavalo é alvo alto
+const BULLET = 240; // m/s
+/** Comando: segundos até um sargento assumir, duração da chamada do capitão e intervalo entre chamadas. */
+export const LEAD = { wait: 20, call: 18, rest: 45, near: 35 } as const;
+export const CRAWL = 3.6;
+/** A vaga ainda pede trabalho? Ao desmanchar, é o que falta tapar. */
+const todo = (t: Trench, q?: { p: number }) => !!q && (t.raze ? q.p > 0 : q.p < 1);
+const HC = 4, HW = Math.ceil(W / HC), HD = Math.ceil(D / HC);
+const fwd = (h: number): [number, number] => [Math.sin(h), Math.cos(h)];
+
+export class Sim {
+  t = 0; ter: Terrain; rng: Rng; men: Soldier[] = []; cos: Company[] = []; bats: Battalion[] = [];
+  objs: Objective[]; score: [number, number] = [0, 0]; winner: Side | -1 = -1; reason = ""; endless = false; private musterT = 0;
+  events: Ev[] = []; known: [Soldier[], Soldier[]] = [[], []];
+  player: Side | -1; commanders: Commander[] = [];
+  med: [MedCorps, MedCorps]; supply: [Supply, Supply]; wild: Wild; art: Artillery; cav: Cavalry;
+  private bullets: { t: number; hit: Soldier | null; by: Soldier; x: number; y: number; z: number; nx: number; nz: number; dx: number; dz: number; on: Surface }[] = [];
+  readonly goal = 1000;
+  private grid: Soldier[][] = Array.from({ length: HW * HD }, () => []);
+  private slowT = 0; private jobs: (() => void)[] = []; finished = 0; crawledIn = 0;
+
+  constructor(player: Side | -1 = 0, seed = 1866) {
+    this.player = player; this.rng = new Rng(seed * 7 + 13); this.ter = new Terrain(1866);
+    this.objs = ([["Fosso de Mallet", 260, 268], ["Elevação central", 250, 174], ["Picada do Potrero Pires", 122, 208], ["Palmar de Yataí", 405, 205], ["Passo do Estero", 280, 82]] as const)
+      .map(([name, x, z], id) => ({ id, name, x, z, owner: id === 0 ? 0 : id === 4 ? 1 : -1, prog: 0, taker: -1 }) as Objective);
+    this.addBattalion(0, "4º de Infantaria", "4º Inf.", 150, 318, Math.PI);
+    this.addBattalion(0, "6º de Infantaria", "6º Inf.", 262, 306, Math.PI);
+    this.addBattalion(0, "11º de Voluntários da Pátria", "11º V.P.", 372, 316, Math.PI);
+    this.addBattalion(1, "Batalhão 6", "Bat. 6", 92, 26, 0);
+    this.addBattalion(1, "Batalhão 40", "Bat. 40", 270, 22, 0);
+    this.addBattalion(1, "Batalhão 7", "Bat. 7", 420, 26, 0);
+    this.addBattalion(0, "Engenheiros", "Btl. de Eng.", 312, 328, Math.PI, true);
+    this.addBattalion(1, "Sapadores", "Btl. de Sap.", 345, 18, 0, true);
+    this.addBattalion(0, "Cavalaria", "Rgt. de Cav.", 448, 338, Math.PI, false, true);
+    this.med = [0, 1].map((k) => {
+      const side = k as Side, t = this.bats[side * 3].co[0];
+      const c: Company = { ...t, id: -1 - side, name: "Corpo de Saúde", b: { ...t.b, id: -1, name: "Corpo de Saúde", short: "Saúde", co: [] }, men: [], trench: null, threats: [], status: "De prontidão" };
+      for (let i = 0; i < 24; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, rank: 0, hp: 1, seed: this.rng.next() }; c.men.push(s); this.men.push(s); }
+      return new MedCorps(this, side, c);
+    }) as [MedCorps, MedCorps];
+    this.supply = [0, 1].map((k) => {
+      const side = k as Side, t = this.bats[side * 3].co[0];
+      const c: Company = { ...t, id: -3 - side, name: "carregador", b: { ...t.b, id: -2, name: "Suprimentos", short: "trem de suprimentos", co: [] }, men: [], trench: null, threats: [], status: "" };
+      for (let i = 0; i < SLOTS + RUNNERS; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, runner: i >= SLOTS, rank: 0, st: "gone", seed: this.rng.next() }; c.men.push(s); this.men.push(s); }
+      const q = new Supply(this, side, c); for (let i = 0; i < 4; i++) q.create(); q.hire(); q.hire(); return q;
+    }) as [Supply, Supply];
+    this.wild = new Wild(this.ter, seed);
+    { // La Hitte raiados na lombada; do outro lado, peças lisas que cobrem o passo do estero
+      const at = [[{ x: 238, z: 289 }, { x: 284, z: 289 }, { x: 330, z: 290 }], [{ x: 150, z: 24 }, { x: 318, z: 22 }, { x: 370, z: 22 }]], pool: Soldier[] = [];
+      for (const side of [0, 1] as Side[]) {
+        const t = this.bats[side * 3].co[0], c: Company = { ...t, id: -5 - side, name: "Guarnição", b: { ...t.b, id: -3, name: "Artilharia", short: "Artilharia", co: [] }, men: [], trench: null, threats: [], queue: [], works: [], status: "" };
+        for (let i = 0; i < 30; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, gunner: true, rank: 0, st: "gone", name: this.men.length * 7 + side, seed: (i * 0.381966 + 0.17) % 1 }; c.men.push(s); this.men.push(s); pool.push(s); }
+      }
+      this.art = new Artillery(this, pool, at, seed);
+    }
+    this.cav = new Cavalry(this);
+    for (const s of [0, 1] as Side[]) if (s !== player) this.commanders.push(new Commander(this, s));
+  }
+
+  private addBattalion(side: Side, name: string, short: string, x: number, z: number, face: number, eng = false, cav = false) {
+    const b: Battalion = { id: this.bats.length, side, name, short, co: [], task: "", tx: x, tz: z, taskT: 0, reserveT: 0, n0: 0, eng, cav };
+    this.bats.push(b);
+    const per = eng ? (side ? 16 : 12) : side === 0 ? 24 : 40, count = eng || cav ? 2 : 4, r = this.rng, lx = Math.cos(face), lz = -Math.sin(face);
+    for (let k = 0; k < count; k++) {
+      const o = (k - (count - 1) / 2) * (cav ? 34 : 22), gx = x + lx * o, gz = z + lz * o;
+      const c: Company = {
+        id: this.cos.length, side, b, name: cav ? `${k + 1}º Esq.` : `${k + 1}ª Cia.`, men: [], n0: per, order: { k: "hold", x: gx, z: gz, face, width: 0, tc: null, via: null }, role: "",
+        form: "linha", cur: "linha", fire: "livre", volleyT: 0, gx, gz, h: face, flow: null, moving: false, lag: 0, stage: "", sec: [0, 0], boundT: 0, stageT: 0,
+        trench: null, layoutN: -1, tickT: r.next(), cx: gx, cz: gz, active: per, routing: 0, sup: 0, loaded: 1, cd: 1e9, tx: 0, tz: 0, threats: [], flank: 0, ratio: 1, eSup: 0, officer: true, cap: null, leadT: 0, mor: ARMS[side].mor, fat: 0, shaky: false, warnT: -99, past: [], alarm: -99, rallyT: -99, rallyN: 0, queue: [], works: [], status: "Em posição", orderT: 0, chargeT: -99, noTrench: 0, route: null, used: [], trail: [], tail: 0, dug: false, resume: null, flowReq: null, direct: false, dirT: 0, trav: 0, eng, cav, up: cav, from: { x: gx, z: gz }, gunT: null,
+      };
+      for (let i = 0; i < per; i++) {
+        const s: Soldier = {
+          id: this.men.length, side, c, sec: (i % 2) as 0 | 1, rank: i === 0 ? 1 : i === 1 && k === 1 && !eng ? 2 : 0, x: gx + i * 0.1, z: gz, px: gx, pz: gz, face, pface: face, v: 0,
+          st: "ok", act: "idle", pose: 0, hp: 1, load: 1, sup: 0, mor: ARMS[side].mor, fat: 0, skill: r.range(0.75, 1.25), brave: clamp(r.range(0.2, 0.95) + (side ? 0.12 : 0), 0, 1),
+          ox: 0, oz: 0, station: -1, at: 0, back: 0, gx, gz, pace: 1.6, cvx: NaN, cvz: 0, coverT: 0, thinkT: r.next() * 0.5, aimT: 0, meleeT: 0, workT: 0, bleed: 0,
+          target: null, foe: null, help: null, helper: null, attackers: 0, spotT: -99, fireT: -99, hitT: -99, kills: 0, run: 0, seed: r.next(), medic: false, carrier: null, lift: 0, stab: false, recT: 0, away: false, cover: 0, crawl: false, low: false, fin: null, hits: 0, scar: 0, hurt: 0, tours: 0, name: this.men.length * 7 + side, up: false, horse: null, gun: null, gib: 0, burn: 0, char: 0, ammo: AMMO, box: null, rest: 0, mood: 0, hx: 0, hz: 0, porter: false, runner: false, gunner: false, peek: 0, peekT: -9, hide: 1, dry: 0, wx: 0, wz: 0, wT: -1, dx: 0, dz: 0,
+        };
+        c.men.push(s); this.men.push(s);
+      }
+      c.cap = c.men[0]; this.layout(c);
+      for (const s of c.men) { const [sx, sz] = this.slot(s); s.x = s.px = s.gx = sx; s.z = s.pz = s.gz = sz; }
+      b.co.push(c); this.cos.push(c); b.n0 += per;
+    }
+  }
+
+  msg(side: Side | -1, text: string, x = 0, z = 0) { this.events.push({ k: "msg", side, text, x, z, t: this.t }); }
+  near(x: number, z: number, r: number, fn: (s: Soldier, d: number) => void) {
+    const a = Math.max(0, ((x - r) / HC) | 0), b = Math.min(HW - 1, ((x + r) / HC) | 0), c = Math.max(0, ((z - r) / HC) | 0), d = Math.min(HD - 1, ((z + r) / HC) | 0);
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) for (const s of this.grid[j * HW + i]) { const q = Math.hypot(s.x - x, s.z - z); if (q <= r) fn(s, q); }
+  }
+  /** Exposição de um ponto às ameaças conhecidas da companhia (0 = defilada total). */
+  exposure(c: Company, x: number, z: number, height: number) {
+    let e = 0; const y = this.ter.at(x, z);
+    for (const t of c.threats) e = Math.max(e, this.ter.vis(t.x, t.z, this.ter.at(t.x, t.z) + 1.4, x, z, y, height));
+    return e;
+  }
+
+  exposed(eyes: { x: number; z: number }[], x: number, z: number, height: number) { let e = 0; const y = this.ter.at(x, z); for (const t of eyes) e = Math.max(e, this.ter.vis(t.x, t.z, this.ter.at(t.x, t.z) + 1.4, x, z, y, height)); return e; }
+
+  // ---------- ordens ----------
+  order(c: Company, k: OrderKind, x: number, z: number, o: { face?: number | null; width?: number; tc?: Company | null; via?: { x: number; z: number } | null; form?: Form; role?: Company["role"]; seg?: Seg; kind?: Kind; on?: Trench } = {}) {
+    if (this.later !== null && !o.seg && this.busy(c)) { if (c.queue.length < 8) c.queue.push({ k, x: clamp(x, 6, W - 6), z: clamp(z, 6, D - 6), task: this.later, o: { face: o.face, width: o.width, tc: o.tc, via: o.via, form: o.form, role: o.role } }); return; }
+    c.gunT = null; if (c.cav && c.up && k === "entrench") this.cav.ride(c, false); // a cavalo não se cava
+    const left = c.trench;
+    x = clamp(x, 6, W - 6); z = clamp(z, 6, D - 6);
+    const ord: Order = { k, x, z, face: o.face ?? null, width: o.width ?? 0, tc: o.tc ?? null, via: o.via ?? null };
+    c.order = ord; c.role = o.role ?? ""; if (o.form) c.form = o.form;
+    c.stage = k === "attack" ? "approach" : ""; c.stageT = 0; c.sec = [0, 0]; c.boundT = 3; c.orderT = this.t; c.trench = null; c.route = null; c.used = []; c.trail = []; c.tail = 0; c.resume = null;
+    for (const s of c.men) { s.station = -1; s.cvx = NaN; s.coverT = 0; s.rest = 0; s.box = null; if (s.help && k !== "hold" && k !== "entrench") this.dropHelp(s); }
+    if (k === "charge") {
+      c.moving = false; c.direct = false; c.chargeT = this.t; c.from = { x: c.cx, z: c.cz }; this.events.push({ k: "horn", side: c.side, x: c.cx, z: c.cz });
+      for (const s of c.men) if (s.st === "ok") { s.mor = Math.min(100, s.mor + 14); s.sup *= 0.4; }
+      return;
+    }
+    c.gx = c.cx; c.gz = c.cz; c.direct = false; // parte de onde a tropa está
+    const face = o.face ?? (Math.hypot(x - c.gx, z - c.gz) > 8 ? Math.atan2(x - c.gx, z - c.gz) : c.h);
+    ord.face = k === "retreat" ? c.h : face;
+    if (k === "entrench" || (k === "hold" && !c.up)) {
+      const kind = o.kind ?? 0, old = o.on ?? this.ter.trenches.find((t) => {
+        if (k === "entrench" ? t.kind !== kind : t.kind > 1) return false;
+        const m = t.st[t.st.length >> 1];
+        return Math.hypot(m.x - x, m.z - z) < (o.seg ? 4 : 9) && Math.abs(angDiff(t.face, face)) < 1 && !this.cos.some((q) => q !== c && q.trench === t && q.active > 0);
+      });
+      if (old) c.trench = old;
+      else if (k === "entrench") {
+        const n = clamp(c.active, 8, 28);
+        if (o.seg) c.trench = this.ter.addSeg(c.side, o.seg.a, o.seg.b, face, o.seg.n, kind); else
+        c.trench = this.ter.addTrench(c.side, x, z, face, n, clamp(o.width ? o.width / n : 1.25, 0.9, 1.9));
+      }
+    }
+    if (left && left !== c.trench && this.ter.done(left) < 0.02 && !this.cos.some((q) => q.trench === left)) this.removeTrench(left); // ordem desfeita antes da primeira pá
+    const via = ord.via;
+    this.march(c, via ? via.x : x, via ? via.z : z, !!via);
+    c.layoutN = -1;
+  }
+  private later: string | null = null;
+  private busy(c: Company) { return c.queue.length > 0 || c.moving || (c.order.k !== "hold" && c.order.k !== "move"); }
+  /** Dá ordens que só começam quando a companhia cumprir as que já tem. */
+  after(task: string, fn: () => void) { this.later = task; fn(); this.later = null; }
+  /** Onde a companhia estará quando chegar a vez de uma nova ordem. */
+  private spot(c: Company) { if (this.later === null || !this.busy(c)) return { x: c.cx, z: c.cz }; const q = c.queue[c.queue.length - 1] ?? c.order; return { x: q.x, z: q.z }; }
+  /** Passa à próxima ordem da fila, quando a atual acabou e não há inimigo em cima. */
+  private advance(c: Company): boolean {
+    const q: Step | undefined = c.queue[0], o = c.order; if (!q || c.works.length || c.moving || (o.k !== "hold" && o.k !== "move") || c.trench?.want || c.sup > 0.35 || (q.k === "move" && c.cd < 60)) return false;
+    if (c.role === "reserva" && c.b.co.some((b) => b !== c && b.active > 0 && (b.order.k === "attack" || b.order.k === "charge"))) return false; // a reserva espera o ataque acabar
+    c.queue.shift(); if (c.b.task !== q.task) { c.b.task = q.task; c.b.taskT = this.t; c.b.reserveT = 0; }
+    this.order(c, q.k, q.x, q.z, { ...q.o, tc: q.o.tc?.active ? q.o.tc : null }); return true;
+  }
+  private march(c: Company, x: number, z: number, stealth = false) {
+    if (c.direct) { c.direct = false; c.gx = c.cx; c.gz = c.cz; }
+    const R = (c.route = this.corridor(c, x, z)); c.trav = 0; for (const s of c.men) { s.hx = s.x - c.gx; s.hz = s.z - c.gz; }
+    if (R && this.inside(c, R.t)) { // já está na vala: quem está mais perto da saída puxa a fila, sem recuar ninguém
+      const L = Math.hypot(R.b.x - R.a.x, R.b.z - R.a.z) || 1, ux = (R.b.x - R.a.x) / L, uz = (R.b.z - R.a.z) / L, q = c.men.filter((s) => s.st === "ok" && !s.away).map((s) => (s.x - R.a.x) * ux + (s.z - R.a.z) * uz), hi = Math.min(L, Math.max(...q)), lo = Math.min(...q);
+      c.trail = []; for (let k = lo; k <= hi; k += 0.5) c.trail.push({ x: R.a.x + ux * k, z: R.a.z + uz * k }); c.gx = R.a.x + ux * hi; c.gz = R.a.z + uz * hi; R.in = true; c.h = Math.atan2(ux, uz); c.flow = null; c.flowReq = null; c.moving = true; c.cur = "fila"; this.layout(c); return;
+    }
+    if (!R && !c.order.via && c.order.k !== "charge" && this.straight(c, x, z, stealth && c.threats.length ? 40 : 75)) { this.goDirect(c, x, z); return; }
+    c.flow = null; c.flowReq = R ? { x: R.a.x, z: R.a.z, stealth } : { x, z, stealth };
+    c.moving = Math.hypot(x - c.gx, z - c.gz) > 2.5;
+    if (!c.moving && c.order.face !== null) c.h = c.order.face;
+  }
+  private inside(c: Company, t: Trench) { let n = 0, k = 0; for (const s of c.men) if (s.st === "ok" && !s.away) { k++; if (this.ter.onTrench(t, s.x, s.z)) n++; } return k > 0 && n > k * 0.6; }
+  /** Perto e sem brejo nem mata fechada no meio: não é preciso formar coluna. */
+  private straight(c: Company, x: number, z: number, max: number) {
+    const L = Math.hypot(x - c.cx, z - c.cz); if (L > max) return false;
+    for (let q = 4; q < L; q += 4) if (this.ter.speedAt(c.cx + ((x - c.cx) * q) / L, c.cz + ((z - c.cz) * q) / L) < 0.5) return false;
+    return c.order.k === "attack" || this.ter.crosses(c.cx, c.cz, x, z, c.side) < 18; // não desfila diante dos canos da própria linha
+  }
+  /** Cada homem sai de onde está, em linha reta, para a vaga que terá no destino. */
+  private goDirect(c: Company, x: number, z: number) {
+    const L = Math.hypot(x - c.cx, z - c.cz); c.route = null; c.flow = null; c.flowReq = null; c.tail = 0; c.trail = []; c.gx = x; c.gz = z; c.h = c.order.face ?? c.h; c.moving = c.direct = L > 2.5 || !!c.trench; c.dirT = this.t + L * 0.9 + 20;
+    c.cur = c.stage === "fight" ? "atiradores" : c.form; this.layout(c); for (const s of c.men) s.thinkT = Math.min(s.thinkT, s.seed * 0.45);
+  }
+  private arrive(c: Company) { c.direct = false; c.moving = false; c.h = c.order.face ?? c.h; c.layoutN = -1; c.tickT = Math.min(c.tickT, 0.1); for (const s of c.men) s.coverT = 0; }
+  private threatPoints(side: Side, n: number) {
+    return this.cos.filter((q) => q.side !== side && q.active > 5 && this.seen(q, side)).sort((a, b) => b.active - a.active).slice(0, n).map((q) => ({ x: q.cx, z: q.cz }));
+  }
+  seen(q: Company, side: Side, within = 12) { return side !== q.side && q.men.some((s) => s.st === "ok" && this.t - s.spotT < within); }
+
+  /** Ordem de batalhão: o major reparte o esforço em fixação, flanco e reserva. */
+  /** Há trincheira no caminho? Andar por dentro dela vale mais que andar a descoberto, sobretudo com inimigo à vista. */
+  private corridor(c: Company, x: number, z: number): Route | null {
+    const L = Math.hypot(x - c.gx, z - c.gz); if (L < 14 || c.up) return null;
+    const hot = c.threats.length || c.sup > 0.05;
+    const P = this.ter.route(c.gx, c.gz, x, z, hot ? 0.2 : 0.3, (t) => {
+      if (c.used.includes(t.id)) return 1e6; let foes = 0; for (const e of this.known[c.side]) if (this.ter.onTrench(t, e.x, e.z)) foes++;
+      if (this.ter.onTrench(t, c.gx, c.gz, 3)) { const l = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z); if (Math.abs((t.b.x - t.a.x) * (x - c.gx) + (t.b.z - t.a.z) * (z - c.gz)) / (l * L) < 0.5) return 1e6; } // destino de lado: sai por cima do parapeito, não pela ponta
+      return foes * (c.order.k === "attack" ? 0.4 : 4);
+    });
+    let pr: { x: number; z: number; t: Trench | null } = { x: c.gx, z: c.gz, t: null };
+    for (const p of P) { if (p.t && p.t === pr.t && Math.hypot(p.x - pr.x, p.z - pr.z) >= 7) { const k = p.t.kind < 2 ? -LANE : 0, fx = Math.sin(p.t.face) * k, fz = Math.cos(p.t.face) * k; return { t: p.t, a: { x: pr.x + fx, z: pr.z + fz }, b: { x: p.x + fx, z: p.z + fz }, in: false }; } pr = p; } // por trás de quem já a guarnece
+    return null;
+  }
+  /** Vai a um ponto preferindo as valas; o caminho é revisto a cada segundo. */
+  via(s: Soldier, x: number, z: number) {
+    if (Math.hypot(x - s.x, z - s.z) < 9) { s.gx = x; s.gz = z; s.wT = -1; return; }
+    if (this.t > s.wT || Math.hypot(s.dx - x, s.dz - z) > 3 || Math.hypot(s.wx - s.x, s.wz - s.z) < 1) { const P = this.ter.route(s.x, s.z, x, z, 0.3), p = P.map((q) => (q.t && q.t.kind < 2 ? { x: q.x - Math.sin(q.t.face) * LANE, z: q.z - Math.cos(q.t.face) * LANE } : q)).find((q) => Math.hypot(q.x - s.x, q.z - s.z) > 1.2) ?? { x, z }; s.wx = p.x; s.wz = p.z; s.wT = this.t + 1 + s.seed * 0.5; s.dx = x; s.dz = z; }
+    s.gx = s.wx; s.gz = s.wz;
+  }
+  private takeTrench(c: Company, t: Trench) {
+    if (c.up) return;
+    if (this.cos.some((q) => q !== c && q.side === c.side && q.trench === t && q.active > 0)) return;
+    c.trench = t; c.layoutN = -1; for (const s of c.men) s.cvx = NaN;
+  }
+  /** Manda reforçar a trincheira com sacos de areia. Vazia, a companhia indicada (ou a livre mais próxima) vai até ela. */
+  improve(t: Trench, side: Side, pick: Company | null = null): Company | null {
+    if (t.up >= 1 || t.raze) return null; const m = t.st[t.st.length >> 1];
+    let c = this.cos.find((q) => q.side === side && q.active > 0 && q.trench === t) ?? null;
+    if (!c) {
+      if (this.cos.some((q) => q.side !== side && q.active > 0 && q.trench === t && this.seen(q, side))) return null;
+      c = pick?.active ? pick : this.cos.filter((q) => q.eng && q.side === side && q.active > 3 && !q.moving && !q.trench && Math.hypot(q.cx - m.x, q.cz - m.z) < 140)[0] ?? this.cos.filter((q) => q.side === side && q.active > 5 && !q.trench && q.order.k !== "charge" && q.stage !== "fight").sort((a, b) => Math.hypot(a.cx - m.x, a.cz - m.z) - Math.hypot(b.cx - m.x, b.cz - m.z))[0] ?? null;
+      if (!c) return null; c.queue = []; this.order(c, "hold", m.x, m.z, { face: t.face }); this.takeTrench(c, t);
+    }
+    t.want = true; return c;
+  }
+  /** Tropa mais indicada para uma obra: a indicada, senão engenheiros livres, senão a companhia livre mais próxima. */
+  private hand(t: Trench, side: Side, pick: Company[], dig: boolean): Company | null {
+    const m = t.st[t.st.length >> 1], d = (c: Company) => Math.hypot(c.cx - m.x, c.cz - m.z), by = (L: Company[]) => L.sort((a, b) => d(a) - d(b))[0] as Company | undefined, can = (c: Company) => c.side === side && c.active > 0 && (c.eng || t.kind === 0 || (!dig && t.kind === 1));
+    const own = pick.filter(can); if (own.length) return by(dig && own.some((c) => c.eng) ? own.filter((c) => c.eng) : own)!;
+    const free = this.cos.filter((c) => can(c) && c.active > 3 && !c.moving && c.order.k !== "charge" && c.stage !== "fight" && (!c.trench || c.trench === t));
+    return (dig ? by(free.filter((c) => c.eng && d(c) < 160)) : by(free.filter((c) => !c.eng))) ?? by(free) ?? null;
+  }
+  holder(t: Trench) { return this.cos.find((c) => c.trench === t && c.active > 0) ?? null; }
+  /** Entrega uma obra a uma companhia: termina o que falta e, se for abrigo, guarnece. Quem estava lá cede o lugar. */
+  assign(t: Trench, side: Side, pick: Company[] = []): Company | null {
+    const was = this.holder(t), dig = this.ter.done(t) < 1; if ((was && was.side !== side) || (!dig && t.kind > 1)) return null; const c = this.hand(t, side, pick, dig); if (!c) return null;
+    t.raze = false; if (was === c && !c.moving) { c.order.k = dig ? "entrench" : c.order.k; return c; }
+    if (was) { was.trench = null; was.noTrench = this.t + 30; } this.post(c, t, dig);
+    if (was && was !== c) this.order(was, "hold", was.cx - Math.sin(t.face) * 9, was.cz - Math.cos(t.face) * 9, { face: t.face }); return c;
+  }
+  /** Esquece as obras traçadas que ainda não saíram do papel. */
+  dropWorks(c: Company, keep?: Trench) { const L = c.works; c.works = []; for (const t of L) if (t !== keep && this.ter.trenches.includes(t) && this.ter.done(t) < 0.02 && !this.holder(t)) this.removeTrench(t); }
+  /** Começa a próxima obra traçada. */
+  private nextWork(c: Company): boolean {
+    for (let t = c.works.shift(); t; t = c.works.shift()) { if (!this.ter.trenches.includes(t) || this.ter.done(t) >= 1 || t.raze || this.holder(t)) continue; const m = t.st[t.st.length >> 1]; c.b.task = "entrench"; this.order(c, "entrench", m.x, m.z, { face: t.face, on: t, kind: t.kind }); return true; }
+    return false;
+  }
+  private post(c: Company, t: Trench, dig: boolean) { this.dropWorks(c, t); c.queue = []; const m = t.st[t.st.length >> 1]; this.order(c, dig ? "entrench" : "hold", m.x, m.z, { face: t.face, on: t, kind: t.kind }); }
+  /** O Fosso de Mallet já estava lá: não se desmancha. */
+  fixed(t: Trench) { return t.st.every((q) => !q.cells.length); }
+  /** Manda tapar a vala ou desfazer a obra. O que ainda não saiu do papel some na hora. */
+  raze(t: Trench, side: Side, pick: Company[] = []): Company | "gone" | null {
+    const was = this.holder(t); if (this.fixed(t) || (was && was.side !== side)) return null;
+    if (this.ter.done(t) < 0.03) { this.removeTrench(t); return "gone"; }
+    const c = was && !pick.length ? was : this.hand(t, side, pick, true); if (!c) return null; this.ter.stripBags(t); t.raze = true; this.ter.navDirty = true;
+    if (was !== c) { if (was) { was.trench = null; was.layoutN = -1; was.noTrench = this.t + 30; } this.post(c, t, true); } else c.order.k = "entrench"; return c;
+  }
+  removeTrench(t: Trench) {
+    this.ter.remove(t); for (const c of this.cos) if (c.works.includes(t)) c.works = c.works.filter((q) => q !== t); for (const q of this.supply) for (const b of q.boxes) if (b.trench === t) b.trench = null;
+    for (const c of this.cos) {
+      if (c.trench === t) { c.trench = null; c.layoutN = -1; c.gx = c.cx; c.gz = c.cz; for (const s of c.men) { s.station = -1; s.cvx = NaN; } if (c.active) { c.order.k = "hold"; c.order.x = c.cx; c.order.z = c.cz; c.moving = c.direct = false; } }
+      if (c.route?.t === t) { c.route = null; if (c.moving) this.march(c, c.order.x, c.order.z); }
+    }
+  }
+  /** Manda uma companhia guarnecer uma trincheira escolhida. */
+  occupy(c: Company, t: Trench) { const m = t.st[t.st.length >> 1]; this.order(c, "hold", m.x, m.z, { face: t.face }); this.takeTrench(c, t); }
+  orderBat(b: Battalion, k: OrderKind, x: number, z: number, o: { face?: number; width?: number; tc?: Company | null; form?: Form; only?: Company[] } = {}) {
+    const co = (o.only ?? b.co).filter((c) => c.active > 0); if (!co.length) return;
+    const at = new Map(co.map((c) => [c, this.spot(c)])), mx = co.reduce((a, c) => a + at.get(c)!.x, 0) / co.length, mz = co.reduce((a, c) => a + at.get(c)!.z, 0) / co.length;
+    const L = Math.hypot(x - mx, z - mz), face = o.face ?? (k === "retreat" || L <= 10 ? co[0].h : Math.atan2(x - mx, z - mz));
+    if (this.later === null) { b.task = k; b.tx = x; b.tz = z; b.taskT = this.t; b.reserveT = 0; } else if (co.every((c) => !this.busy(c))) { b.task = k; b.taskT = this.t; b.reserveT = 0; }
+    const [fx, fz] = fwd(face), lx = fz, lz = -fx;
+    const lat = (c: Company) => (at.get(c)!.x - mx) * lx + (at.get(c)!.z - mz) * lz;
+    co.sort((a, c) => lat(a) - lat(c));
+    if (k === "charge") { for (const c of co) this.order(c, "charge", x, z, { tc: o.tc ?? this.nearestFoe(c) }); return; }
+    if (k === "attack" && co.length >= 3) {
+      const T = this.ter;
+      const score = (s: number) => { // flanco pelo lado mais desenfiado
+        const px = x + lx * s * 78 - fx * 8, pz = z + lz * s * 78 - fz * 8;
+        if (px < 12 || px > W - 12 || pz < 12 || pz > D - 12) return 99;
+        let e = 0;
+        for (let q = 0.3; q <= 1; q += 0.1) { const ax = mx + (px - mx) * q, az = mz + (pz - mz) * q; e += T.vis(x, z, T.at(x, z) + 1.5, ax, az, T.at(ax, az), 1.7) + 0.35 / T.speedAt(ax, az); }
+        return e;
+      };
+      const sd = score(-1) < score(1) ? -1 : 1, flank = sd < 0 ? co[0] : co[co.length - 1], rest = co.filter((c) => c !== flank);
+      const reserve = co.length > 3 ? rest[sd < 0 ? rest.length - 1 : 0] : null;
+      const fix = rest.filter((c) => c !== reserve);
+      fix.forEach((c, i) => { const q = (i - (fix.length - 1) / 2) * 36; this.order(c, "attack", x + lx * q, z + lz * q, { tc: o.tc, role: "fixar", form: "atiradores" }); });
+      this.order(flank, "attack", x, z, { tc: o.tc, role: "flanco", form: "atiradores", via: { x: clamp(x + lx * sd * 78 - fx * 8, 10, W - 10), z: clamp(z + lz * sd * 78 - fz * 8, 10, D - 10) } });
+      if (reserve) { const back = Math.min(L * 0.6, ARMS[b.side].pref + 45); this.order(reserve, "move", x - fx * back, z - fz * back, { face, role: "reserva", form: "linha" }); }
+      return;
+    }
+    if (k === "entrench") { const p = planTrench(this, b.side, co, { x, z }, null, false, { face, len: o.width }); if (p) { this.dig(p); return; } }
+    const gap = o.width ? clamp(o.width / co.length, 14, 60) : o.form === "atiradores" ? 38 : o.form === "coluna" ? 12 : k === "entrench" ? 34 : 23;
+    co.forEach((c, i) => { const q = (i - (co.length - 1) / 2) * gap; this.order(c, k, x + lx * q, z + lz * q, { face, width: o.width ? gap - 2 : 0, form: o.form, tc: o.tc }); });
+  }
+  /** Cumpre um traçado: cada companhia cava o seu trecho, emendado no vizinho. */
+  /** Cava o que foi traçado. Quem já está cavando deixa a obra nova para depois, na ordem em que foram traçadas. */
+  dig(p: TrenchPlan) { for (const s of p.segs) { const c = s.c; if (c.works.length || (c.order.k === "entrench" && c.trench && !c.trench.raze && this.ter.done(c.trench) < 1)) { c.works.push(this.ter.addSeg(c.side, s.a, s.b, p.face, s.n, p.kind)); continue; } c.queue = []; s.c.b.task = "entrench"; this.order(s.c, "entrench", (s.a.x + s.b.x) / 2, (s.a.z + s.b.z) / 2, { face: p.face, seg: s, kind: p.kind }); } }
+  rocket() { this.events.push({ k: "rocket", x: 285, z: 30 }); this.msg(-1, "Um foguete sobe do estero: os paraguaios atacam!", 285, 40); }
+  /** De onde se mede a proteção: ameaças conhecidas e, enquanto ninguém está perto, um atirador imaginário a 90 m de frente. */
+  eyes(c: Company) {
+    if (c.threats.length && c.cd < 110) return c.threats;
+    const a = c.threats.length ? Math.atan2(c.tx - c.cx, c.tz - c.cz) : c.h, v = { x: clamp(c.cx + Math.sin(a) * 90, 2, W - 2), z: clamp(c.cz + Math.cos(a) * 90, 2, D - 2) };
+    return [...c.threats, v];
+  }
+  shelter(x: number, z: number, eyes: { x: number; z: number }[]) {
+    let e = 0; const y = this.ter.at(x, z); for (const t of eyes) e = Math.max(e, this.ter.vis(t.x, t.z, this.ter.at(t.x, t.z) + 1.4, x, z, y, 1.15, true)); return clamp(1 - (e * 1.7) / 1.15, 0, 1);
+  }
+  setFire(c: Company, f: FireMode) { c.fire = f; }
+  volley(c: Company) { c.volleyT = 2.2; }
+  nearestFoe(c: Company): Company | null {
+    let best: Company | null = null, bd = 1e9;
+    for (const q of this.cos) if (q.side !== c.side && q.active > 0 && this.seen(q, c.side)) { const d = Math.hypot(q.cx - c.cx, q.cz - c.cz); if (d < bd) { bd = d; best = q; } }
+    return best;
+  }
+
+  // ---------- formação ----------
+  private layout(c: Company) {
+    const ok = c.men.filter((s) => s.st === "ok" && !s.gun && (!c.up || s.up)), m = ok.filter((s) => s.rank !== 1), off = ok.find((s) => s.rank === 1), n = m.length;
+    c.layoutN = ok.length;
+    if (c.cur === "fila") { ok.sort((a, b) => Math.hypot(a.x - c.gx, a.z - c.gz) - Math.hypot(b.x - c.gx, b.z - c.gz)); ok.forEach((s, i) => { s.ox = i * 1.15; s.oz = 0; s.sec = (i % 2) as 0 | 1; }); return; }
+    if (c.trench) {
+      const lx = Math.cos(c.trench.face), lz = -Math.sin(c.trench.face), st = c.trench.st;
+      ok.sort((a, b) => a.x * lx + a.z * lz - (b.x * lx + b.z * lz));
+      const t = c.trench, L = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L; c.dug = this.ter.done(t) >= 1 && t.kind < 2 && !t.raze;
+      if (!c.dug) ok.forEach((s, i) => { s.station = ok.length <= st.length ? Math.floor(((i + 0.5) * st.length) / ok.length) : i % st.length; s.back = 0; s.sec = i < ok.length / 2 ? 0 : 1; });
+      else { // vala pronta: um lugar para cada homem, a pelo menos 85 cm do vizinho; quem não cabe espera em reserva, atrás
+        const m = Math.max(1, Math.min(Math.floor(L / 0.85), Math.max(st.length, ok.length))), P = Array.from({ length: m }, (_, k) => { const q = ((k + 0.5) * L) / m; return { k, q, x: t.a.x + ux * q, z: t.a.z + uz * q, e: 0 }; });
+        const open = P.filter((p) => !this.known[c.side].some((e) => Math.hypot(e.x - p.x, e.z - p.z) < 4)); let use = open.length >= ok.length ? open : P; // onde há inimigo perto fica para a baioneta, se sobrar lugar
+        if (use.length > ok.length && c.threats.length) { for (const p of use) p.e = this.exposure(c, p.x, p.z, 1.15) + Math.abs(p.q / L - 0.5) * 0.1; use = [...use].sort((a, b) => a.e - b.e).slice(0, ok.length).sort((a, b) => a.q - b.q); }
+        const extra = ok.length - use.length, rest = new Set<Soldier>(); for (let k = 0; k < extra; k++) rest.add(ok[Math.floor(((k + 0.5) * ok.length) / extra)]);
+        const front = ok.filter((s) => !rest.has(s)), put = (s: Soldier, q: number, back: number) => { s.at = q; s.back = back; s.station = clamp(Math.floor((q / L) * st.length), 0, st.length - 1); };
+        front.forEach((s, i) => put(s, use[Math.min(use.length - 1, Math.floor(((i + 0.5) * use.length) / front.length))].q, 0));
+        const per = Math.max(1, Math.floor(L / 1.3)); [...rest].forEach((s, i) => put(s, ((i % per) + 0.5) * Math.min(1.3, L / per) + Math.max(0, (L - Math.min(per, extra) * 1.3) / 2), 3.4 + Math.floor(i / per) * 1.4)); ok.forEach((s, i) => { s.sec = i < ok.length / 2 ? 0 : 1; });
+      }
+    }
+    const [fx, fz] = fwd(c.h), slots: [number, number][] = [];
+    if (c.cur === "coluna") for (let i = 0; i < n; i++) slots.push([((i % 3) - 1) * (c.up ? 1.9 : 1.2), (n / 6 - Math.floor(i / 3)) * (c.up ? 3.3 : 1.35)]);
+    else {
+      const f = Math.ceil(n / 2), w = c.order.width, sk = c.cur === "atiradores";
+      const gap = (sk ? clamp(w ? w / f : 3, 2.2, 4.5) : clamp(w ? w / f : 1.35, 0.95, 3.4)) * (c.up ? 1.45 : 1), dep = c.up ? 4 : sk ? 3.2 : 1.25;
+      for (let i = 0; i < n; i++) slots.push([((i >> 1) - (f - 1) / 2) * gap + (i % 2 ? gap * 0.5 : 0), i % 2 ? -dep : 0]);
+    }
+    const la = (s: Soldier) => (s.x - c.gx) * fz - (s.z - c.gz) * fx, de = (s: Soldier) => (s.x - c.gx) * fx + (s.z - c.gz) * fz;
+    if (c.cur === "coluna") m.sort((a, b) => de(b) - de(a)); else m.sort((a, b) => la(a) - la(b));
+    m.forEach((s, i) => { s.ox = slots[i][0]; s.oz = slots[i][1]; s.sec = i < n / 2 ? 0 : 1; });
+    if (off) { off.ox = c.cur === "coluna" ? 2.2 : 0; off.oz = c.cur === "coluna" ? 1 : -4; }
+  }
+  slot(s: Soldier): [number, number] {
+    const c = s.c;
+    if (c.trench && s.station >= 0 && (!c.moving || c.direct)) { if (c.dug) { const t = c.trench, L = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z), k = s.at / L, j = (s.seed - 0.5) * 0.16; return [t.a.x + (t.b.x - t.a.x) * k - Math.sin(t.face) * (s.back + j), t.a.z + (t.b.z - t.a.z) * k - Math.cos(t.face) * (s.back + j)]; } const q = c.trench.st[s.station]; return [q.x + (s.seed - 0.5) * 0.4, q.z + (s.seed - 0.5) * 0.4]; }
+    if (c.cur === "fila") {
+      const n = c.trail.length, i = Math.min(n - 1, n - 1 - Math.round(s.ox / 0.5)); if (i >= 0) return [c.trail[i].x, c.trail[i].z];
+      const p = c.trail[0] ?? { x: c.gx, z: c.gz }, [ux, uz] = fwd(c.h), r = s.ox - n * 0.5; return [clamp(p.x - ux * r, 2, W - 2), clamp(p.z - uz * r, 2, D - 2)];
+    }
+    const [fx, fz] = fwd(c.h), o = s.oz + c.sec[s.sec];
+    if (c.moving && !c.direct && c.trav < 30) { const k = smooth(0, 30, c.trav); return [clamp(c.gx + s.hx * (1 - k) + (fz * s.ox + fx * o) * k, 2, W - 2), clamp(c.gz + s.hz * (1 - k) + (fz * o - fx * s.ox) * k, 2, D - 2)]; }
+    return [clamp(c.gx + fz * s.ox + fx * o, 2, W - 2), clamp(c.gz - fx * s.ox + fz * o, 2, D - 2)];
+  }
+
+  // ---------- laço principal ----------
+  step() {
+    if (this.winner >= 0) return;
+    const dt = DT; this.t += dt;
+    for (const g of this.grid) g.length = 0;
+    for (const s of this.men) {
+      s.px = s.x; s.pz = s.z; s.pface = s.face; s.attackers = 0;
+      if (s.st !== "dead" && s.st !== "gone") this.grid[clamp((s.z / HC) | 0, 0, HD - 1) * HW + clamp((s.x / HC) | 0, 0, HW - 1)].push(s);
+    }
+    for (const s of this.men) { if (s.foe && s.foe.st !== "ok" && s.foe.st !== "rout") s.foe = null; if (s.foe) s.foe.attackers++; }
+    this.slowT -= dt;
+    if (this.slowT <= 0) {
+      this.slowT = 0.5; this.ter.stepSmoke(0.5); this.fire(); this.observe(); this.known = [[], []];
+      for (const s of this.men) if (!s.medic && (s.st === "ok" || s.st === "rout") && this.t - s.spotT < 6) this.known[1 - s.side].push(s);
+      this.objectives(0.5);
+    }
+    if (this.ter.navDirty && !this.jobs.length) { // obra pronta muda os caminhos: refaz um mapa por passo, para não engasgar
+      this.ter.navDirty = false; this.ter.buildNav(); for (const m of this.med) this.jobs.push(() => m.refresh()); for (const p of this.supply) for (const b of [p.depot, ...p.boxes]) this.jobs.push(() => p.refresh(b));
+    }
+    this.jobs.shift()?.();
+    const q = this.cos.find((c) => c.flowReq);
+    if (q?.flowReq) { const { x, z, stealth } = q.flowReq; q.flowReq = null; q.flow = this.ter.flow(x, z, stealth ? this.threatPoints(q.side, 5) : undefined, 2.5, q.side); }
+    for (const c of this.cos) { c.tickT -= dt; if (c.tickT <= 0) { c.tickT += 1; this.companyTick(c); } this.guide(c, dt); }
+    for (const b of this.bats) this.batTick(b);
+    for (const k of this.commanders) k.tick(dt);
+    this.impacts();
+    for (const s of this.men) if ((!s.medic || (s.porter && s.st === "down")) && !(s.gun && s.st === "ok")) this.soldier(s, dt);
+    for (const m of this.med) m.tick(dt);
+    for (const q of this.supply) q.tick(dt);
+    this.art.tick(dt); this.cav.tick(dt);
+  }
+  /** Fogo no mato: corre, queima quem alcança e mata quem não consegue sair. */
+  private fire() {
+    const F = this.wild; F.step(0.5, this.t, (x, z) => this.near(x, z, 0.7, (o) => { if (o.st !== "dead" && this.rng.next() < 0.45) this.maim(o, null, 0.2); }));
+    for (const s of this.men) {
+      if (s.lift > 0.05 || (s.medic && !s.porter) || (s.st !== "ok" && s.st !== "rout" && s.st !== "down" && s.st !== "dead")) continue;
+      const h = F.warmth(s.x, s.z); if (h <= 0.2) { if (s.burn > 0 && s.st !== "dead") s.burn = Math.max(0, s.burn - 0.012); continue; }
+      if (s.st === "dead") { s.char = Math.min(1, s.char + h * 0.05); continue; }
+      // nas chamas: ferido em 1,5 s, cai em 4 e morre em 5 ou 6; ao lado delas, o dobro do tempo
+      const was = s.burn; s.burn = Math.min(1, s.burn + h / 11); s.sup = Math.min(1, s.sup + 0.1 * h); s.mor -= 2 * h; s.fat = Math.min(1, s.fat + 0.02);
+      const up = s.st !== "down", past = (v: number) => was < v && s.burn >= v;
+      if (past(0.25)) { this.events.push({ k: "burn", id: s.id, x: s.x, z: s.z, dead: false }); if (up) { s.hp = Math.max(0.05, s.hp - 0.35); s.mor -= 10; s.hitT = this.t; } }
+      if (past(0.68) && up) { s.hp = 0; this.wound(s, null, false); if ((s.st as string) === "down") s.crawl = true; this.events.push({ k: "burn", id: s.id, x: s.x, z: s.z, dead: false }); }
+      if (s.burn >= 1 && (s.st as string) !== "dead") { if (s.st !== "down") { s.hp = 0; this.wound(s, null, false); } s.st = "dead"; s.crawl = false; s.char = 0.75; this.charred[s.side]++; this.events.push({ k: "burn", id: s.id, x: s.x, z: s.z, dead: true }); }
+    }
+  }
+  charred: [number, number] = [0, 0];
+  /** Lugar fresco mais à mão para quem está no calor. */
+  private cool(s: Soldier) {
+    const F = this.wild; let b = 1e9, bx = s.x, bz = s.z;
+    for (let k = 0; k < 24; k++) { const a = (k / 8) * 6.283 + s.seed, r = k < 8 ? 4 : k < 16 ? 8 : 13, ux = Math.sin(a), uz = Math.cos(a), x = clamp(s.x + ux * r, 2, W - 2), z = clamp(s.z + uz * r, 2, D - 2), v = F.warmth(x, z) * 30 + F.warmth(s.x + ux * r * 0.5, s.z + uz * r * 0.5) * 9 + r * 0.45 + (x < s.x ? 1.5 : 0) + Math.max(0, -this.ter.at(x, z)) * 4 + Math.hypot(x - s.gx, z - s.gz) * 0.06; if (v < b) { b = v; bx = x; bz = z; } }
+    return { x: bx, z: bz };
+  }
+  /** Com calor no próprio lugar, foge dele; com fogo no caminho, espera de longe. */
+  private heat(s: Soldier) {
+    const F = this.wild;
+    if (F.warmth(s.x, s.z) > 0.2) { const p = this.cool(s); s.gx = p.x; s.gz = p.z; s.pace = 4.2; s.pose = 0; s.rest = 0; if (s.act !== "drag") s.act = "idle"; return; }
+    const d = Math.hypot(s.gx - s.x, s.gz - s.z) || 1, ux = (s.gx - s.x) / d, uz = (s.gz - s.z) / d; for (const r of [1.5, 3, 4.5]) { const q = Math.min(d, r); if (F.warmth(s.x + ux * q, s.z + uz * q) > 0.2) { s.gx = s.x; s.gz = s.z; return; } }
+  }
+
+  /** Cada companhia vigia o campo inteiro, não só quem está perto: tropa em terreno aberto é vista de longe e por inteiro. */
+  private observe() {
+    const T = this.ter, r = this.rng, some = (c: Company) => { for (let k = 0; k < 6; k++) { const s = c.men[r.int(c.men.length)]; if (s.st === "ok") return s; } return null; };
+    for (const c of this.cos) if (c.active) for (const q of this.cos) {
+      if (q.side === c.side || !q.active || Math.hypot(q.cx - c.cx, q.cz - c.cz) > 480) continue;
+      for (let k = 0; k < 2; k++) {
+        const o = some(c), e = some(q); if (!o || !e) continue;
+        const d = Math.hypot(o.x - e.x, o.z - e.z), v = T.vis(o.x, o.z, T.at(o.x, o.z) + 1.6, e.x, e.z, T.at(e.x, e.z), tall(e));
+        if (v > 0.06 + d * 0.0003) { for (const m of q.men) if (Math.hypot(m.x - e.x, m.z - e.z) < 22) m.spotT = this.t; break; }
+      }
+    }
+  }
+  private impacts() {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i]; if (b.t > this.t) continue; this.bullets[i] = this.bullets[this.bullets.length - 1]; this.bullets.pop();
+      this.near(b.nx, b.nz, 3.2, (o, q) => {
+        if (o.side === b.by.side || o.medic) return;
+        const cover = o.c.trench && !o.c.moving ? 0.45 - 0.2 * o.c.trench.up : 1; o.sup = Math.min(1, o.sup + 0.22 * (1 - q / 4.5) * (1.2 - o.brave * 0.5) * cover);
+      });
+      const h = b.hit; if (h) { b.x = h.x; b.z = h.z; b.y = this.ter.at(h.x, h.z) + tall(h) * 0.62; }
+      this.events.push({ k: "impact", x: b.x, y: b.y, z: b.z, dx: b.dx, dz: b.dz, on: b.on });
+      if (h) this.wound(h, b.by, false);
+    }
+  }
+  /** Alta do hospital: volta a pé para a companhia. Se ela se desfez, forma-se de novo diante do hospital. */
+  discharge(s: Soldier) {
+    const c = s.c, h = HOSPITAL[s.side]; s.ammo = AMMO; s.rest = 0; s.box = null; s.st = "ok"; s.hp = 0.9; s.hits = 0; s.scar |= s.hurt || 2; s.hurt = 0; s.tours++; s.gib = 0; s.burn = 0; s.char = 0; s.crawl = false; s.pose = 0; s.sup = 0; s.mor = 62; s.load = 0; s.act = "idle"; s.foe = null; s.stab = false; s.fat = 0.2; s.away = true; s.station = -1; s.cvx = NaN; s.gx = s.x; s.gz = s.z;
+    if (s.rank === 1 && c.men.some((m) => m !== s && m.rank === 1 && m.st === "ok")) s.rank = 0;
+    if (s.porter) { s.away = false; if (s.gunner && !s.gun) s.st = "gone"; return; }
+    if (!c.active) { c.cx = c.gx = s.x; c.cz = c.gz = s.z; c.active = 1; s.away = false; this.order(c, "hold", h.x + ((c.id % 4) - 1.5) * 16, h.z + (s.side ? 24 : -24), { face: s.side ? 0 : Math.PI }); }
+    c.layoutN = -1;
+  }
+
+  private guide(c: Company, dt: number) {
+    const R = c.route; if (c.up && this.cav.waiting(c)) return; if (!c.moving || c.direct || (!c.flow && !R?.in) || !c.active) return;
+    const via = c.order.via, go = via ?? c.order, to = R ? (R.in ? R.b : R.a) : go, tx = to.x, tz = to.z, d = Math.hypot(tx - c.gx, tz - c.gz);
+    let dx = tx - c.gx, dz = tz - c.gz;
+    if (d > 7 && c.flow && !R?.in) {
+      let i = clamp((c.gz / NC) | 0, 0, ND - 1) * NW + clamp((c.gx / NC) | 0, 0, NW - 1);
+      for (let k = 0; k < 3; k++) { const n = c.flow[i]; if (n < 0) break; i = n; }
+      const p = this.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); dx = p.x - c.gx; dz = p.z - c.gz; if (Math.hypot(dx, dz) < 1) { dx = tx - c.gx; dz = tz - c.gz; }
+    }
+    if (R?.in) { const l = Math.hypot(R.b.x - R.a.x, R.b.z - R.a.z) || 1, ux = (R.b.x - R.a.x) / l, uz = (R.b.z - R.a.z) / l, k = Math.min(l, (c.gx - R.a.x) * ux + (c.gz - R.a.z) * uz + 2.5); dx = R.a.x + ux * k - c.gx; dz = R.a.z + uz * k - c.gz; } // segue o eixo da passagem, sem cortar pela borda
+    const L = Math.hypot(dx, dz) || 1;
+    c.h += clamp(angDiff(c.h, Math.atan2(dx, dz)), -1.3 * dt, 1.3 * dt);
+    const rush = c.order.k === "retreat" || (c.order.k === "attack" && c.cd < 170) || c.sup > 0.25;
+    const sp = (rush ? 2.9 : 1.75) * (c.up ? 2 : 1) * this.ter.speedAt(c.gx, c.gz) * clamp(1.35 - c.lag / 7, 0.08, 1);
+    c.gx += (dx / L) * sp * dt; c.gz += (dz / L) * sp * dt; c.tail = Math.max(0, c.tail - sp * dt); c.trav += sp * dt;
+    const l = c.trail[c.trail.length - 1]; if (!l || Math.hypot(l.x - c.gx, l.z - c.gz) > 0.5) { c.trail.push({ x: c.gx, z: c.gz }); if (c.trail.length > 110) c.trail.splice(0, 30); }
+    if (R) {
+      if (!R.in) { if (d < 1.3) { R.in = true; c.h = Math.atan2(R.b.x - c.gx, R.b.z - c.gz); } return; }
+      if (d < 1) { c.used.push(R.t.id); c.tail = c.active * 1.2 + 3; this.march(c, go.x, go.z, !!via); }
+      return;
+    }
+    if (!via && d < 45 && c.trav > 12 && c.tail <= 0 && Math.floor(c.trav) !== Math.floor(c.trav - sp * dt) && this.straight(c, go.x, go.z, 75)) { if (this.corridor(c, go.x, go.z)) this.march(c, go.x, go.z); else this.goDirect(c, go.x, go.z); return; } // desdobra a coluna a caminho da vaga de cada um
+    if (d < 2.2) {
+      if (via) { c.order.via = null; this.march(c, c.order.x, c.order.z, true); return; }
+      this.arrive(c);
+    }
+  }
+
+  private objectives(dt: number) {
+    for (const o of this.objs) {
+      const n = [0, 0]; this.near(o.x, o.z, 24, (s) => { if (s.st === "ok" && !s.medic) n[s.side]++; });
+      const t: Side | -1 = n[0] > 5 && n[0] > n[1] * 3 ? 0 : n[1] > 5 && n[1] > n[0] * 3 ? 1 : -1;
+      if (t >= 0 && t !== o.owner) {
+        if (o.taker !== t) { o.taker = t; o.prog = 0; }
+        o.prog += dt / 12;
+        if (o.prog >= 1) { o.owner = t; o.prog = 0; this.msg(-1, `${t ? "Paraguaios" : "Brasileiros"} tomam: ${o.name}`, o.x, o.z); }
+      } else o.prog = Math.max(0, o.prog - dt / 12);
+      if (o.owner !== -1) this.score[o.owner] += dt * 0.55;
+    }
+    if (this.endless) { this.musterT -= dt; if (this.musterT <= 0) { this.musterT = 25; for (const k of [0, 1] as Side[]) { const q = this.strength(k); for (let n = q < 0.35 ? 3 : q < 0.6 ? 2 : 1; n > 0; n--) this.muster(k); } } return; } // quem está pior recebe mais
+    for (const k of [0, 1] as Side[]) {
+      if (this.strength(k) < 0.2) { this.winner = (1 - k) as Side; this.reason = k ? "As colunas paraguaias se desfizeram." : "A linha brasileira se desfez."; }
+      else if (this.score[k] >= this.goal) { this.winner = k; this.reason = "Domínio das posições do campo."; }
+    }
+  }
+  /** Segue a luta depois do fim: ninguém mais vence, e chegam reforços pela retaguarda dos dois lados. */
+  goOn() { this.endless = true; this.winner = -1; this.reason = ""; this.musterT = 3; }
+  finish() { this.winner = this.score[0] >= this.score[1] ? 0 : 1; this.reason = "Combate encerrado por ordem sua; leva quem somou mais pontos."; }
+  readonly fallen: [number, number] = [0, 0]; // mortos cuja vaga já foi ocupada por um reforço
+  /** A vaga de um morto vai ser ocupada por outro homem: o corpo fica no campo e continua na conta. */
+  bury(s: Soldier) { if (s.st !== "dead") return; if (!s.medic) this.fallen[s.side]++; this.events.push({ k: "body", id: s.id }); }
+  /** Até 18 homens novos para a companhia mais desfalcada, enquanto o lado tiver menos de 85% do efetivo. */
+  private muster(side: Side) {
+    const W8: Record<string, number> = { gone: 0, dead: 1, sur: 2 }; // quem saiu do campo primeiro; prisioneiros por último
+    if (this.strength(side) >= 0.85) return; const out = (c: Company) => c.men.filter((s) => s.st === "dead" || s.st === "gone" || s.st === "sur"), H = HOSPITAL[side];
+    const c = this.cos.filter((q) => q.side === side && q.active < q.n0 * 0.8 && out(q).length > 0).sort((a, b) => a.active / a.n0 - b.active / b.n0)[0]; if (!c) return;
+    const L = out(c).sort((a, b) => W8[a.st] - W8[b.st] || a.hitT - b.hitT).slice(0, 18).sort((a, b) => b.rank - a.rank);
+    L.forEach((s, i) => {
+      this.bury(s); s.kills = 0;
+      for (const o of this.men) { if (o.fin === s) o.fin = null; if (o.help === s) o.help = null; if (o.target === s) o.target = null; if (o.foe === s) o.foe = null; }
+      Object.assign(s, { x: H.x + (i % 9 - 4) * 1.3 + 22, z: side ? 5 + (i / 9 | 0) * 1.4 : D - 8 - (i / 9 | 0) * 1.4, bleed: 0, lift: 0, carrier: null, helper: null, help: null, target: null, fin: null, box: null, hitT: -99, spotT: -99, fireT: -99, run: 0, v: 0, face: side ? 0 : Math.PI }); s.px = s.x; s.pz = s.z; s.pface = s.face; this.discharge(s); s.hp = 1; s.fat = 0; s.mor = ARMS[side].mor; s.scar = s.hurt = s.tours = 0; s.name += 1013; s.gun = null; s.up = false; s.horse = null; this.cav.remonta(s);
+    });
+    this.msg(side, `Reforço: ${L.length} homens para a ${c.name} do ${c.b.short}`, H.x + 22, L[0].z);
+  }
+  strength(side: Side) { let a = 0, n = 0; for (const c of this.cos) if (c.side === side) { a += c.active; n += c.n0; } return a / n; }
+
+  private batTick(b: Battalion) {
+    if (b.task !== "attack" || this.t - b.taskT < 4) return;
+    const res = b.co.find((c) => c.role === "reserva"); if (!res || res.active < 5) return;
+    const fight = b.co.filter((c) => c !== res && (c.stage === "fight" || c.order.k === "charge"));
+    if (fight.length) b.reserveT += DT;
+    if (b.reserveT > 22 || fight.some((c) => c.active < c.n0 * 0.55 || c.eSup > 0.5)) {
+      const f = fight[0] ?? b.co.find((c) => c !== res)!; b.reserveT = 0;
+      this.order(res, "attack", f.order.x, f.order.z, { tc: f.order.tc, form: "atiradores", role: "fixar" });
+      this.msg(b.side, `${b.short}: reserva entra em linha`, res.cx, res.cz);
+    }
+  }
+
+  private companyTick(c: Company) {
+    const ok = c.men.filter((s) => s.st === "ok" && !s.gun), was = c.active;
+    c.active = ok.length; c.routing = c.men.filter((s) => s.st === "rout").length; this.command(c, ok);
+    if (!ok.length) { if (c.works.length) this.dropWorks(c); c.queue = []; c.shaky = false; c.mor = 0;
+      if (was) this.msg(-1, `${c.name} do ${c.b.short} ${c.routing ? "debandou" : c.cav ? "foi destruído" : "foi destruída"}`, c.cx, c.cz);
+      c.status = c.routing ? "Debandada" : "Fora de combate"; c.moving = false; c.cd = 1e9; return;
+    }
+    const at = (s: Soldier) => !s.away && (!c.up || s.up), here = ok.some(at) ? ok.filter(at) : ok;
+    c.cx = here.reduce((a, s) => a + s.x, 0) / here.length; c.cz = here.reduce((a, s) => a + s.z, 0) / here.length;
+    c.sup = ok.reduce((a, s) => a + s.sup, 0) / ok.length; c.loaded = ok.filter((s) => s.load >= 1).length / ok.length;
+    c.mor = ok.reduce((a, s) => a + s.mor, 0) / ok.length; c.fat = ok.reduce((a, s) => a + s.fat, 0) / ok.length;
+    c.lag = 0; for (const s of here) { const [x, z] = this.slot(s); c.lag += Math.min(20, Math.hypot(x - s.x, z - s.z)); } c.lag /= here.length;
+    if (c.volleyT > 0) c.volleyT -= 1;
+    if (c.moving && c.direct) { let n = 0; for (const s of here) { const [x, z] = this.slot(s); if (Math.hypot(x - s.x, z - s.z) < 2.5) n++; } if (n > here.length * 0.85 || this.t > c.dirT) this.arrive(c); }
+
+    // leitura da ameaça
+    let nx: Soldier | null = null, nd = 1e9, wx = 0, wz = 0, w = 0, n = 0, fl = 0, es = 0, en = 0;
+    const K = this.known[c.side];
+    for (const e of K) {
+      const dx = e.x - c.cx, dz = e.z - c.cz, d = Math.hypot(dx, dz); if (d > 240 || e.st !== "ok") continue;
+      if (d < nd) { nd = d; nx = e; }
+      const k = 1 / (12 + d); wx += e.x * k; wz += e.z * k; w += k;
+      if (d < 140) { n++; es += e.sup; en += 1 - e.sup * 0.7; if (d < 75 && Math.abs(angDiff(c.h, Math.atan2(dx, dz))) > 1.9) fl++; }
+    }
+    c.cd = nd; c.flank = n > 4 ? fl / n : 0; c.eSup = n ? es / n : 0; c.threats = [];
+    if (nx) {
+      c.tx = wx / w; c.tz = wz / w; c.threats.push({ x: nx.x, z: nx.z });
+      let far: Soldier | null = null, fa = 0.5; // segunda ameaça: a de direção mais diversa
+      const a0 = Math.atan2(nx.x - c.cx, nx.z - c.cz);
+      for (let i = 0; i < K.length; i += 3) { const e = K[i], d = Math.hypot(e.x - c.cx, e.z - c.cz); if (d < 170) { const a = Math.abs(angDiff(a0, Math.atan2(e.x - c.cx, e.z - c.cz))); if (a > fa) { fa = a; far = e; } } }
+      c.threats.push(far ? { x: far.x, z: far.z } : { x: c.tx, z: c.tz });
+    }
+    // proteção de cada homem: quanto do corpo, agachado, some atrás de algo sólido visto das ameaças (e da frente)
+    const eyes = this.eyes(c);
+    for (const s of ok) s.cover = this.shelter(s.x, s.z, eyes);
+    let mine = 0; for (const q of this.cos) if (q.side === c.side && q.active && Math.hypot(q.cx - c.cx, q.cz - c.cz) < 85) mine += q.active * (1 - q.sup * 0.7);
+    c.ratio = en > 0 ? mine / en : 9;
+    c.stageT += 1;
+    const weak = ok.filter((s) => s.mor < 26 && s.rank !== 1).length / ok.length; c.past.push([c.mor, c.active]); if (c.past.length > 6) c.past.shift();
+    const [m0, a0] = c.past[0]; if (weak > 0.22 || (nd < 20 && (c.mor < m0 - 6 || c.active < a0 * 0.85))) c.alarm = this.t; c.shaky = this.t - c.alarm < 5; // quase toda debandada vem do choque: o sinal é a queda, não o nível
+    if (c.shaky && this.t - c.warnT > 45) { c.warnT = this.t; this.msg(c.side, `${c.name} do ${c.b.short} vacila: ${this.why(c)}`, c.cx, c.cz); }
+    if (c.cap && c.cd > 50 && this.t >= c.rallyN && this.strays(c) > 2 && c.order.k !== "charge") this.rally(c); // longe do inimigo, o capitão chama sem esperar ordem
+    if (this.advance(c)) return;
+
+    const A = arm(c), o = c.order;
+    if (o.tc && o.k === "attack" && o.tc.active > 0 && !o.via && Math.hypot(o.tc.cx - o.x, o.tc.cz - o.z) > 18 && this.seen(o.tc, c.side)) {
+      o.x = o.tc.cx; o.z = o.tc.cz; if (c.stage === "approach") this.march(c, o.x, o.z, c.role === "flanco");
+    }
+
+    if (c.route?.in && c.moving) for (const e of K) if (e.st === "ok" && this.ter.onTrench(c.route.t, e.x, e.z) && Math.hypot(e.x - c.cx, e.z - c.cz) < 28) { this.trenchFight(c, c.route.t); return; }
+    const inside = c.trench && !c.moving ? K.filter((e) => e.st === "ok" && this.ter.onTrench(c.trench!, e.x, e.z)) : [];
+    if (inside.length > 3 && o.k !== "charge" && c.ratio > 0.9 && this.fresh(c)) { this.trenchFight(c, c.trench!); return; }
+
+    const G = o.k === "attack" ? this.art.at(o.x, o.z, c.side) : null; // canhão inimigo: de perto, vai à baioneta
+    if (G && Math.hypot(G.x - c.cx, G.z - c.cz) < (c.up ? RIDE.charge : 48) && (c.up || this.fresh(c))) { this.msg(c.side, `${c.name} do ${c.b.short}: aos canhões!`, c.cx, c.cz); this.order(c, "charge", G.x, G.z); return; }
+    if (c.up && o.k !== "charge") {
+      c.status = this.cav.waiting(c) ? "Montando" : c.moving ? (o.k === "attack" ? "Ao ataque, a trote" : o.k === "retreat" ? "Recuando" : "A trote") : c.fat > 0.4 || this.t - c.chargeT < 50 ? "Recompondo-se" : "A cavalo";
+      const f = o.k === "attack" ? (o.tc?.active && this.seen(o.tc, c.side) ? o.tc : this.nearestFoe(c)) : null, fd = f ? Math.hypot(f.cx - c.cx, f.cz - c.cz) : 1e9;
+      if (f && fd < RIDE.charge && (f.cx - o.x) ** 2 + (f.cz - o.z) ** 2 < 90 * 90) { if (c.fat < 0.6 && this.t - c.chargeT > 20) { this.msg(c.side, `${c.name} do ${c.b.short}: carga!`, c.cx, c.cz); this.order(c, "charge", f.cx, f.cz, { tc: f }); return; } c.moving = c.direct = false; c.gx = c.cx; c.gz = c.cz; }
+      else if (o.k === "attack" && !c.moving) { if (Math.hypot(o.x - c.cx, o.z - c.cz) > 14) this.march(c, o.x, o.z); else o.k = "hold"; }
+      else if ((o.k === "move" || o.k === "retreat") && !c.moving) o.k = "hold";
+      if (nx && !c.moving && nd < 200) { const a = Math.atan2(c.tx - c.cx, c.tz - c.cz); if (Math.abs(angDiff(c.h, a)) > 0.6) { c.h = a; c.layoutN = -1; } }
+    } else switch (o.k) {
+      case "attack": {
+        const dT = Math.hypot(c.cx - o.x, c.cz - o.z);
+        if (c.stage === "approach") {
+          c.status = c.role === "flanco" ? "Flanqueando" : "Avançando";
+          const lim = c.role === "flanco" && o.via ? 34 : A.pref;
+          if (nx && nd < lim && this.canSee(c)) {
+            const tr = c.route?.in ? c.route.t : null; c.route = null; c.tail = 0; if (tr) this.takeTrench(c, tr);
+            c.stage = "fight"; c.stageT = 0; c.moving = false; c.boundT = 4; c.gx = c.cx; c.gz = c.cz; c.sec = [0, 0]; c.direct = false; c.layoutN = -1; for (const s of ok) s.coverT = 0;
+          } else if (!c.moving) {
+            if (dT > 12) this.march(c, o.x, o.z);
+            else if (!nx || nd > A.range) { this.order(c, "hold", c.cx, c.cz, { face: c.h }); return; }
+            else { c.stage = "fight"; c.stageT = 0; }
+          }
+        } else {
+          c.status = "Fogo e movimento"; c.h += clamp(angDiff(c.h, Math.atan2(c.tx - c.cx, c.tz - c.cz)), -0.5, 0.5);
+          if (!nx || nd > A.pref * 1.5) { if (c.stageT > 6) { this.leave(c); c.stage = "approach"; c.gx = c.cx; c.gz = c.cz; c.sec = [0, 0]; this.march(c, o.x, o.z, c.role === "flanco"); } break; }
+          if (nd < A.assault && ((c.stageT > 14 && c.ratio > (c.side ? 0.85 : 1.15)) || c.eSup > 0.42 || (c.role === "flanco" && c.stageT > 5)) && c.sup < 0.6 && this.fresh(c)) {
+            this.msg(c.side, `${c.name} do ${c.b.short}: baioneta!`, c.cx, c.cz); this.order(c, "charge", c.tx, c.tz, { tc: this.nearestFoe(c), role: c.role }); return;
+          }
+          if (c.ratio < 0.33 && c.active < c.n0 * 0.5) { this.fallBack(c); return; }
+          if (!c.trench && c.stageT < 4) this.seekTrench(c, true); // trincheira à mão: atira de dentro dela antes de seguir
+          if (c.trench) { c.status = "Atirando da trincheira"; if (c.stageT > (c.side ? 14 : 32) && c.sup < 0.4) { this.leave(c); c.noTrench = this.t + 40; } else break; }
+          // lanços alternados: uma seção avança, a outra cobre
+          if (--c.boundT <= 0) {
+            c.boundT = c.side ? 4 : 7 + this.rng.int(3);
+            if (nd > (c.side ? 14 : c.eSup > 0.3 ? 16 : 48) && (c.ratio > 0.7 || c.eSup > 0.35 || c.side === 1) && c.sup < 0.55) {
+              const k = c.sec[0] <= c.sec[1] ? 0 : 1; c.sec[k] += Math.min(13, nd - 10);
+              const m = Math.min(c.sec[0], c.sec[1]);
+              if (m > 0) { const [fx, fz] = fwd(c.h); c.gx += fx * m; c.gz += fz * m; c.sec[0] -= m; c.sec[1] -= m; }
+              for (const s of ok) if (s.sec === k) { s.coverT = 0; s.cvx = NaN; }
+            }
+          }
+        }
+        break;
+      }
+      case "charge": {
+        c.status = c.up ? "Carga" : "Carga de baioneta"; const aim = this.art.at(o.x, o.z, c.side);
+        const close = (!!aim && c.stageT < 45) || K.some((e) => e.st === "ok" && Math.hypot(e.x - c.cx, e.z - c.cz) < (c.up ? 70 : 42));
+        if (c.up && c.stageT > 4 && !K.some((e) => e.st === "ok" && Math.hypot(e.x - c.cx, e.z - c.cz) < 60) && this.art.guns.some((g) => g.side !== c.side && !g.wreck && !g.spiked && !this.art.alive(g) && Math.hypot(g.x - c.cx, g.z - c.cz) < 20)) { this.order(c, "hold", c.cx, c.cz, { face: c.h }); return; } // fica o bastante para encravar a peça
+        if (c.up && c.stageT > 4 && ((!close && c.stageT > 14) || c.stageT > RIDE.last || c.fat > 0.75)) { // passou a carga: volta, recompõe e só então carrega de novo
+          const a = Math.atan2(c.from.x - c.cx, c.from.z - c.cz), L = Math.min(RIDE.back, Math.hypot(c.from.x - c.cx, c.from.z - c.cz) + 10); this.msg(c.side, `${c.name} do ${c.b.short} volta para se recompor`, c.cx, c.cz); this.order(c, "retreat", c.cx + Math.sin(a) * L, c.cz + Math.cos(a) * L, { form: "linha" }); return;
+        }
+        if (c.stageT > 4 && (!close || c.stageT > 50) && c.resume) { const r = c.resume; this.order(c, r.k, r.x, r.z, { face: r.face, width: r.width, tc: r.tc, via: r.via, role: r.role, form: r.form }); return; }
+        if (!c.up && c.stageT > 4 && (!close || c.stageT > 50)) { this.order(c, "hold", c.cx, c.cz, { face: nx ? Math.atan2(c.tx - c.cx, c.tz - c.cz) : c.h, form: "atiradores" }); return; }
+        break;
+      }
+      case "move": case "retreat":
+        c.status = !c.moving ? (c.role === "reserva" ? "Em reserva" : "Em posição") : o.k === "retreat" ? "Recuando" : "Em marcha";
+        if (!c.moving && c.role !== "reserva") { o.k = "hold"; o.x = c.gx; o.z = c.gz; }
+        else if (!c.moving) this.seekTrench(c, !!nx);
+        else if (o.k === "move" && nd < 32) { this.msg(c.side, `${c.name} do ${c.b.short}: contato na marcha`, c.cx, c.cz); const tr = c.route?.in ? c.route.t : null; this.order(c, "hold", c.cx, c.cz, { face: Math.atan2(c.tx - c.cx, c.tz - c.cz) }); if (tr) this.takeTrench(c, tr); return; }
+        break;
+      case "entrench": {
+        const kind = c.trench?.kind ?? 0, p = c.trench ? c.trench.st.reduce((a, q) => a + q.p, 0) / c.trench.st.length : 1;
+        if (c.trench?.raze) { const t = c.trench; c.status = c.moving ? "Indo desmanchar" : `Desmanchando ${Math.round((1 - p) * 100)}%`; if (p <= 0.001) { this.msg(c.side, `${c.name} do ${c.b.short}: obra desmanchada`, c.cx, c.cz); this.removeTrench(t); this.order(c, "hold", c.cx, c.cz, { face: c.h }); } break; }
+        c.status = c.moving ? "Indo cavar" : p < 0.99 ? `${["Cavando", "Barricada", "Estacas", "Ponte"][kind]} ${Math.round(p * 100)}%` : "Entrincheirada";
+        if (nd < 40 && p < 0.5 && !this.screened(c)) { this.order(c, "hold", c.cx, c.cz, { face: Math.atan2(c.tx - c.cx, c.tz - c.cz) }); return; } // sem tempo de cavar: larga a pá
+        if (p >= 0.99 && !c.moving && kind > 1) { const t = c.trench!; for (const q of t.st) if (q.p < 1) this.ter.digStation(q, 1, t.kind); this.msg(c.side, `${c.name} do ${c.b.short}: ${kind === 3 ? "ponte pronta" : "estacas prontas"}`, c.cx, c.cz); c.trench = null; const f = kind === 3 ? Math.PI / 2 : Math.PI, m = t.st[t.st.length >> 1]; if (kind === 2) this.order(c, "hold", m.x + Math.sin(t.face + f) * 9, m.z + Math.cos(t.face + f) * 9, { face: t.face }); else { const e = Math.abs(t.a.z - HOSPITAL[c.side].z) < Math.abs(t.b.z - HOSPITAL[c.side].z) ? t.a : t.b, s = Math.sign(HOSPITAL[c.side].z - e.z); this.order(c, "hold", e.x, e.z + s * 9, { face: c.side ? 0 : Math.PI }); } return; }
+        if (p >= 0.99 && !c.moving) { o.k = "hold"; this.msg(c.side, `${c.name} do ${c.b.short}: trincheira pronta`, c.cx, c.cz); }
+        break;
+      }
+      default: {
+        c.status = c.trench ? "Entrincheirada" : nx && nd < A.range ? "Defendendo" : "Em posição";
+        if (c.moving) { c.status = "Em marcha"; break; }
+        if (c.works.length && c.sup < 0.35 && nd > 60 && !c.trench?.want && this.nextWork(c)) return;
+        if (c.eng && !c.trench && c.stageT > 10 && nd > 90) { const t = this.ter.trenches.filter((q) => q.side === c.side && this.ter.done(q) < 1 && !this.holder(q) && Math.hypot(q.st[q.st.length >> 1].x - c.cx, q.st[q.st.length >> 1].z - c.cz) < 60)[0]; if (t) { this.post(c, t, true); return; } } // obra largada por perto: o engenheiro termina
+        this.seekTrench(c, !!nx);
+        if (inside.length) c.status = "Luta na trincheira"; else if (c.trench?.want) c.status = `Sacos de areia ${Math.round(c.trench.up * 100)}%`;
+        else if (c.trench && (c.side !== this.player || c.eng) && c.trench.up < 1 && nd > 170 && c.role !== "reserva") c.trench.want = true; // a IA também reforça quando há sossego
+        if (nx && !c.trench) {
+          const a = Math.atan2(c.tx - c.cx, c.tz - c.cz); // fazer frente à ameaça
+          if (nd < 150 && Math.abs(angDiff(c.h, a)) > 0.7) { c.h = a; c.layoutN = -1; }
+          if (c.sup > 0.12 && c.stageT > 9 && nd > 35) { c.stageT = 0; this.shiftToCover(c); }
+        }
+        if (c.trench && c.flank > 0.45 && nd < 45 && (!inside.length || c.ratio < 0.4)) { c.trench = null; c.noTrench = this.t + 25; c.layoutN = -1; c.gx = c.cx; c.gz = c.cz; for (const s of ok) s.station = -1; } // trincheira flanqueada não serve
+      }
+    }
+    if (c.trench && !c.moving && nx && ok.length < c.trench.st.length && c.sup > 0.1 && Math.floor(c.stageT) % 14 === 0) c.layoutN = -1; // reavalia os melhores lugares
+    if (c.works.length) c.status += ` · mais ${c.works.length} ${c.works.length > 1 ? "obras" : "obra"}`;
+    if (c.flank > 0.35) c.status += " · cercada"; else if (ok.filter((s) => s.ammo <= 0).length > ok.length * 0.4) c.status += " · sem munição";
+    if (c.trench && c.trench.kind < 2 && c.dug !== (this.ter.done(c.trench) >= 1 && !c.trench.raze)) c.layoutN = -1; // obra terminada: cada um toma o seu lugar
+    const file = c.moving && (c.tail > 0 || (c.route && (c.route.in || Math.hypot(c.route.a.x - c.gx, c.route.a.z - c.gz) < 15)));
+    if (c.route?.in && c.moving) c.status = c.route?.t.kind ? "Pela ponte" : "Pela trincheira";
+    const form: Form = c.up ? (c.moving && !c.direct && nd > 175 ? "coluna" : c.form) : file ? "fila" : c.moving && !c.direct && nd > 175 && o.k !== "retreat" ? "coluna" : c.stage === "fight" ? "atiradores" : c.form;
+    const ln = c.up ? this.cav.mounted(c) : ok.length; if (form !== c.cur || c.layoutN < 0 || Math.abs(ln - c.layoutN) >= 2) { c.cur = form; this.layout(c); }
+  }
+  /** Quem comanda: o capitão; se ele cai, o sargento mais firme assume depois de um tempo e devolve o posto quando ele volta. */
+  private command(c: Company, ok: Soldier[]) {
+    const old = c.men[0], now = ok.find((s) => s.rank === 1 && !s.away) ?? null, set = (s: Soldier, text: string) => { for (const m of ok) if (m.rank === 1) m.rank = 0; s.rank = 1; s.fin = null; s.rest = 0; this.dropHelp(s); c.cap = s; c.leadT = 0; c.layoutN = -1; this.msg(c.side, `${c.name} do ${c.b.short}: ${text}`, s.x, s.z); };
+    c.cap = now; c.officer = !!now; if (now) c.leadT = 0;
+    if (old?.st === "ok" && !old.away && now !== old) set(old, "o capitão volta ao comando");
+    else if (!now && ok.length > 3 && (c.leadT += c.cd < 12 ? 0.3 : 1) >= LEAD.wait) { const s = ok.filter((m) => m.rank === 0 && !m.away).sort((a, b) => b.brave + b.skill * 0.5 - a.brave - a.skill * 0.5)[0]; if (s) set(s, "um sargento assume o comando"); }
+    c.officer = !!c.cap;
+  }
+  /** Homens em fuga ao alcance da voz: os da companhia a até 100 m e os de qualquer outra a até 70 m. */
+  strays(c: Company) { const k = c.cap; let n = 0; if (k) for (const s of this.men) if (s.st === "rout" && s.side === c.side && Math.hypot(s.x - k.x, s.z - k.z) < (s.c === c ? 100 : 70)) n++; return n; }
+  /** O capitão, de pé, reúne os que fogem. Devolve o motivo quando não dá. */
+  rally(c: Company): string {
+    if (!c.cap) return "sem capitão para reunir a tropa"; if (c.cd < LEAD.near) return "inimigo perto demais para reagrupar"; if (c.order.k === "charge") return "está em carga";
+    if (this.t < c.rallyN) return c.rallyT > this.t ? "já está reagrupando" : `o capitão pode chamar de novo em ${Math.ceil(c.rallyN - this.t)} s`;
+    const n = this.strays(c); if (!n && c.mor > 60) return "ninguém em fuga por perto e a tropa está firme";
+    c.rallyT = this.t + LEAD.call; c.rallyN = this.t + LEAD.rest; this.events.push({ k: "horn", side: c.side, x: c.cap.x, z: c.cap.z });
+    for (const s of c.men) if (s.st === "ok") { s.mor = Math.min(100, s.mor + 8); s.sup *= 0.7; }
+    this.msg(c.side, `${c.name} do ${c.b.short}: ${c.cap === c.men[0] ? "o capitão" : "o sargento"} reúne ${n > 1 ? `${n} dispersos` : "a tropa"}`, c.cap.x, c.cap.z); return "";
+  }
+  /** O que pesa na moral da companhia agora, do pior para o melhor. A mesma conta move cada soldado. */
+  mood(c: Company): { k: string; v: number }[] {
+    const M = arm(c).mor, f = 0.38 + 0.62 * (c.active / c.n0);
+    return [{ k: "baixas", v: M * (f - 1) }, { k: c.cap ? "sargento no comando" : "sem capitão", v: M * f * (this.grip(c) - 1) }, { k: "sob fogo", v: -34 * c.sup }, { k: "cercada", v: -24 * c.flank }, { k: "em carga", v: c.order.k === "charge" ? 14 : 0 }, { k: "na trincheira", v: c.trench ? 8 : 0 }].filter((q) => Math.abs(q.v) >= 1.5).sort((a, b) => a.v - b.v);
+  }
+  private why(c: Company) { return [...(c.cd < 20 ? ["inimigo à baioneta"] : []), ...this.mood(c).filter((q) => q.v < 0).map((q) => q.k)].slice(0, 2).join(" e ") || "gente fugindo por perto"; }
+  private grip(c: Company) { return c.id < 0 ? 1 : !c.cap ? 0.86 : c.cap === c.men[0] ? 1 : 0.94; }
+  private leave(c: Company) { if (!c.trench) return; c.trench = null; c.layoutN = -1; c.gx = c.cx; c.gz = c.cz; for (const s of c.men) { s.station = -1; s.cvx = NaN; } }
+  /** Inimigo dentro da mesma trincheira: quem tem força varre a vala à baioneta; quem não tem segura o seu pedaço a tiro. */
+  private trenchFight(c: Company, t: Trench) {
+    const o = c.order, keep = { ...o, role: c.role, form: c.form };
+    const e = this.known[c.side].filter((q) => q.st === "ok" && this.ter.onTrench(t, q.x, q.z)).sort((a, b) => Math.hypot(a.x - c.cx, a.z - c.cz) - Math.hypot(b.x - c.cx, b.z - c.cz))[0]; if (!e) return;
+    if (c.ratio > 0.6 && this.fresh(c)) { this.msg(c.side, `${c.name} do ${c.b.short}: luta dentro da trincheira!`, c.cx, c.cz); this.order(c, "charge", e.x, e.z, { tc: e.c, role: c.role }); c.resume = keep; }
+    else { this.msg(c.side, `${c.name} do ${c.b.short} disputa a trincheira`, c.cx, c.cz); this.order(c, "hold", c.cx, c.cz, { face: Math.atan2(e.x - c.cx, e.z - c.cz) }); this.takeTrench(c, t); }
+  }
+  /** Parada perto de uma trincheira livre, a companhia entra nela sem precisar de ordem. */
+  private seekTrench(c: Company, threat: boolean) {
+    if (c.trench || c.up || this.t < c.noTrench) return; let best: Trench | null = null, bs = threat ? 58 : 48; const a = threat ? Math.atan2(c.tx - c.cx, c.tz - c.cz) : c.h;
+    for (const t of this.ter.trenches) {
+      if (t.kind > 1 || t.raze) continue; const m = t.st[t.st.length >> 1]; let d = Math.hypot(m.x - c.cx, m.z - c.cz); if (d > 75 || (!threat && c.used.includes(t.id))) continue; // não volta à que acabou de atravessar
+      for (const q of t.st) d = Math.min(d, Math.hypot(q.x - c.cx, q.z - c.cz) + 3);
+      const v = d + Math.abs(angDiff(t.face, a)) * 4 - t.up * 6; if (v >= bs || this.known[c.side].some((e) => this.ter.onTrench(t, e.x, e.z)) || t.st.reduce((p, q) => p + q.p, 0) / t.st.length < 0.6 || this.cos.some((q) => q !== c && q.trench === t && q.active > 0)) continue; bs = v; best = t;
+    }
+    if (!best) return; const m = best.st[best.st.length >> 1];
+    c.trench = best; c.gx = m.x; c.gz = m.z; c.h = threat ? a : best.face; c.layoutN = -1; for (const s of c.men) s.cvx = NaN;
+    this.msg(c.side, `${c.name} do ${c.b.short} ocupa a trincheira`, m.x, m.z);
+  }
+  /** Tropa com fôlego para carregar: descansada e fora do intervalo da última carga. */
+  fresh(c: Company) { let f = 0, n = 0; for (const s of c.men) if (s.st === "ok") { f += s.fat; n++; } return this.t - c.chargeT > 50 && n > 0 && f / n < 0.5; }
+  /** Tropa amiga entre a obra e o inimigo: dá para seguir cavando. */
+  private screened(c: Company) { const a = Math.atan2(c.tx - c.cx, c.tz - c.cz); return this.cos.some((q) => { if (q === c || q.side !== c.side || q.eng || q.active < 6) return false; const dx = q.cx - c.cx, dz = q.cz - c.cz, d = dx * Math.sin(a) + dz * Math.cos(a); return d > 4 && d < c.cd && Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) < 30; }); }
+  private canSee(c: Company) { let n = 0; for (const s of c.men) if (s.st === "ok" && s.target) n++; return n >= 3 || c.cd < 40; }
+  private fallBack(c: Company) {
+    this.dropWorks(c);
+    c.queue = [];
+    const a = Math.atan2(c.cx - c.tx, c.cz - c.tz); this.msg(c.side, `${c.name} do ${c.b.short} recua`, c.cx, c.cz);
+    this.order(c, "retreat", c.cx + Math.sin(a) * 55, c.cz + Math.cos(a) * 55, { form: "atiradores" });
+  }
+  /** Sob fogo, o capitão procura num raio curto o melhor desenfiamento que ainda permita atirar. */
+  private shiftToCover(c: Company) {
+    const [fx, fz] = fwd(c.h), r = this.rng;
+    const ev = (x: number, z: number) => {
+      let e = 0;
+      for (const l of [-9, 0, 9]) {
+        const px = clamp(x + fz * l, 3, W - 3), pz = clamp(z - fx * l, 3, D - 3), lo = this.exposure(c, px, pz, 1.15), hi = this.exposure(c, px, pz, 1.7);
+        e += lo + (hi < 0.04 ? 0.5 : 0) + (this.ter.H[this.ter.idx(px, pz)] < 0.1 ? 1 : 0);
+      }
+      return e / 3;
+    };
+    let best = ev(c.gx, c.gz) - 0.1, bx = NaN, bz = 0;
+    for (let k = 0; k < 14; k++) {
+      const a = r.range(0, 6.28), q = r.range(4, 15), x = c.gx + Math.sin(a) * q, z = c.gz + Math.cos(a) * q;
+      if (Math.hypot(x - c.order.x, z - c.order.z) > 20) continue;
+      const e = ev(x, z); if (e < best) { best = e; bx = x; bz = z; }
+    }
+    if (!Number.isNaN(bx)) { c.gx = bx; c.gz = bz; for (const s of c.men) s.coverT = 0; }
+  }
+
+  // ---------- soldado ----------
+  private dropHelp(s: Soldier) { if (s.help) { s.help.helper = null; s.help = null; } if (s.act === "drag" || s.act === "treat") s.act = "idle"; }
+
+  /** Dentro de uma vala, quem vai longe passa por trás de quem atira, rente à parede de trás. */
+  private skirt(s: Soldier): [number, number] {
+    for (const t of this.ter.trenches) if (t.kind < 2) {
+      const L = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L, fx = Math.sin(t.face), fz = Math.cos(t.face), rx = s.x - t.a.x, rz = s.z - t.a.z, a = rx * ux + rz * uz, d = rx * fx + rz * fz;
+      if (a < -0.5 || a > L + 0.5 || d < -1.9 || d > 1.3) continue; const gx = s.gx - t.a.x, gz = s.gz - t.a.z, dg = gx * fx + gz * fz, b = clamp(gx * ux + gz * uz, 0, L), far = Math.abs(b - a); if (far < 1.7 || dg < -1.9 || dg > 1.7) continue;
+      const k = a + Math.sign(b - a) * (d > -0.5 ? 0.7 : Math.min(3, far - 0.6)); return [t.a.x + ux * k - fx * LANE, t.a.z + uz * k - fz * LANE];
+    }
+    return [s.gx, s.gz];
+  }
+  /** Um passo em direção a (gx, gz). Devolve falso quando já chegou. */
+  walk(s: Soldier, dt: number): boolean {
+    if (s.medic && this.wild.alight) this.heat(s); // padioleiros, carregadores e artilheiros também fogem do fogo
+    const dx = s.gx - s.x, dz = s.gz - s.z, d = Math.hypot(dx, dz);
+    if (d > (s.v > 0.1 ? 0.18 : 0.55)) {
+      if (s.act !== "drag") s.act = "idle";
+      if (s.pose === 1 && !s.low) s.pose = 0;
+      const [wx, wz] = d > 1.7 && !s.foe && s.act !== "drag" ? this.skirt(s) : [s.gx, s.gz], wd = Math.hypot(wx - s.x, wz - s.z) || 1, ux = (wx - s.x) / wd, uz = (wz - s.z) / wd, T = this.ter, up = T.at(s.x + ux * 0.8, s.z + uz * 0.8) - T.at(s.x, s.z);
+      let sp = s.pose === 2 ? 0.75 : (s.up ? gait(s.pace) : s.pace) * (1 - s.fat * 0.35) * (0.7 + 0.3 * s.hp) * (s.low && s.pose === 1 ? 0.85 : 1);
+      sp *= T.speedAt(s.x, s.z) * clamp(1 - Math.max(0, up) * 0.8, 0.36, 1);
+      if (s.up && T.dig[T.idx(s.x, s.z)] < -0.4) sp *= 0.3; // o cavalo refuga na vala
+      s.v += (sp - s.v) * Math.min(1, dt * (s.up ? (sp > s.v ? 1.1 : 2.5) : 5));
+      let sx = 0, sz = 0;
+      const room = s.up ? 1.7 : 1; this.near(s.x, s.z, room, (o, q) => { if (o !== s && q > 0.01 && o.st === "ok" && o.side === s.side) { const k = (room - q) * 0.9; sx += ((s.x - o.x) / q) * k; sz += ((s.z - o.z) / q) * k; } });
+      const st = Math.min(d, s.v * dt), nx = s.x + ux * st + sx * dt, nz = s.z + uz * st + sz * dt;
+      const solid = (x: number, z: number) => T.cov[T.idx(x, z)] > 0.7;
+      if (solid(nx, nz) && !solid(s.x, s.z)) {
+        const a = s.seed < 0.5 ? 1 : -1, tx = s.x - uz * a * st * 1.2, tz = s.z + ux * a * st * 1.2;
+        if (!solid(tx, tz)) { s.x = tx; s.z = tz; } else { s.x = nx; s.z = nz; }
+      } else { s.x = nx; s.z = nz; }
+      s.x = clamp(s.x, 1, W - 1); s.z = clamp(s.z, 1, D - 1);
+      s.face += clamp(angDiff(s.face, Math.atan2(ux, uz) + (s.act === "drag" ? Math.PI : 0)), -(s.up ? 3.6 : 7) * dt, (s.up ? 3.6 : 7) * dt);
+      if (s.act === "drag" && s.help) { s.help.x = s.x - ux * 0.9; s.help.z = s.z - uz * 0.9; s.help.face = s.face; }
+      return true;
+    }
+    s.v = 0; return false;
+  }
+
+  private soldier(s: Soldier, dt: number) {
+    if (s.st === "dead" || s.st === "gone" || s.st === "evac" || s.st === "sur") { s.v = 0; return; }
+    if (s.st === "down") {
+      s.v = 0; s.bleed -= s.lift > 0.05 ? 0 : s.stab ? dt * 0.4 : dt; if (s.helper && (s.helper.st !== "ok" || s.helper.help !== s)) s.helper = null;
+      if (s.bleed <= 0) { s.st = "dead"; return; }
+      if (s.crawl && !s.helper && s.lift < 0.05 && !(s.carrier && Math.hypot(s.carrier.a.x - s.x, s.carrier.a.z - s.z) < 7)) {
+        const m = this.med[s.side], h = HOSPITAL[s.side], dh = Math.hypot(h.x - s.x, h.z - s.z); if (dh < 7) { m.admit(s); this.crawledIn++; return; }
+        let gx: number = h.x, gz: number = h.z; if (dh > 12) { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) if (m.home[i] >= 0) i = m.home[i]; const p = this.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); gx = p.x; gz = p.z; } if (this.wild.alight && this.wild.warmth(s.x, s.z) > 0) { const p = this.cool(s); gx = p.x; gz = p.z; }
+        const v = (0.3 + 0.7 * Math.abs(Math.sin(this.t * CRAWL + s.seed * 40))) * 0.95 * this.ter.speedAt(s.x, s.z) * dt;
+        s.face += clamp(angDiff(s.face, Math.atan2(gx - s.x, gz - s.z)), -0.8 * dt, 0.8 * dt); s.x = clamp(s.x + Math.sin(s.face) * v, 2, W - 2); s.z = clamp(s.z + Math.cos(s.face) * v, 2, D - 2);
+      }
+      return;
+    }
+    const c = s.c, A = arm(s.c);
+    s.sup = Math.max(0, s.sup - dt * (s.pose === 2 ? 0.13 : 0.09));
+    s.fat = clamp(s.fat + (s.up ? (s.v > 5.5 ? dt * 0.016 : s.v > 4 ? dt * 0.003 : -dt * 0.018) : s.v > 3 ? dt * 0.022 : s.v > 2.2 ? dt * 0.006 : -dt * 0.02), 0, 1);
+    s.run = s.v > 2.8 ? s.run + dt : Math.max(0, s.run - dt * 2);
+    const eq = A.mor * this.grip(c) * (0.38 + 0.62 * (c.active / c.n0)) - 34 * s.sup - 24 * c.flank + (c.order.k === "charge" ? 14 : 0) + (c.trench ? 8 : 0) + (s.brave - 0.5) * 22;
+    s.mor += (eq - s.mor) * dt * (eq < s.mor ? 0.05 : 0.035);
+
+    s.thinkT -= dt;
+    if (s.thinkT <= 0) {
+      s.thinkT = 0.35 + this.rng.next() * 0.25;
+      if (s.st === "rout") this.thinkRout(s); else this.think(s);
+      if (this.wild.alight && (!s.foe || this.wild.warmth(s.x, s.z) > 0.2)) { if (s.foe && this.wild.warmth(s.x, s.z) > 0.2) s.foe = null; this.heat(s); }
+      const st = s.st as string; if (st === "sur" || st === "gone") return;
+    }
+
+    // corpo a corpo
+    if (s.up && s.foe && s.st === "ok") { if (this.cav.strike(s, dt)) return; }
+    else if (s.foe && s.st === "ok") {
+      const f = s.foe, d = Math.hypot(f.x - s.x, f.z - s.z); s.gx = f.x; s.gz = f.z;
+      if (d < 1.9) {
+        s.act = "melee"; s.pose = 0; s.v = 0; s.face = Math.atan2(f.x - s.x, f.z - s.z); s.meleeT -= dt;
+        if (!f.foe && f.st === "ok") { this.dropHelp(f); f.foe = s; }
+        if (s.meleeT <= 0) {
+          s.meleeT = this.rng.range(0.9, 1.6); this.events.push({ k: "clash", x: s.x, z: s.z });
+          const back = Math.abs(angDiff(f.face, Math.atan2(s.x - f.x, s.z - f.z))) > 1.7;
+          let p = (0.06 * A.melee * s.skill * (0.6 + 0.4 * s.hp) * (1 - s.fat * 0.4)) / f.skill;
+          p += (s.run > 1.2 ? 0.08 : 0) + (back ? 0.14 : 0) + (f.attackers > 1 ? 0.045 * Math.min(3, f.attackers - 1) : 0) + (f.pose ? 0.08 : 0);
+          if (f.up) p *= 0.8; const lf = this.dugIn(f) || this.below(f), ls = this.dugIn(s) || this.below(s); if (lf && !ls) p *= 0.42; else if (ls && !lf) p *= 1.35; // quem galga o parapeito luta em desvantagem
+          s.run = 0; s.fat = Math.min(1, s.fat + 0.03);
+          if (this.rng.next() < p) this.wound(f, s, true); else f.mor -= 2.2 * (1.3 - f.brave);
+        }
+        return;
+      }
+    }
+    if (s.act === "melee") s.act = "idle";
+
+    if (this.walk(s, dt)) return;
+    if (s.act !== "treat" && s.act !== "finish" && s.act !== "take" && ((this.t / DT + s.id) | 0) % 4 === 0) this.near(s.x, s.z, 0.6, (o, q) => { if (o !== s && o.side === s.side && o.st === "ok" && !o.v) { const k = 0.03 / (q + 0.05); s.x += (s.x - o.x) * k + (q < 0.02 ? (s.id < o.id ? 0.02 : -0.02) : 0); s.z += (s.z - o.z) * k; } }); // parados, não ocupam o mesmo palmo de chão
+    const want = s.act === "rest" && c.trench ? c.trench.face + Math.PI : s.act === "take" && s.box ? Math.atan2(s.box.x - s.x, s.box.z - s.z) : s.act === "finish" && s.fin ? Math.atan2(s.fin.x - s.x, s.fin.z - s.z) : s.act === "bag" && c.trench ? c.trench.face : s.act === "aim" && s.target ? Math.atan2(s.target.x - s.x, s.target.z - s.z) : s.act === "dig" && c.trench ? c.trench.face : c.cd < 220 ? Math.atan2(c.tx - s.x, c.tz - s.z) : c.h;
+    s.face += clamp(angDiff(s.face, want), -4 * dt, 4 * dt);
+
+    if (s.act === "take") { s.workT -= dt; return; }
+    if (s.act === "load") {
+      s.load += (dt / A.reload) * (s.pose === 2 ? 0.6 : 1) * (0.75 + 0.25 * s.skill) * (1 - s.sup * 0.45) * (c.eng ? 0.65 : 1);
+      if (s.load >= 1) { s.load = 1; s.act = "idle"; s.thinkT = 0; }
+    } else if (s.act === "aim") {
+      const t = s.target; if (!t || (t.st !== "ok" && t.st !== "rout")) { s.act = "idle"; s.target = null; return; }
+      s.aimT -= dt;
+      if (s.aimT <= 0 && (c.fire !== "salva" || c.volleyT > 0 || c.cd < 12)) this.shoot(s, t);
+    } else if (s.act === "dig" && c.trench && s.station >= 0) {
+      const t = c.trench, a = t.st[s.station], b = t.st[s.station ^ 1]; const q = b && todo(t, b) && (!todo(t, a) || (t.raze ? b.p > a.p : b.p < a.p)) ? b : a; if (t.raze && q.p > 0) this.ter.undig(t, q, (dt * 2 * (c.eng ? 3 : 1)) / LABOR[t.kind]); else if (!t.raze && q.p < 1) this.ter.digStation(q, (dt * (c.eng ? 3 : 1)) / LABOR[c.trench.kind], c.trench.kind); else s.act = "idle";
+    }
+    else if (s.act === "bag" && c.trench) { // companhia completa: 30 s; metade dos homens: 1 min
+      const t = c.trench; if (t.want) { this.ter.bag(t, c.eng ? (dt * 3) / (30 * 24) : dt / (30 * c.n0)); if (t.up >= 1) { t.want = false; this.msg(c.side, `${c.name} do ${c.b.short}: sacos de areia prontos`, c.cx, c.cz); } } else s.act = "idle";
+    } else if (s.act === "finish" && s.fin) {
+      const f = s.fin; s.workT -= dt; if (f.st !== "down") { s.fin = null; s.act = "idle"; }
+      else if (s.workT <= 0.45 && s.workT + dt > 0.45) { f.st = "dead"; f.hitT = this.t; s.kills++; this.finished++; this.events.push({ k: "hit", x: f.x, y: this.ter.at(f.x, f.z) + 0.3, z: f.z }, { k: "clash", x: f.x, z: f.z }); s.act = "idle"; s.fin = null; s.thinkT = 0.6; }
+    }
+    else if (s.act === "treat" && s.help) {
+      const h = s.help; s.workT -= dt; h.bleed += dt;
+      if (s.workT <= 0) {
+        h.helper = null; s.help = null; s.act = "idle";
+        h.stab = true; // estancado; quem o tira dali é o padioleiro
+      }
+    }
+  }
+
+  private look(s: Soldier) {
+    const A = arm(s.c), t = this.ter, y = t.at(s.x, s.z) + 1.55;
+    let b0: Soldier | null = null, b1: Soldier | null = null, d0 = 1e9, d1 = 1e9;
+    const lim = s.c.fire === "perto" ? Math.min(A.range, 55) : A.range;
+    for (const e of this.men) {
+      if (e.side === s.side || (e.medic && !e.porter) || (e.st !== "ok" && e.st !== "rout")) continue;
+      const d = Math.hypot(e.x - s.x, e.z - s.z); if (d > 300) continue;
+      const k = d + this.rng.next() * 28 + (e.st === "rout" ? 40 : e.porter ? 30 : 0) + (this.t - e.spotT > 5 ? 25 : 0);
+      if (k < d0) { b1 = b0; d1 = d0; b0 = e; d0 = k; } else if (k < d1) { b1 = e; d1 = k; }
+    }
+    if (s.target && s.target.st !== "ok" && s.target.st !== "rout") s.target = null;
+    let best: Soldier | null = null, bs = 0.02;
+    for (const e of [b0, b1, s.target]) {
+      if (!e) continue;
+      const d = Math.hypot(e.x - s.x, e.z - s.z), v = t.vis(s.x, s.z, y, e.x, e.z, t.at(e.x, e.z), tall(e));
+      if (v * (e.v > 0.3 ? 1.6 : 1.2) > 0.06 + (d / 300) * 0.35 || (this.t - e.fireT < 2 && v > 0.03)) e.spotT = this.t;
+      if (v > 0.03 && d < lim && this.t - e.spotT < 5) { const q = (v / (30 + d)) * 30 + (e === s.target ? 0.05 : 0); if (q > bs) { bs = q; best = e; } }
+    }
+    s.target = best;
+  }
+
+  private think(s: Soldier) {
+    const c = s.c, o = c.order, r = this.rng, A = arm(s.c);
+    if (s.mor < 13 && s.rank !== 1) {
+      s.st = "rout"; s.act = "idle"; s.pose = 0; s.foe = null; this.dropHelp(s);
+      this.near(s.x, s.z, 6, (q) => { if (q.side === s.side && q !== s) q.mor -= 2.5; });
+      return this.thinkRout(s);
+    }
+    if (c.cav && c.up && !s.up && c.cd > 14 && this.cav.fetch(s)) { s.foe = null; return; }
+    if (!s.up) this.look(s); s.low = false;
+
+    // inimigo ao alcance da baioneta; prefere o que tem menos gente em cima, o que naturalmente o cerca
+    const charge = o.k === "charge" && (s.rank !== 1 || c.active < 5), reach = s.rank === 1 || (c.trench && !c.moving) ? 3 : charge ? 16 : 3.5 + s.brave * 5 * (o.k === "retreat" ? 0 : 1);
+    const tr = c.trench ?? c.route?.t ?? null, along = tr && s.brave > 0.3 && s.rank !== 1 && this.ter.onTrench(tr, s.x, s.z) ? 11 : 0; // dentro da vala, vai ao encontro de quem a invade
+    let foe: Soldier | null = null, fs = 1e9;
+    this.near(s.x, s.z, Math.max(reach, along), (q, d) => {
+      if (d > reach && (q.side === s.side || !this.ter.onTrench(tr!, q.x, q.z))) return;
+      if (q.side === s.side || (q.medic && !q.porter) || (q.st !== "ok" && q.st !== "rout")) return;
+      const k = d + q.attackers * 2.2 + (q.st === "rout" ? 7 : 0); if (q.st === "rout" && d > 5) return; if (k < fs) { fs = k; foe = q; }
+    });
+    const gunners = charge ? this.art.at(o.x, o.z, s.side)?.crew.filter((q) => q.st === "ok" && q.gun) : null; if (gunners?.length && (!foe || s.up)) foe = gunners.sort((a, b) => a.attackers - b.attackers || Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
+    if (charge && !foe) {
+      const tc = o.tc && o.tc.active ? o.tc : null; let bd = 1e9;
+      for (const e of this.known[s.side]) { if (e.st === "rout") continue; const d = Math.hypot(e.x - s.x, e.z - s.z) + e.attackers * 5 + (tc && e.c !== tc ? 14 : 0); if (d < bd && d < (s.up ? 190 : 110)) { bd = d; foe = e; } }
+    }
+    if (foe) {
+      const f = foe as Soldier, d = Math.hypot(f.x - s.x, f.z - s.z);
+      if (charge && d < (s.up ? 38 : 22)) f.mor -= (1 - f.brave) * 1.6 * (f.c.trench ? 0.6 : 1) * (s.up ? (f.c.cur === "linha" ? 0.6 : 1.3) : 1); // o choque pesa antes do contato
+      if (charge || s.mor > 30 || d < 2.4) {
+        this.dropHelp(s);
+        if (!s.up && s.load >= 1 && d < 9 && d > 2 && r.next() < 0.35) this.shoot(s, f);
+        s.foe = f.st === "ok" || f.st === "rout" ? f : null; s.pose = 0; s.pace = charge ? 4.3 : 3.2; s.gx = f.x; s.gz = f.z; return;
+      }
+    }
+    s.foe = null; if (s.act === "rest" && s.rest <= 0) s.act = "idle";
+    if (s.up && (!charge || s.rank === 1)) return this.cav.sit(s);
+    // inimigo caído a seus pés: às vezes a baioneta termina o serviço
+    if (s.fin && (s.fin.st !== "down" || s.fin.lift > 0.05 || Math.hypot(s.fin.x - s.x, s.fin.z - s.z) > 3.2)) { s.fin = null; if (s.act === "finish") s.act = "idle"; }
+    if (!s.up && !s.fin && !s.help && s.rank !== 1 && s.sup < 0.5 && r.next() < 0.16) this.near(s.x, s.z, 2.4, (q) => { if (!s.fin && q.side !== s.side && q.st === "down" && q.lift < 0.05) s.fin = q; });
+    if (s.fin) {
+      const f = s.fin, d = Math.hypot(f.x - s.x, f.z - s.z) || 1; s.pose = 0; if (s.act === "finish") return;
+      if (d < 1.45) { s.act = "finish"; s.workT = 1.2; s.gx = s.x; s.gz = s.z; } else { s.pace = 2; s.gx = f.x + ((s.x - f.x) / d) * 0.75; s.gz = f.z + ((s.z - f.z) / d) * 0.75; }
+      return;
+    }
+    if (o.k === "charge" && s.rank === 1) { s.pose = 0; s.pace = 3.4; const a = Math.atan2(c.tx - c.cx, c.tz - c.cz); s.gx = c.cx - Math.sin(a) * 6; s.gz = c.cz - Math.cos(a) * 6; return; } // o capitão conduz logo atrás
+    if (charge) { s.pose = 0; s.pace = 3.6; s.gx = o.x + s.ox; s.gz = o.z + s.oz; return; }
+
+    if (s === c.cap && c.rallyT > this.t) { const [x, z] = this.slot(s); s.pose = 0; s.pace = 2.2; s.act = "idle"; s.gx = x; s.gz = z; return; } // chama de pé, à vista de todos
+
+    // colado ao chão
+    if (s.sup > 0.78 && !c.trench) { this.dropHelp(s); s.pose = 2; s.act = s.load < 1 && s.ammo > 0 ? "load" : "cower"; s.gx = s.x; s.gz = s.z; if (r.next() < 0.75) return; }
+    if (s.help) return this.rescue(s);
+    if (!c.moving && this.resupply(s)) return;
+    if (s.away) { const [x, z] = this.slot(s); if (Math.hypot(x - s.x, z - s.z) > 9) { this.via(s, x, z); s.pace = 2.5; s.low = this.below(s); s.pose = s.low ? 1 : 0; return; } s.away = false; }
+    const [sx, sz] = this.slot(s), contact = c.cd < 230 && !c.moving, settle = !c.moving && !contact && o.k === "hold" && c.role !== "reserva" && c.cur !== "coluna" && this.t - c.orderT > 6;
+
+    if (contact && s.sup < 0.45 && s.brave > 0.4 && s.rank === 0 && c.cd > 18 && r.next() < 0.35) {
+      let w: Soldier | null = null, wd = 16;
+      this.near(s.x, s.z, 16, (q, d) => { if (q.side === s.side && q.st === "down" && !q.helper && !q.carrier && !q.stab && d < wd) { wd = d; w = q; } });
+      if (w && c.men.filter((q) => q.help).length < 2) { s.help = w; (w as Soldier).helper = s; s.act = "idle"; return this.rescue(s); }
+    }
+
+    // posição: vaga da formação, ajustada à cobertura que o terreno oferece
+    if (c.moving) {
+      const lag = Math.hypot(sx - s.x, sz - s.z);
+      s.gx = sx; s.gz = sz; s.cvx = NaN; s.low = c.cur === "fila" && this.below(s); s.pose = s.low ? 1 : 0;
+      if (c.direct) { // quem vai mais longe aperta o passo: chegam juntos
+        s.pace = (o.k === "retreat" || (o.k === "attack" && c.cd < 170) || c.sup > 0.25 ? 3.2 : 2) * clamp(lag / Math.max(c.lag, 3), 0.8, 1.3); if (s.load < 1 && s.ammo > 0 && lag < 0.5) s.act = "load"; return;
+      }
+      s.pace = (o.k === "retreat" || (o.k === "attack" && c.cd < 170) || c.sup > 0.25 ? 3.1 : 1.8) + Math.min(1.4, lag * 0.25);
+      if (s.load < 1 && s.ammo > 0 && lag < 0.5) s.act = "load";
+      return;
+    }
+    if (this.resting(s, sx, sz)) return;
+    if (c.trench && s.station >= 0) { s.gx = sx; s.gz = sz; s.pace = 2.4; }
+    else if (contact || settle) {
+      s.coverT -= 0.5;
+      if (s.coverT <= 0 || Number.isNaN(s.cvx)) { s.coverT = settle ? r.range(15, 30) : r.range(2.5, 6) / (1 + s.sup * 2); this.findCover(s, sx, sz, settle ? 4 : c.cur === "linha" && c.stage !== "fight" ? (c.sup > 0.08 ? 7 : 4.5) : 9); }
+      s.gx = s.cvx; s.gz = s.cvz;
+      if (s.peek && contact && s.load >= 1 && s.sup < 0.6 && Math.exp(-c.cd / A.fall) * A.p0 > 0.006) { // arma pronta: sai de lado, atira e volta para trás do tronco
+        if (this.t > s.peekT + 4) s.peekT = this.t + 6; // seis segundos para achar alvo; sem nada, some e tenta pelo outro lado
+        if (this.t < s.peekT) { const a = Math.atan2(c.tx - s.cvx, c.tz - s.cvz); s.gx += Math.cos(a) * s.peek * 1.2; s.gz -= Math.sin(a) * s.peek * 1.2; s.coverT = Math.max(s.coverT, 1); if (this.t > s.peekT - 0.5 && !s.target) { s.peek = -s.peek; s.peekT = this.t; } }
+      } else s.peekT = -9;
+      s.pace = c.stage === "fight" || c.sup > 0.15 ? 3.4 : 2;
+    } else { s.gx = sx; s.gz = sz; s.pace = 1.8; s.cvx = NaN; }
+
+    const work = c.trench && s.station >= 0 && o.k !== "attack" && this.ter.done(c.trench) < 1 || c.trench?.raze ? c.trench : null, safe = !!work && this.screened(c);
+    const dig = !!work && s.sup < (c.eng || safe ? 0.65 : 0.45) && c.cd > (safe ? 22 : c.eng ? 45 : 60) && (c.eng || safe || c.cd > 150 || s.id % 2 === 0); // sob vista do inimigo, metade da infantaria cava e metade cobre
+    if (work && dig) {
+      if (s.station < 0 || (!todo(work, work.st[s.station]) && !todo(work, work.st[s.station ^ 1]))) { // acabou a sua parte: vai à vaga por fazer com menos gente
+        let k = -1, bd = 1e9; work.st.forEach((q, i) => { if (!todo(work, q)) return; let n = 0; for (const m of c.men) if (m !== s && m.st === "ok" && (m.station === i || (m.station ^ 1) === i)) n++; if (n > 2) return; const d = Math.hypot(q.x - s.x, q.z - s.z) + n * 9; if (d < bd) { bd = d; k = i; } });
+        if (k >= 0) s.station = k;
+      }
+      const q = work.st[s.station]; if (q && (todo(work, q) || todo(work, work.st[s.station ^ 1]))) {
+        if (Math.hypot(q.x - s.x, q.z - s.z) < 2) { s.gx = s.x; s.gz = s.z; s.act = "dig"; s.pose = 0; return; } // ao alcance da pá: não disputa o centro da vaga
+        s.gx = q.x + (s.seed - 0.5) * 0.8; s.gz = q.z + (s.seed - 0.5) * 0.8;
+      }
+    }
+    if (Math.hypot(s.gx - s.x, s.gz - s.z) > 0.55) { s.low = !!c.trench && this.below(s); if (s.low) s.pose = 1; else if (s.sup < 0.6) s.pose = 0; return; }
+    const line = c.cur === "linha", p = c.trench && s.station >= 0 && !s.back ? c.trench.st[s.station].p : 0, ditch = p > 0.5;
+    const bags = !!c.trench?.want && o.k !== "attack" && this.ter.done(c.trench) >= 1;
+    if (bags && s.sup < 0.45 && c.cd > 60 && (c.cd > 150 || s.station % 2 === 0)) { s.act = "bag"; s.pose = 0; return; }
+    if (s.load < 1 && s.ammo > 0) { s.act = "load"; s.pose = ditch ? 1 : contact && s.cover > 0.5 ? s.hide : s.sup > 0.4 && !line ? 2 : line && s.sup < 0.2 && s.oz < 0 ? 0 : 1; return; }
+    if (ditch && s.sup > 0.5 && r.next() < 0.65) { s.act = "idle"; s.pose = 1; return; } // abaixa a cabeça até o fogo aliviar
+    if (s.target && s.load >= 1 && (s.rank === 0 || c.cd < 60)) {
+      const t = s.target, ty = this.ter.at(t.x, t.z), sy = this.ter.at(s.x, s.z), opts: (0 | 1 | 2)[] = ditch ? [0] : line ? (s.oz < 0 ? [0] : [1, 0]) : s.sup > 0.3 ? [2, 1, 0] : [1, 0];
+      const worth = Math.exp(-Math.hypot(t.x - s.x, t.z - s.z) / A.fall) * A.p0 > 0.008;
+      for (const q of worth ? opts : []) if (this.ter.vis(s.x, s.z, sy + EYE[q], t.x, t.z, ty, tall(t)) > 0.03) {
+        s.pose = q;
+        if (!this.clear(s, t)) { s.coverT = 0; s.ox += (r.next() - 0.5) * 1.6; s.act = "idle"; return; }
+        if (s.act !== "aim") { s.act = "aim"; s.aimT = r.range(0.8, 2.6); }
+        return;
+      }
+    }
+    s.act = "idle"; s.pose = ditch ? 1 : contact && (c.cd < 160 || s.sup > 0.1) ? (s.cover > 0.5 ? s.hide : s.sup > 0.5 && !ditch ? 2 : 1) : 0;
+  }
+
+  /** Patrona vazia (ou baixa, em hora calma): vai à caixa mais próxima. No máximo um quarto da companhia por vez. */
+  private resupply(s: Soldier): boolean {
+    const c = s.c, sp = this.supply[s.side], o = c.order;
+    if (!s.box) {
+      const wait = sp.expects(c) && this.t - s.dry < 40, empty = s.ammo <= 0 && !wait; if (s.rank === 1 || o.k === "charge" || o.k === "retreat" || s.sup > 0.5 || c.cd < 25 || !(empty || (s.ammo <= 4 && s.ammo > 0 && !sp.expects(c) && c.cd > 60 && s.sup < 0.2))) return false;
+      let n = 0; for (const q of c.men) if (q.st === "ok" && q.box) n++; if (n >= Math.max(2, c.active * 0.25)) return false;
+      s.box = sp.source(s.x, s.z, empty); if (!s.box) return false; s.away = true; s.rest = 0; s.act = "idle";
+    }
+    const b = s.box; if (b.n <= 0) { s.box = null; return false; }
+    if (s.act === "take") { if (s.workT <= 0) { const k = Math.min(AMMO - s.ammo, b.n); s.ammo += k; if (b !== sp.depot) { b.n -= k; sp.version++; } s.box = null; s.act = "idle"; } return true; }
+    const d = Supply.follow(this, s, b, 30); if (d <= 30) this.via(s, b.x, b.z); s.low = this.below(s); s.pose = s.low ? 1 : 0; s.pace = 3;
+    if (d < 1.6) { s.act = "take"; s.workT = 2.5; s.gx = s.x; s.gz = s.z; s.pose = 1; }
+    return true;
+  }
+  /** De vez em quando alguém senta no fundo da vala: fuma, cochila ou fica em choque. Sob fogo, levanta na hora. */
+  private resting(s: Soldier, sx: number, sz: number): boolean {
+    const c = s.c, t = c.trench, r = this.rng; if (!t || s.station < 0 || s.back || s.rank) { s.rest = 0; return false; }
+    const attacked = s.sup > 0.07 || c.sup > 0.14 || c.cd < 60 || this.t - s.hitT < 6 || t.want || t.st[s.station].p < 1 || (c.order.k !== "hold" && c.order.k !== "entrench");
+    if (s.rest > 0) { if (attacked || this.t > s.rest) { s.rest = 0; if (s.act === "rest") s.act = "idle"; return false; } }
+    else {
+      const calm = c.cd > 200, shaken = s.mor < 55; if (attacked || (s.load < 1 && s.ammo > 0) || s.act === "aim" || r.next() > (calm ? 0.014 : shaken ? 0.01 : 0.004)) return false;
+      let n = 0; for (const q of c.men) if (q.st === "ok" && q.rest > 0) n++; if (n >= c.active * (calm ? 0.25 : 0.12)) return false;
+      s.rest = this.t + r.range(14, 40); s.mood = shaken && r.next() < 0.7 ? 1 : r.next() < 0.6 ? 0 : 2;
+    }
+    s.gx = sx + Math.sin(t.face) * 0.65; s.gz = sz + Math.cos(t.face) * 0.65; s.pace = 1.4; s.low = true; s.pose = 1; s.mor += 0.12;
+    if (Math.hypot(s.gx - s.x, s.gz - s.z) < 0.56) { s.act = "rest"; s.gx = s.x; s.gz = s.z; }
+    return true;
+  }
+
+  private findCover(s: Soldier, sx: number, sz: number, R: number) {
+    const c = s.c, r = this.rng, T = this.ter, eyes = this.eyes(c); let best = 1e9, bx = sx, bz = sz;
+    const tr = (x: number, z: number, stay = 0) => {
+      x = clamp(x, 2, W - 2); z = clamp(z, 2, D - 2);
+      const i = T.idx(x, z); if (T.H[i] < -0.5 || T.cov[i] > 0.7) return;
+      const lo = this.exposed(eyes, x, z, 1.15) + (T.H[i] < -0.1 ? 0.12 : 0), t = eyes[0], hi = t ? T.vis(x, z, T.at(x, z) + 1.55, t.x, t.z, T.at(t.x, t.z), 1.5) : 1;
+      let v = lo * 2.6 + (hi < 0.04 ? 0.9 : 0) + Math.hypot(x - sx, z - sz) * (R < 3 ? 0.25 : 0.07) - stay;
+      this.near(x, z, 1.1, (o) => { if (o !== s && o.st === "ok" && o.side === s.side) v += 0.7; });
+      for (const o of c.men) if (o !== s && o.st === "ok" && Math.abs(o.cvx - x) < 1.1 && Math.abs(o.cvz - z) < 1.1) v += 1; // lugar já escolhido por um camarada
+      if (v < best) { best = v; bx = x; bz = z; }
+    };
+    if (Math.hypot(s.x - sx, s.z - sz) < R * 1.5) tr(s.x, s.z, 0.18);
+    tr(sx, sz);
+    T.coversNear(sx, sz, R + 1.5, (q) => { // atrás de tronco, cupim, carroça: o lado oposto ao fogo
+      for (const e of eyes.slice(0, 2)) { const d = Math.hypot(q.x - e.x, q.z - e.z) || 1, k = q.h > 1.3 ? 1.15 : 1.25; tr(q.x + ((q.x - e.x) / d) * k, q.z + ((q.z - e.z) / d) * k, 0.3); }
+    });
+    for (const t of T.trenches) { if (t.kind > 1) continue; // trincheira por perto é sempre candidata
+      const m = t.st[t.st.length >> 1]; if (Math.hypot(m.x - sx, m.z - sz) > 34) continue;
+      for (let i = (s.id % 3); i < t.st.length; i += 3) { const q = t.st[i]; if (q.p > 0.5 && Math.hypot(q.x - sx, q.z - sz) < (R < 3 ? 8 : 20)) tr(q.x, q.z, 0.6); }
+    }
+    for (let k = 0; k < (R > 3 ? 8 : 3); k++) { const a = r.range(0, 6.283), q = R * Math.sqrt(r.next()); tr(sx + Math.cos(a) * q, sz + Math.sin(a) * q); }
+    s.cvx = bx; s.cvz = bz; const e = eyes[0], a = Math.atan2(e.x - bx, e.z - bz), tall = (q: number) => T.cov[T.idx(bx + Math.sin(a) * q, bz + Math.cos(a) * q)] > 1.25;
+    s.peek = 0; s.hide = this.exposed(eyes, bx, bz, 1.15) > 0.18 && this.exposed(eyes, bx, bz, 0.5) < 0.12 ? 2 : 1;
+    if (tall(1) || tall(1.4)) { // cobertura mais alta que ele: escolhe o lado livre para espiar
+      const free = (k: number) => { const x = bx + Math.cos(a) * k * 1.05, z = bz - Math.sin(a) * k * 1.05; let v = T.cov[T.idx(x, z)] > 0.7 ? 2 : 0; if (T.cov[T.idx(x + Math.sin(a) * 1.2, z + Math.cos(a) * 1.2)] > 1) v++; this.near(x, z, 0.9, (o) => { if (o !== s && o.st === "ok") v += 0.5; }); return v; };
+      s.peek = free(1) + (s.seed < 0.5 ? 0.1 : 0) <= free(-1) ? 1 : -1;
+    }
+  }
+
+  /** Vai até o camarada caído, leva-o para o melhor abrigo e estanca o ferimento. */
+  private rescue(s: Soldier) {
+    const h = s.help!; if (h.st !== "down" || (s.sup > 0.7 && s.act !== "drag")) return this.dropHelp(s);
+    if (s.act === "treat") { s.pose = 1; s.gx = s.x; s.gz = s.z; return; }
+    const treat = () => { s.act = "treat"; s.workT = 7; s.gx = s.x; s.gz = s.z; s.pose = 1; };
+    if (s.act === "drag") {
+      const left = Math.hypot(s.cvx - s.x, s.cvz - s.z); if (left < 0.8 || Number.isNaN(s.cvx)) { treat(); return; }
+      s.coverT -= 0.45; if (s.coverT <= 0) { s.coverT = 4; if (left > 3 && this.exposed(this.eyes(s.c), s.cvx, s.cvz, 0.6) > 0.3) { const q = this.refuge(s); if (q) { s.cvx = q.x; s.cvz = q.z; } } } // o abrigo deixou de ser abrigo: escolhe outro
+      this.via(s, s.cvx, s.cvz); s.pace = 1.4; return;
+    }
+    s.pose = 0; s.pace = 3.6; this.via(s, h.x, h.z);
+    if (Math.hypot(h.x - s.x, h.z - s.z) < 1.4) { const q = this.refuge(s); if (!q) treat(); else { s.act = "drag"; s.pace = 1.4; s.cvx = q.x; s.cvz = q.z; s.coverT = 4; this.via(s, q.x, q.z); } }
+  }
+  /** Onde deixar o ferido: fora das vistas, de preferência numa vala, sem passar pelo fogo e nunca na direção do inimigo. Nulo: ali mesmo está bom. */
+  private refuge(s: Soldier): { x: number; z: number } | null {
+    const c = s.c, T = this.ter, eyes = this.eyes(c), e0 = eyes[0], H = HOSPITAL[s.side]; if (c.cd > 230 && c.sup < 0.03) return null;
+    const D0 = Math.hypot(e0.x - s.x, e0.z - s.z) || 1, fx = (e0.x - s.x) / D0, fz = (e0.z - s.z) / D0, h0 = Math.hypot(H.x - s.x, H.z - s.z);
+    const score = (x: number, z: number) => {
+      const d = Math.hypot(x - s.x, z - s.z), i = T.idx(x, z); if (T.H[i] < 0.05 || T.cov[i] > 0.7) return 1e9;
+      let way = 0; if (d > 3) for (const k of [0.35, 0.7]) way += this.exposed(eyes, s.x + (x - s.x) * k, s.z + (z - s.z) * k, 1.15) / 2;
+      let v = this.exposed(eyes, x, z, 0.6) * 3 + way * 0.7 * Math.min(1, d / 10) + d * 0.03 + Math.max(0, (x - s.x) * fx + (z - s.z) * fz) * 0.09 + (Math.hypot(H.x - x, H.z - z) - h0) * 0.012;
+      for (const q of this.known[s.side]) if (Math.hypot(q.x - x, q.z - z) < 14) v += 0.5;
+      this.near(x, z, 1.1, (o) => { if (o !== s && o !== s.help && o.side === s.side) v += 0.35; }); return v;
+    };
+    let best = score(s.x, s.z) - 0.15, r: { x: number; z: number } | null = null; const tr = (x: number, z: number, b = 0) => { x = clamp(x, 3, W - 3); z = clamp(z, 3, D - 3); const v = score(x, z) - b; if (v < best) { best = v; r = { x, z }; } };
+    for (const t of T.trenches) if (t.kind < 2) for (let i = 0; i < t.st.length; i += 2) { const q = t.st[i]; if (q.p > 0.8 && Math.hypot(q.x - s.x, q.z - s.z) < 28) tr(q.x - Math.sin(t.face) * 0.4, q.z - Math.cos(t.face) * 0.4, 0.25); }
+    T.coversNear(s.x, s.z, 14, (q) => { const d = Math.hypot(q.x - e0.x, q.z - e0.z) || 1; tr(q.x + ((q.x - e0.x) / d) * 1.5, q.z + ((q.z - e0.z) / d) * 1.5, 0.1); });
+    for (let k = 0; k < 24; k++) { const a = (k / 12) * Math.PI * 2, q = k < 12 ? 6 : 13; tr(s.x + Math.sin(a) * q, s.z + Math.cos(a) * q); }
+    return r;
+  }
+
+  private thinkRout(s: Soldier) {
+    let e = 0, f = 0, nd = 1e9, ex = 0, ez = 0;
+    this.near(s.x, s.z, 12, (q, d) => { if (q.st !== "ok" || q.medic) return; if (q.side === s.side) f++; else if (d < 9) e++; });
+    for (const q of this.known[s.side]) { const d = Math.hypot(q.x - s.x, q.z - s.z); if (d < nd) { nd = d; ex = q.x; ez = q.z; } }
+    if (e >= 3 && f < 2 && this.rng.next() < (s.side ? 0.05 : 0.14)) { s.st = "sur"; s.pose = 1; s.act = "idle"; return; }
+    let cap: Soldier | null = null, cd = 100; for (const c of this.cos) if (c.side === s.side && c.cap && c.cap.st === "ok" && c.rallyT > this.t) { const d = Math.hypot(c.cap.x - s.x, c.cap.z - s.z) + (c === s.c ? 0 : 30); if (d < cd) { cd = d; cap = c.cap; } }
+    const home = s.side === 0 ? D - 6 : 6; let dx = 0, dz = Math.sign(home - s.z); if (cap && nd > 25) { const d = Math.hypot(cap.x - s.x, cap.z - s.z) || 1; dx = ((cap.x - s.x) / d) * 1.6; dz = ((cap.z - s.z) / d) * 1.6; s.mor += d < 16 ? 4.5 : 1.2; } // corre para quem chama
+    if (nd < (cap ? 35 : 60)) { dx += ((s.x - ex) / (nd + 0.1)) * 1.1; dz += ((s.z - ez) / (nd + 0.1)) * 1.1; }
+    const L = Math.hypot(dx, dz) || 1; s.pose = 0; s.act = "idle"; s.pace = nd < 100 ? 4 : 2.4;
+    s.gx = clamp(s.x + (dx / L) * 12, 2, W - 2); s.gz = clamp(s.z + (dz / L) * 12, 2, D - 2);
+    if (nd > 85) s.mor += 2.2;
+    if (s.mor > 42) {
+      const c = s.c; s.st = "ok"; s.gx = s.x; s.gz = s.z; c.layoutN = -1;
+      if (!c.active) { c.cx = c.gx = s.x; c.cz = c.gz = s.z; c.active = 1; c.queue = []; this.order(c, "hold", s.x, s.z, { face: s.side ? 0 : Math.PI }); } // a companhia tinha se desfeito: forma-se onde o primeiro parou
+      return;
+    }
+    if (Math.abs(s.z - home) < 5) s.st = "gone";
+  }
+
+  private below(s: Soldier) { return this.ter.dig[this.ter.idx(s.x, s.z)] < -0.4; }
+  private dugIn(s: Soldier) { const t = s.c.trench; return !!t && s.station >= 0 && !s.c.moving && t.st[s.station].p > 0.5 && Math.hypot(t.st[s.station].x - s.x, t.st[s.station].z - s.z) < 1.3; }
+  private clear(s: Soldier, t: Soldier) {
+    const d = Math.hypot(t.x - s.x, t.z - s.z) || 1, ux = (t.x - s.x) / d, uz = (t.z - s.z) / d; let ok = true;
+    this.near(s.x + ux * 5, s.z + uz * 5, 4.5, (o) => {
+      if (!ok || o === s || o.side !== s.side || o.pose > 0 || o.st === "down" || o.st === "evac") return;
+      const a = (o.x - s.x) * ux + (o.z - s.z) * uz; if (a > 1.7 && a < d - 1 && Math.abs((o.x - s.x) * uz - (o.z - s.z) * ux) < 0.42) ok = false;
+    });
+    return ok;
+  }
+
+  private shoot(s: Soldier, t: Soldier) {
+    const A = arm(s.c), T = this.ter, r = this.rng, d = Math.hypot(t.x - s.x, t.z - s.z), ty = T.at(t.x, t.z), y = T.at(s.x, s.z) + EYE[s.pose];
+    const v = T.vis(s.x, s.z, y, t.x, t.z, ty, tall(t));
+    s.load = 0; s.ammo--; if (s.ammo <= 0) s.dry = this.t; s.act = "idle"; s.fireT = this.t; s.thinkT = Math.max(s.thinkT, 0.5);
+    T.puff(s.x + Math.sin(s.face) * 2, s.z + Math.cos(s.face) * 2, 0.38);
+    const p = (s.c.eng ? 0.6 : 1) * A.p0 * Math.exp(-d / A.fall) * v * s.skill * (0.6 + 0.4 * s.hp) * (1 - s.sup * 0.6) * (1 - s.fat * 0.35) * (this.dugIn(s) ? 1.35 : s.pose ? 1.15 : 1) * (t.v > 5 ? 0.55 : t.v > 2 ? 0.75 : 1);
+    const hit = r.next() < p, sp = 0.4 + d * 0.02, mx = s.x + Math.sin(s.face) * 1.2, mz = s.z + Math.cos(s.face) * 1.2, my = y - 0.08;
+    const nx = t.x + (hit ? 0 : (r.next() - 0.5) * sp * 2), nz = t.z + (hit ? 0 : (r.next() - 0.5) * sp * 2);
+    let stray: Soldier | null = null, ex = nx, ey = ty + tall(t) * 0.62, ez = nz, on: Surface = "corpo";
+    const L = Math.hypot(nx - mx, nz - mz) || 1, dx = (nx - mx) / L, dz = (nz - mz) / L;
+    if (!hit) { // a bala segue até bater em alguma coisa: parapeito, tronco, água ou chão
+      const aim = ty + r.range(-0.3 - d * 0.006, tall(t) + 0.4 + d * 0.02), k = (aim - my) / L; let q = 1; on = "terra"; ex = mx + dx * 330; ez = mz + dz * 330; ey = my + k * 330;
+      for (; q < 330; q += 0.7) {
+        const x = mx + dx * q, z = mz + dz * q, h = my + k * q - q * q * 0.00006; if (x < 1 || z < 1 || x > W - 1 || z > D - 1) { ex = x; ez = z; ey = h; break; }
+        const i = T.idx(x, z), g = T.at(x, z), water = g < 0; if (h <= Math.max(g, 0)) { ex = x; ez = z; ey = Math.max(g, 0); on = water ? "agua" : "terra"; break; }
+        if (q > 2 && T.cov[i] > 0 && h < g + T.cov[i]) { ex = x; ez = z; ey = h; on = "madeira"; break; }
+        if (q > 4 && T.bags[i] > 0 && h < g + T.bags[i]) { ex = x; ez = z; ey = h; break; }
+      }
+      for (const e of this.men) { // quem está de fato na trajetória é atingido, seja ou não o alvo
+        if (e.side === s.side || (e.medic && !e.porter) || (e.st !== "ok" && e.st !== "rout")) continue;
+        const a = (e.x - mx) * dx + (e.z - mz) * dz; if (a < 2 || a >= q || Math.abs((e.x - mx) * dz - (e.z - mz) * dx) > 0.27) continue;
+        const h = my + k * a - a * a * 0.00006, g = T.at(e.x, e.z); if (h > g && h < g + tall(e)) { q = a; stray = e; ex = e.x; ez = e.z; ey = h; on = "corpo"; }
+      }
+    }
+    const life = Math.hypot(ex - mx, ez - mz) / BULLET;
+    this.events.push({ k: "shot", s, x: mx, y: my, z: mz, tx: ex, ty: ey, tz: ez, life });
+    this.bullets.push({ t: this.t + life, hit: hit ? t : stray, by: s, x: ex, y: ey, z: ez, nx, nz, dx, dz, on });
+    if (d < 260) s.spotT = this.t; // o clarão e a fumaça denunciam o atirador
+  }
+
+  /** Ferida que não é de bala nem de baioneta: estilhaço, metralha, queimadura, tronco. `force` de 0 a 1. */
+  maim(t: Soldier, by: Soldier | null, force: number, gun?: { x: number; z: number }): boolean { if (t.medic && !t.porter) return false; if (t.st === "down") { t.bleed -= 60 + force * 200; if (gun && t.bleed <= 0) { t.st = "dead"; this.tear(t, force, gun); } return true; } if (t.st !== "ok" && t.st !== "rout") return false; this.wound(t, by, false, force, gun); return true; }
+  /** O canhão arranca partes do corpo; quem sobrevive perde no máximo um membro. */
+  private tear(t: Soldier, force: number, from: { x: number; z: number }) {
+    const r = this.rng, dead = t.st === "dead", all = [1, 2, 4, 8, 16].filter((b) => !(t.gib & b) && (dead || b > 1)); let n = dead ? 1 + Math.floor(force * 2.6 + r.next() * 1.2) : 1, mask = 0;
+    while (n-- > 0 && all.length) mask |= all.splice(r.int(all.length), 1)[0]; t.gib |= mask; const L = Math.hypot(t.x - from.x, t.z - from.z) || 1;
+    this.events.push({ k: "gib", id: t.id, mask, x: t.x, y: this.ter.at(t.x, t.z), z: t.z, dx: (t.x - from.x) / L, dz: (t.z - from.z) / L, force });
+  }
+  wound(t: Soldier, by: Soldier | null, steel: boolean, force = 0, gun?: { x: number; z: number }) {
+    if (t.st !== "ok" && t.st !== "rout") return;
+    if (t.up && t.horse && this.rng.next() < (steel ? 0.4 : force ? 0.6 : 0.45)) { this.cav.hurt(t, this.rng.range(0.45, 1.1) + force); return; }
+    const q = this.rng.next(); t.hitT = this.t; this.events.push({ k: "hit", x: t.x, y: this.ter.at(t.x, t.z) + 1, z: t.z });
+    // cabeça derruba sempre; tronco quase sempre; braço ou perna pedem mais tiros. Nunca passa de quatro.
+    const head = q < (steel ? 0.06 : 0.12) + force * 0.4, trunk = q < 0.62, r = this.rng; t.hits++;
+    t.hurt |= head || (trunk && r.next() < 0.35) ? 1 : [2, 4, 8, 16][r.int(4)];
+    t.hp -= head ? 2 : trunk ? r.range(0.8, 1.5) : r.range(0.3, 0.6) + force;
+    if (t.hp > 0.02) { t.sup = Math.min(1, t.sup + 0.3); t.mor -= 8; return; }
+    t.hp = 0.1; t.box = null; t.rest = 0; t.fin = null; t.low = false;
+    this.dropHelp(t); t.foe = null; t.target = null; t.act = "idle"; t.v = 0; t.pose = 2; if (by && by.side !== t.side) by.kills++;
+    if (head || r.next() < (trunk ? 0.4 : 0.12) + force * 0.25) t.st = "dead"; else { t.st = "down"; t.crawl = this.rng.next() < 0.45; t.bleed = t.crawl ? this.rng.range(240, 420) : this.rng.range(85, 160); t.stab = false; }
+    if (t.gun && !t.gunner) t.gun = null;
+    if (gun && (t.st === "dead" || r.next() < 0.45)) this.tear(t, force, gun);
+    this.near(t.x, t.z, 9, (o, d) => { if (o.side === t.side && o !== t) o.mor -= (1.25 - o.brave) * (t.rank ? 12 : steel ? 8 : 6) * (1 - d / 12); });
+    if (t.rank === 1) this.msg(t.side, `Cai o capitão da ${t.c.name} do ${t.c.b.short}`, t.x, t.z);
+    for (const o of this.men) if (o.target === t) o.target = null;
+  }
+  counts(side: Side) {
+    const r = { ok: 0, rout: 0, down: 0, dead: 0, sur: 0, evac: 0, gone: 0 }; for (const s of this.men) if (s.side === side && !s.medic) r[s.st]++; r.dead += this.fallen[side]; return r;
+  }
+}

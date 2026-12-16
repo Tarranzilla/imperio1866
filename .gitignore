@@ -1,0 +1,8 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+
+# Gravação derivada da voz Daniel do Windows: fora do repositório até a licença ser conferida. Sem ela, o jogo usa vozes sintetizadas.
+public/vozes/vozes.mp3
+.env*

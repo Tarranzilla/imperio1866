@@ -1,0 +1,80 @@
+import type { Trench } from "./terrain.ts";
+import type { Gun } from "./artillery.ts";
+export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
+export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
+export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay";
+export type OrderKind = "hold" | "move" | "attack" | "entrench" | "charge" | "retreat";
+export type Form = "linha" | "atiradores" | "coluna" | "fila"; // fila: um atrás do outro, por dentro da trincheira
+export type FireMode = "livre" | "perto" | "salva";
+export type Role = "fixar" | "flanco" | "reserva" | "";
+
+export interface Soldier {
+  id: number; side: Side; c: Company; sec: 0 | 1; rank: 0 | 1 | 2; // 1 oficial, 2 porta-bandeira
+  x: number; z: number; px: number; pz: number; face: number; pface: number; v: number;
+  st: State; act: Act; pose: 0 | 1 | 2; hp: number; load: number; sup: number; mor: number; fat: number;
+  skill: number; brave: number; ox: number; oz: number; station: number; at: number; back: number; // lugar na vala pronta: metros desde a ponta e distância para trás (reserva)
+ 
+  gx: number; gz: number; pace: number; cvx: number; cvz: number; coverT: number;
+  thinkT: number; aimT: number; meleeT: number; workT: number; bleed: number;
+  target: Soldier | null; foe: Soldier | null; help: Soldier | null; helper: Soldier | null;
+  attackers: number; spotT: number; fireT: number; hitT: number; kills: number; run: number; seed: number;
+  medic: boolean; carrier: Team | null; lift: number; stab: boolean; recT: number; // socorro
+  away: boolean; // voltando do hospital para a companhia
+  crawl: boolean; // ferido que se arrasta para o hospital
+  low: boolean; // anda curvado, abaixo do parapeito
+  fin: Soldier | null; // ferido inimigo a seus pés
+  hits: number;
+  scar: number; hurt: number; tours: number; name: number; // faixas que traz (mesmos bits de `gib`), onde foi atingido agora, altas do hospital e quem ele é
+  up: boolean; horse: Horse | null; gun: Gun | null; // a cavalo; sua montaria; canhão em que serve
+  gib: number; // partes perdidas: 1 cabeça, 2 e 4 braços, 8 e 16 pernas
+  burn: number; char: number; // queimadura de 0 a 1 (em 1 morre); quanto o corpo já virou carvão
+  ammo: number; box: Box | null; // cartuchos na patrona; caixa aonde vai se abastecer
+  rest: number; mood: 0 | 1 | 2; // descanso na vala: 0 fuma, 1 em choque, 2 cochila
+  hx: number; hz: number; // de onde saiu, em relação ao guia
+  porter: boolean; runner: boolean; gunner: boolean; // servente de canhão; carregador e entregador de cartuchos (não combatem)
+  peek: number; peekT: number; hide: 1 | 2; dry: number; // espia por este lado da cobertura; postura que o esconde; hora em que ficou sem cartucho
+  wx: number; wz: number; wT: number; dx: number; dz: number; // próximo ponto do caminho, validade e destino
+  cover: number; // 0 exposto .. 1 protegido por algo sólido
+}
+/** Cavalo: montado, preso enquanto a tropa combate a pé, solto, morto ou fora do campo. */
+export interface Horse { id: number; x: number; z: number; px: number; pz: number; face: number; pface: number; v: number; st: "up" | "tied" | "loose" | "dead" | "gone"; by: Soldier | null; hp: number; seed: number; gx: number; gz: number; t: number; hitT: number }
+export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry"; w: Soldier | null; flow: Int32Array | null; t: number; still: boolean; fx: number; fz: number }
+/** Caixa de munição (ou o paiol da base, que nunca esvazia). */
+export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Int32Array; was: number }
+export interface Porter { s: Soldier; st: "wait" | "take" | "go" | "back"; box: Box | null; t: number }
+/** Entregador: enche a bolsa numa caixa e reparte cartuchos homem a homem. */
+export interface Runner { s: Soldier; st: "wait" | "fill" | "take" | "go" | "give"; box: Box | null; c: Company | null; w: Soldier | null; bag: number; t: number }
+export type Surface = "terra" | "agua" | "madeira" | "corpo";
+export interface Order { k: OrderKind; x: number; z: number; face: number | null; width: number; tc: Company | null; via: { x: number; z: number } | null }
+/** Ordem guardada para depois da atual. */
+export interface Step { k: OrderKind; x: number; z: number; task: string; o: { face?: number | null; width?: number; tc?: Company | null; via?: { x: number; z: number } | null; form?: Form; role?: Role } }
+/** Trecho de trincheira por onde a companhia escolheu passar. */
+export interface Route { t: Trench; a: { x: number; z: number }; b: { x: number; z: number }; in: boolean }
+export interface Company {
+  id: number; side: Side; b: Battalion; name: string; men: Soldier[]; n0: number; order: Order; role: Role;
+  form: Form; cur: Form; fire: FireMode; volleyT: number;
+  gx: number; gz: number; h: number; flow: Int32Array | null; moving: boolean; lag: number;
+  stage: "approach" | "fight" | ""; sec: [number, number]; boundT: number; stageT: number;
+  trench: Trench | null; layoutN: number; tickT: number;
+  cx: number; cz: number; active: number; routing: number; sup: number; loaded: number;
+  cd: number; tx: number; tz: number; threats: { x: number; z: number }[]; flank: number; ratio: number; eSup: number; officer: boolean;
+  status: string; orderT: number; route: Route | null; used: number[]; trail: { x: number; z: number }[]; tail: number; resume: (Order & { role: Role; form: Form }) | null;
+  dug: boolean; // lugares da vala pronta já repartidos
+  eng: boolean; // engenheiros: atiram pouco, constroem depressa
+  cav: boolean; up: boolean; from: { x: number; z: number }; // cavalaria; com ordem de estar montada; de onde partiu a carga
+  gunT: Gun | null; // canhão abandonado que vai guarnecer
+  direct: boolean; dirT: number; trav: number; // marcha direta: cada um do seu lugar para a sua vaga
+  cap: Soldier | null; leadT: number; mor: number; fat: number; shaky: boolean; warnT: number; past: [number, number][]; alarm: number; // quem comanda agora; segundos sem comando; moral e cansaço médios; prestes a debandar
+  rallyT: number; rallyN: number; // até quando o capitão reúne os dispersos; quando pode chamar de novo
+  queue: Step[]; // ordens que esperam a vez
+  works: Trench[]; // obras já traçadas, à espera de serem cavadas em sequência
+  chargeT: number; noTrench: number; flowReq: { x: number; z: number; stealth: boolean } | null;
+}
+export interface Battalion { id: number; side: Side; name: string; short: string; co: Company[]; task: string; tx: number; tz: number; taskT: number; reserveT: number; n0: number; eng: boolean; cav: boolean }
+export interface Objective { id: number; name: string; x: number; z: number; owner: Side | -1; prog: number; taker: Side | -1 }
+export type Ev =
+  | { k: "shot"; s: Soldier; x: number; y: number; z: number; tx: number; ty: number; tz: number; life: number }
+  | { k: "impact"; x: number; y: number; z: number; dx: number; dz: number; on: Surface }
+  | { k: "hit"; x: number; y: number; z: number } | { k: "clash"; x: number; z: number } | { k: "body"; id: number } | { k: "gib"; id: number; mask: number; x: number; y: number; z: number; dx: number; dz: number; force: number } | { k: "burn"; id: number; x: number; z: number; dead: boolean } | { k: "horse"; x: number; z: number } | { k: "wreck"; id: number; x: number; z: number } | { k: "rocket"; x: number; z: number } | { k: "horn"; side: Side; x: number; z: number }
+  | { k: "gun"; x: number; y: number; z: number; face: number; el: number; metal: boolean } | { k: "boom"; x: number; y: number; z: number; on: "terra" | "agua" | "ar" } | { k: "skip"; x: number; y: number; z: number; dx: number; dz: number } | { k: "dud"; x: number; y: number; z: number; wet: boolean }
+  | { k: "msg"; side: Side | -1; text: string; x: number; z: number; t: number };
