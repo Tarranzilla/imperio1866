@@ -1,8 +1,12 @@
-import { CHARGE, SHOUT, TALK, cannon, cough, field, grunt, hooves, moan, neigh, rifle, scream, shellburst, shout, steel, talk } from "./synth";
+import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, scream, shellburst, shout, steel, talk } from "./synth";
+import { BPM, Score } from "./music";
+import type { Tune } from "../sim/band";
 import { TRACKS, type Mix, type Track } from "../settings";
 
 export type Voice = "grito" | "gemido" | "dor" | "golpe" | "tosse" | "fala" | "ordem" | "carga";
 const SR = 22050;
+/** A banda se ouve inteira com a câmera a até `full` metros e some em `end`. */
+export const EAR = { full: 14, end: 48 } as const;
 /** Alcance em que a voz cai à metade, volume e quantas podem soar ao mesmo tempo. */
 const VOZ: Record<Voice, { near: number; vol: number; max: number }> = { grito: { near: 34, vol: 0.5, max: 4 }, gemido: { near: 16, vol: 0.3, max: 2 }, dor: { near: 30, vol: 0.5, max: 3 }, golpe: { near: 22, vol: 0.38, max: 4 }, tosse: { near: 16, vol: 0.3, max: 2 }, fala: { near: 13, vol: 0.26, max: 3 }, ordem: { near: 40, vol: 0.5, max: 2 }, carga: { near: 42, vol: 0.46, max: 6 } };
 
@@ -10,6 +14,10 @@ const VOZ: Record<Voice, { near: number; vol: number; max: number }> = { grito: 
 export class Audio {
   private c: AudioContext | null = null; private out!: GainNode; private air!: GainNode; private bus = new Map<Track, { dry: GainNode; wet: GainNode }>(); private mix: Partial<Record<Track, number>> = {}; private shots: AudioBuffer[] = []; private steel: AudioBuffer[] = []; private guns: AudioBuffer[] = []; private bursts: AudioBuffer[] = []; private bank = new Map<string, AudioBuffer[]>(); private jobs: (() => void)[] = []; private live = new Map<Voice, number>(); private vol = 0.5; private recent: number[] = []; muted = false; private timer = 0;
   private clips = new Map<string, { off: number; dur: number }[]>(); private tape: AudioBuffer | null = null; private bags = new Map<string, number[]>(); private hoof: AudioBuffer[] = []; private horse: AudioBuffer[] = []; private dead = false;
+  private tunes = new Map<Tune, (AudioBuffer | null)[]>(); private writing: { t: Tune; k: number; q: Score }[] = []; private set: { t: Tune; at: number; src: AudioBufferSourceNode[]; g: GainNode[]; f: BiquadFilterNode; p: StereoPannerNode; e: GainNode } | null = null;
+  private ui0 = new Map<string, AudioBuffer>(); private uiT = -1;
+  /** Som de um clique que fez alguma coisa. Um só por clique: a ordem cobre o estalo. */
+  ui(k: "tick" | "order" | "deny") { this.start(); const c = this.c!, b = this.ui0.get(k); if (!b || c.currentTime - this.uiT < 0.09) return; this.uiT = c.currentTime; void c.resume(); this.count(k === "tick" ? "clique" : k === "order" ? "ordem dada" : "recusa", this.play("interface", [b], k === "tick" ? 0.32 : 0.5, 0, 16000, 0.02, { big: true, rate: 1 })); }
   played: Record<string, number> = {}; // quantas vezes cada som tocou
   start() {
     if (this.c) return; const c = (this.c = new AudioContext()); this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : this.vol;
@@ -17,13 +25,16 @@ export class Audio {
     const buf = (d: Float32Array, sr = c.sampleRate) => { const b = c.createBuffer(1, d.length, sr); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b; };
     const ir = c.createBuffer(2, Math.floor(2.6 * c.sampleRate), c.sampleRate); field(c.sampleRate).forEach((d, k) => ir.copyToChannel(d.subarray(0, ir.length) as Float32Array<ArrayBuffer>, k)); const cv = c.createConvolver(); cv.buffer = ir; this.air = c.createGain(); this.air.connect(cv); cv.connect(this.out); // eco do campo
     for (const [k] of TRACKS) { const dry = c.createGain(), wet = c.createGain(); dry.gain.value = wet.gain.value = this.level(k); dry.connect(this.out); wet.connect(this.air); this.bus.set(k, { dry, wet }); }
+    for (const k of ["tick", "order", "deny"] as const) this.ui0.set(k, buf(ui(k, c.sampleRate)));
     this.shots.push(buf(rifle(c.sampleRate))); this.guns.push(buf(cannon(c.sampleRate))); this.bursts.push(buf(shellburst(c.sampleRate))); this.steel.push(buf(steel(c.sampleRate)));
     // o resto nasce aos poucos, para não travar o jogo
     const add = (key: string, f: () => Float32Array) => this.jobs.push(() => { const L = this.bank.get(key) ?? []; L.push(buf(f(), SR)); this.bank.set(key, L); });
     for (let k = 0; k < 7; k++) { this.jobs.push(() => this.shots.push(buf(rifle(c.sampleRate)))); if (k < 5) add("tosse", cough); if (k < 3) this.jobs.push(() => this.hoof.push(buf(hooves(), SR)), () => this.horse.push(buf(neigh(), SR))); if (k < 2) this.jobs.push(() => this.guns.push(buf(cannon(c.sampleRate))), () => this.bursts.push(buf(shellburst(c.sampleRate)))); if (k < 3) this.jobs.push(() => this.steel.push(buf(steel(c.sampleRate)))); }
     const spare = () => { for (let k = 0; k < 6; k++) { add("grito", scream); add("golpe", grunt); if (k < 5) add("gemido", moan); } for (const s of [0, 1]) { for (const p of CHARGE[s]) for (let k = 0; k < 2; k++) add("carga" + s, () => shout(p)); for (const p of SHOUT[s]) add("ordem" + s, () => shout(p)); for (const p of TALK[s]) add("fala" + s, () => talk(p)); } };
     this.load().catch(() => { if (!this.dead) spare(); }); // sem o arquivo, volta à voz sintetizada
-    this.timer = window.setInterval(() => this.jobs.shift()?.(), 40);
+    for (const t of ["samba", "tambores", "dobrado"] as const) { this.tunes.set(t, [null, null]); for (const k of [0, 1]) this.writing.push({ t, k, q: new Score(t, k === 1, SR) }); }
+    const write = () => { const w = this.writing[0]; if (!w) return; if (w.q.blank) { this.writing.shift(); return; } if (w.q.work(6)) { this.tunes.get(w.t)![w.k] = buf(w.q.d, SR); this.writing.shift(); } };
+    this.timer = window.setInterval(() => { this.jobs.shift()?.(); write(); }, 40);
     const n = new Float32Array(c.sampleRate * 7); let a = 0, g = 0; for (let i = 0; i < n.length; i++) { a += (Math.random() * 2 - 1 - a) * 0.04; g += (Math.random() * 2 - 1 - g) * 0.00003; n[i] = a * (0.5 + Math.min(1.5, Math.abs(g) * 260)); } const w = c.createBufferSource(); w.buffer = buf(n); w.loop = true; const wg = c.createGain(); wg.gain.value = 0.11; w.connect(wg); wg.connect(this.bus.get("vento")!.dry); w.start(); // vento em rajadas
   }
   /** Uma gravação só, cortada em falas pelo índice. */
@@ -41,10 +52,21 @@ export class Audio {
   /** Volume de cada faixa: 1 é o normal; calada, 0. */
   levels(mix: Mix, off: Track[]) { for (const [k] of TRACKS) { this.mix[k] = off.includes(k) ? 0 : mix[k]; const b = this.bus.get(k); if (b) b.dry.gain.value = b.wet.gain.value = this.level(k); } }
   private level(k: Track) { return (this.mix[k] ?? 1) * (k === "vozes" ? 0.8 : 1); }
+  /** A banda: duas fitas em laço, batucada e sopros, sempre juntas. Cada uma abaixa conforme caem os seus músicos. Chamar com frequência; nulo silencia. */
+  band(t: Tune | null, d = 0, pan = 0, drums = 1, winds = 1) {
+    const c = this.c; if (!c) return; const now = c.currentTime, L = t && this.tunes.get(t), ready = !!L && !!L[0] && (t === "tambores" || !!L[1]);
+    if (this.set && (this.set.t !== t || !ready)) { const o = this.set; this.set = null; for (const g of o.g) { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.18); } for (const s of o.src) s.stop(now + 1.2); o.src[0].onended = () => { o.p.disconnect(); o.e.disconnect(); }; }
+    if (!t || !ready) return; const bus = this.bus.get("musica")!;
+    if (!this.set) { const f = c.createBiquadFilter(), p = c.createStereoPanner(), e = c.createGain(), at = now + 0.06; f.type = "lowpass"; f.Q.value = 0.3; f.connect(p); p.connect(bus.dry); f.connect(e); e.connect(bus.wet); const src: AudioBufferSourceNode[] = [], g: GainNode[] = []; for (const b of L!) if (b) { const s = c.createBufferSource(), v = c.createGain(); s.buffer = b; s.loop = true; v.gain.value = 0; s.connect(v); v.connect(f); s.start(at); src.push(s); g.push(v); } this.set = { t, at, src, g, f, p, e }; this.count("música", true); }
+    const q = this.set, vol = 0.95 * Math.max(0, Math.min(1, (EAR.end - d) / (EAR.end - EAR.full))) ** 1.4; [drums, winds].forEach((n, k) => q.g[k]?.gain.setTargetAtTime(vol * Math.sqrt(n), now, 0.12)); q.f.frequency.setTargetAtTime(14000 / (1 + (d / 110) ** 1.4) + 300, now, 0.12); q.p.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, pan)), now, 0.12); q.e.gain.setTargetAtTime(0.06 + (0.35 * d) / (d + 160), now, 0.12);
+  }
+  /** Em que batida está a música que se ouve; nulo se nada toca. */
+  get beat() { const q = this.set; return q && this.c ? Math.max(0, ((this.c.currentTime - q.at) * BPM[q.t]) / 60) : null; }
   /** Amostra de uma faixa, para acertar o volume no menu. Espera o som ficar pronto. */
   sample(k: Track, tries = 25) {
     this.start(); void this.c?.resume(); const n = () => Object.values(this.played).reduce((a, v) => a + v, 0), was = n();
-    if (k === "vozes") this.voice((["ordem", "grito", "fala", "dor"] as const)[(Math.random() * 4) | 0], 0, 6, 0, Math.random()); else if (k === "tiros") this.shot(12, 0); else if (k === "canhoes") this.cannon(45, 0, Math.random() < 0.5); else if (k === "aco") this.steelAt(4, 0); else if (k === "cavalos") { if (Math.random() < 0.5) this.gallop(8, 0, 14); else this.neigh(12, 0); } else if (k === "corneta") { this.horn(20, 0); return; } else return;
+    if (k === "musica") { const L = this.tunes.get("samba"); if (L?.[0] && L[1] && this.level(k) > 0) for (const b of L) this.count("música", this.play("musica", [b!], 0.6, 0, 16000, 0.06, { big: true, rate: 1, clip: { off: 0, dur: 5.7 } })); }
+    else if (k === "vozes") this.voice((["ordem", "grito", "fala", "dor"] as const)[(Math.random() * 4) | 0], 0, 6, 0, Math.random()); else if (k === "tiros") this.shot(12, 0); else if (k === "canhoes") this.cannon(45, 0, Math.random() < 0.5); else if (k === "aco") this.steelAt(4, 0); else if (k === "cavalos") { if (Math.random() < 0.5) this.gallop(8, 0, 14); else this.neigh(12, 0); } else if (k === "corneta") { this.horn(20, 0); return; } else if (k === "interface") { this.uiT = -1; this.ui("order"); return; } else return;
     if (n() === was && tries > 0 && this.level(k) > 0 && !this.dead) window.setTimeout(() => this.sample(k, tries - 1), 200);
   }
   /** Perto: seco e brilhante. Longe: abafado, atrasado e com mais eco. */

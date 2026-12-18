@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { D, W, palmDensity, woodDensity, type PropType, type Terrain } from "../sim/terrain";
+import { esteroZ, D, W, palmDensity, woodDensity, type PropType, type Terrain } from "../sim/terrain";
 import { Rng, clamp, smooth } from "../sim/rng";
 import type { Tree, Wild } from "../sim/wild";
 import { GRASS_GLSL, mergeGeometries, paint } from "./ground";
@@ -124,7 +124,7 @@ export class Flora {
 
     // mata distante fechando o horizonte
     const far: THREE.Matrix4[] = [];
-    for (let k = 0; k < 1500; k++) { const x = r.range(-330, W + 330), z = r.range(-330, D + 330), cx = clamp(x, 0, W), cz = clamp(z, 0, D), o = Math.hypot(x - cx, z - cz); if (o < 16 || (ter.at(cx, cz) < 0.3 && o < 120)) continue; if (r.next() > 0.25 + o / 200) continue; far.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.6, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r.range(0, 6.28), 0)), new THREE.Vector3().setScalar(r.range(1, 1.7)))); }
+    for (let k = 0; k < 1500; k++) { const x = r.range(-330, W + 330), z = r.range(-330, D + 330), cx = clamp(x, 0, W), cz = clamp(z, 0, D), o = Math.hypot(x - cx, z - cz); if (o < 16 || (ter.at(cx, cz) < 0.3 && o < 120) || (x !== cx && Math.abs(z - esteroZ(x)) < 32)) continue; if (r.next() > 0.25 + o / 200) continue; far.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.6, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r.range(0, 6.28), 0)), new THREE.Vector3().setScalar(r.range(1, 1.7)))); }
     const fg = cards([[0, 4.2, 0, 2.2], [0.9, 2.8, 0.4, 1.9], [-0.9, 2.6, -0.4, 1.9]], 9, 2.6), fm = new THREE.InstancedMesh(fg, leafM, far.length); far.forEach((x, i) => fm.setMatrixAt(i, x)); fm.computeBoundingSphere(); this.group.add(fm);
   }
   private ter: Terrain;

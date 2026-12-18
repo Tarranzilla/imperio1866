@@ -19,7 +19,8 @@ export type Load = "auto" | "granada" | "metralha";
 export interface Gun {
   id: number; no: number; side: Side; smooth: boolean; hp: number; wreck: boolean; fix: number; spiked: boolean; seizeT: number; // número dentro do seu lado; alma lisa; estado do reparo
   x: number; z: number; face: number; el: number; crew: Soldier[]; t: number; ready: boolean; rec: number; roll: number; cov: number; // `roll`: giro das rodas
-  auto: boolean; load: Load; aim: { x: number; z: number; c: Company | null } | null; to: { x: number; z: number; flow: Int32Array } | null; bias: number; fired: number; hits: number; status: string; fireT: number; thinkT: number; newT: number; sol: Shot | null; wait: number;
+  zone: { x: number; z: number; r: number } | null; // área onde deve atirar
+  auto: boolean; load: Load; aim: { x: number; z: number; c: Company | null } | null; to: { x: number; z: number; flow: Int32Array } | null; bias: number; fired: number; hits: number; status: string; fireT: number; thinkT: number; newT: number; sol: Shot | null; wait: number; newAim: number;
 }
 export interface Shot { yaw: number; el: number; v: number; x: number; z: number; miss: number; time: number; top: number }
 export interface Shell { id: number; x: number; y: number; z: number; px: number; py: number; pz: number; vx: number; vy: number; vz: number; gun: Gun; by: Soldier; t: number; fuse: number; skips: number }
@@ -30,7 +31,7 @@ export class Artillery {
     this.sim = sim; this.pool = pool; this.rng = new Rng(seed ^ 0x2b7e);
     at.flatMap((L, side) => L.map((p, no) => ({ p, no, side: side as Side }))).forEach(({ p, no, side }, i) => {
       const face = side ? 0 : Math.PI, crew = pool.filter((s) => s.side === side).slice(no * CREW, (no + 1) * CREW);
-      const g: Gun = { id: i, no: no + 1, side, smooth: side === 1, hp: 1, wreck: false, fix: 0, spiked: false, seizeT: 0, x: p.x, z: p.z, face, el: 0.03, crew, t: GUN.load * 0.4 + i * 5, ready: false, rec: 0, roll: 0, cov: 0, auto: true, load: "auto", aim: null, to: null, bias: 0, fired: 0, hits: 0, status: "Em posição", fireT: -99, thinkT: i * 0.5, newT: 0, sol: null, wait: 0 };
+      const g: Gun = { id: i, no: no + 1, side, smooth: side === 1, hp: 1, wreck: false, fix: 0, spiked: false, seizeT: 0, x: p.x, z: p.z, face, el: 0.03, crew, t: GUN.load * 0.4 + i * 5, ready: false, rec: 0, roll: 0, cov: 0, zone: null, auto: true, load: "auto", aim: null, to: null, bias: 0, fired: 0, hits: 0, status: "Em posição", fireT: -99, thinkT: i * 0.5, newT: 0, sol: null, wait: 0, newAim: 0 };
       this.guns.push(g); this.block(g, true); crew.forEach((s, k) => { const q = this.post(g, k); Object.assign(s, { st: "ok", gun: g, x: q.x, z: q.z, px: q.x, pz: q.z, gx: q.x, gz: q.z, face, pface: face }); });
     });
   }
@@ -56,8 +57,8 @@ export class Artillery {
   }
   /** Infantes que estão à mão assumem o canhão. Se era do inimigo, muda de dono. */
   man(g: Gun, c: Company): number {
-    if (g.wreck || c.up || (g.side !== c.side && this.alive(g))) return 0; const S = this.sim, L = c.men.filter((s) => s.st === "ok" && !s.gun && !s.rank && !s.up && !s.foe && Math.hypot(s.x - g.x, s.z - g.z) < 30).sort((a, b) => Math.hypot(a.x - g.x, a.z - g.z) - Math.hypot(b.x - g.x, b.z - g.z)); if (!L.length) return 0;
-    const taken = g.side !== c.side; if (taken) { for (const s of g.crew) if (s.gun === g) s.gun = null; g.side = c.side; g.auto = true; g.aim = null; g.sol = null; g.to = null; g.no = 1 + Math.max(0, ...this.guns.filter((q) => q !== g && q.side === c.side).map((q) => q.no)); }
+    if (g.wreck || c.up || c.band || (g.side !== c.side && this.alive(g))) return 0; const S = this.sim, L = c.men.filter((s) => s.st === "ok" && !s.gun && !s.rank && !s.up && !s.foe && Math.hypot(s.x - g.x, s.z - g.z) < 30).sort((a, b) => Math.hypot(a.x - g.x, a.z - g.z) - Math.hypot(b.x - g.x, b.z - g.z)); if (!L.length) return 0;
+    const taken = g.side !== c.side; if (taken) { for (const s of g.crew) if (s.gun === g) s.gun = null; g.side = c.side; g.auto = true; g.zone = null; g.aim = null; g.sol = null; g.to = null; g.no = 1 + Math.max(0, ...this.guns.filter((q) => q !== g && q.side === c.side).map((q) => q.no)); }
     let n = 0; for (const s of L) { if (this.hands(g) >= CREW) break; if (s.help) { s.help.helper = null; s.help = null; } if (this.seat(g, s)) n++; } c.layoutN = -1; c.gunT = null; if (n) S.msg(taken ? -1 : g.side, taken ? `${c.name} do ${c.b.short} toma um canhão!` : `${c.name} do ${c.b.short}: ${n} homens assumem o canhão ${g.no}`, g.x, g.z); return n;
   }
   /** Devolve à companhia os infantes que servem no canhão. */
@@ -74,7 +75,7 @@ export class Artillery {
   private empty(g: Gun, dt: number) {
     const S = this.sim, ai = (side: Side) => side !== S.player; if ((g.seizeT += dt) < 1) return; g.seizeT = 0;
     for (const c of S.cos) {
-      if (c.active < 6 || c.order.k === "charge" || (c.gunT !== g && !ai(c.side) && !c.up)) continue; const d = Math.hypot(c.cx - g.x, c.cz - g.z); if (d > (c.gunT === g ? 16 : 28)) continue;
+      if (c.active < 6 || c.band || c.order.k === "charge" || (c.gunT !== g && !ai(c.side) && !c.up)) continue; const d = Math.hypot(c.cx - g.x, c.cz - g.z); if (d > (c.gunT === g ? 16 : 28)) continue;
       if (c.up) { if (g.side !== c.side && !g.spiked && d < 18) { g.spiked = true; g.fix = FIX.spike; c.gunT = null; S.msg(-1, `${c.name} do ${c.b.short} encrava um canhão`, g.x, g.z); } continue; }
       if (c.gunT !== g && (g.side === c.side ? this.hands(g) > 0 : c.active < 12)) continue; if (this.man(g, c)) return;
     }
@@ -112,35 +113,38 @@ export class Artillery {
 
   // ---------- ordens ----------
   /** Bate um ponto do terreno até nova ordem. */
-  bombard(g: Gun, x: number, z: number) { g.aim = { x, z, c: null }; g.auto = false; g.to = null; g.bias = this.rng.range(-1, 1) * 0.05; g.sol = null; g.thinkT = 0; const e = this.at(x, z, g.side); if (e) { g.aim.x = e.x; g.aim.z = e.z; } }
-  engage(g: Gun, c: Company) { g.aim = { x: c.cx, z: c.cz, c }; g.auto = false; g.to = null; g.bias = this.rng.range(-1, 1) * 0.05; g.sol = null; g.thinkT = 0; }
-  free(g: Gun) { g.auto = true; g.aim = null; g.sol = null; g.thinkT = 0; }
-  cease(g: Gun) { g.auto = false; g.aim = null; g.sol = null; g.status = "Fogo suspenso"; }
+  /** Só atira dentro deste círculo: em quem aparecer nele ou, sem ninguém à vista, no próprio chão, ponto a ponto. */
+  cover(g: Gun, x: number, z: number, r: number) { this.free(g); g.auto = false; g.zone = { x, z, r }; g.to = null; }
+  bombard(g: Gun, x: number, z: number) { g.zone = null; g.aim = { x, z, c: null }; g.auto = false; g.to = null; g.bias = this.rng.range(-1, 1) * 0.05; g.sol = null; g.thinkT = 0; const e = this.at(x, z, g.side); if (e) { g.aim.x = e.x; g.aim.z = e.z; } }
+  engage(g: Gun, c: Company) { g.zone = null; g.aim = { x: c.cx, z: c.cz, c }; g.auto = false; g.to = null; g.bias = this.rng.range(-1, 1) * 0.05; g.sol = null; g.thinkT = 0; }
+  free(g: Gun) { g.zone = null; g.auto = true; g.aim = null; g.sol = null; g.thinkT = 0; }
+  cease(g: Gun) { g.zone = null; g.auto = false; g.aim = null; g.sol = null; g.status = "Fogo suspenso"; }
   move(g: Gun, x: number, z: number): boolean { if (g.wreck || g.fix) return false; const T = this.sim.ter, i = T.idx(x, z); if (T.H[i] < 0.2 || T.cov[i] > 0.6 || T.dig[i] < -0.3) return false; g.to = { x, z, flow: T.flow(x, z) }; g.sol = null; return true; }
 
   private choose(g: Gun) {
-    const S = this.sim; let best: Company | null = null, bs = 0, foe: Gun | null = null; const far = g.smooth ? 270 : 310;
+    const S = this.sim; let best: Company | null = null, bs = 0, foe: Gun | null = null; const Z = g.zone, far = Z ? GUN.range : g.smooth ? 270 : 310, out = (x: number, z: number) => !!Z && Math.hypot(x - Z.x, z - Z.z) > Z.r + 6;
     for (const c of S.cos) {
-      if (c.side === g.side || c.active < 3 || !S.seen(c, g.side, 8)) continue; const d = Math.hypot(c.cx - g.x, c.cz - g.z); if (d > far || d < 8) continue; // sozinhos, não gastam pólvora de muito longe
+      if (c.side === g.side || c.active < 3 || !S.seen(c, g.side, 8)) continue; const d = Math.hypot(c.cx - g.x, c.cz - g.z); if (d > far || d < 8 || out(c.cx, c.cz)) continue; // sozinhos, não gastam pólvora de muito longe
       let own = false; for (const q of S.cos) if (q.side === g.side && q.active && Math.hypot(q.cx - c.cx, q.cz - c.cz) < 24) own = true; if (own) continue;
       const v = (c.active / (60 + d)) * (c === g.aim?.c ? 1.5 : 1) * (d < GUN.canister ? 2 : 1); if (v > bs) { bs = v; best = c; }
     }
-    for (const q of this.guns) { if (q.side === g.side || q.wreck || !this.alive(q) || S.t - q.fireT > 30) continue; const d = Math.hypot(q.x - g.x, q.z - g.z), v = (d < far ? 15 : 0) / (60 + d); if (v > bs) { bs = v; foe = q; } } // duelo com a peça que se denunciou pela fumaça
+    for (const q of this.guns) { if (q.side === g.side || q.wreck || !this.alive(q) || S.t - q.fireT > 30 || out(q.x, q.z)) continue; const d = Math.hypot(q.x - g.x, q.z - g.z), v = (d < far ? 15 : 0) / (60 + d); if (v > bs) { bs = v; foe = q; } } // duelo com a peça que se denunciou pela fumaça
     if (foe) { const f = foe as Gun; if (!g.aim || g.aim.c || Math.hypot(g.aim.x - f.x, g.aim.z - f.z) > 3) g.bias = this.rng.range(-1, 1) * 0.05; g.aim = { x: f.x, z: f.z, c: null }; return; }
+    if (!best && Z) { if (!g.aim || g.aim.c || g.fireT > g.newAim) { const a = this.rng.range(0, 6.283), q = Math.sqrt(this.rng.next()) * Z.r; g.aim = { x: clamp(Z.x + Math.cos(a) * q, 3, W - 3), z: clamp(Z.z + Math.sin(a) * q, 3, D - 3), c: null }; g.newAim = S.t; } return; }
     if (!best) { g.aim = null; g.sol = null; return; } if (g.aim?.c !== best) g.bias = this.rng.range(-1, 1) * 0.05; g.aim = { x: best.cx, z: best.cz, c: best };
   }
   /** Do alto da lombada a guarnição também descobre o inimigo. */
   private watch(g: Gun) {
-    const S = this.sim, T = S.ter; for (const c of S.cos) { if (c.side === g.side || !c.active) continue; const e = c.men[this.rng.int(c.men.length)], d = Math.hypot(e.x - g.x, e.z - g.z); if (e.st !== "ok" || d > GUN.range) continue;
+    const S = this.sim, T = S.ter; for (const c of S.cos) { if (c.side === g.side || !c.active) continue; const e = c.men[this.rng.int(c.men.length)], d = Math.hypot(e.x - g.x, e.z - g.z); if (e.st !== "ok" || d > GUN.range * S.sight) continue;
       if (T.vis(g.x, g.z, T.at(g.x, g.z) + 1.7, e.x, e.z, T.at(e.x, e.z), e.pose ? 1.15 : 1.7) > 0.06 + d * 0.0003) for (const m of c.men) if (Math.hypot(m.x - e.x, m.z - e.z) < 22) m.spotT = S.t; }
   }
   private think(g: Gun) {
-    if (g.to) { g.status = "Mudando de posição"; return; } const S = this.sim; this.watch(g); if (g.auto) this.choose(g); const a = g.aim; if (!a) { g.sol = null; g.status = g.auto ? "Sem alvo à vista" : "Fogo suspenso"; return; }
+    if (g.to) { g.status = "Mudando de posição"; return; } const S = this.sim; this.watch(g); if (g.auto || g.zone) this.choose(g); const a = g.aim; if (!a) { g.sol = null; g.status = g.auto ? "Sem alvo à vista" : "Fogo suspenso"; return; }
     if (a.c) { const c = a.c; if (!c.active || (!g.auto && !S.seen(c, g.side, 14))) { if (!c.active) { this.free(g); } g.status = "Alvo perdido de vista"; g.sol = null; return; }
       let m: Soldier | null = null, n = -1; for (let k = 0; k < 6; k++) { const s = c.men[this.rng.int(c.men.length)]; if (s.st !== "ok") continue; let q = 0; S.near(s.x, s.z, 4, (o) => { if (o.side === c.side) q++; }); if (q > n) { n = q; m = s; } } // o ponto mais cheio da tropa
       if (m) { a.x = m.x; a.z = m.z; } }
     g.sol = this.solve(g, a.x, a.z, a.c ? 0.5 : 0.1);
-    if (!g.sol) g.status = "Fora de alcance"; else g.status = a.c ? `${this.metal(g) ? "Metralha" : "Granada"} ${a.c.cav ? "no" : "na"} ${a.c.name} do ${a.c.b.short}` : this.at(a.x, a.z, g.side) ? "Duelo com canhão inimigo" : "Batendo o ponto marcado";
+    if (!g.sol) g.status = "Fora de alcance"; else g.status = a.c ? `${this.metal(g) ? "Metralha" : "Granada"} ${a.c.cav ? "no" : "na"} ${a.c.name} do ${a.c.b.short}` : this.at(a.x, a.z, g.side) ? "Duelo com canhão inimigo" : g.zone ? "Batendo a área marcada" : "Batendo o ponto marcado";
   }
   metal(g: Gun) { const d = g.aim ? Math.hypot(g.aim.x - g.x, g.aim.z - g.z) : 1e9; return g.load === "metralha" ? d < GUN.canister * 1.3 : g.load === "auto" && !!g.aim?.c && d < GUN.canister * 0.8; }
 
@@ -154,7 +158,7 @@ export class Artillery {
   private gun(g: Gun, dt: number) {
     const S = this.sim, T = S.ter, n = this.alive(g); let sup = 0; for (const s of g.crew) if (s.st === "ok") { s.sup = Math.max(0, s.sup - dt * 0.09); sup += s.sup / CREW; }
     if (g.wreck) return; if (!n) { g.status = g.spiked ? "Abandonado, encravado" : this.hands(g) ? "Serventes a caminho" : "Abandonado"; this.empty(g, dt); }
-    if (g.side !== S.player && this.hands(g) < CREW && (g.newT += dt) > 45) { g.newT = 0; if (!S.known[g.side].some((e) => Math.hypot(e.x - g.x, e.z - g.z) < 30)) this.recruit(g); } // a IA repõe a guarnição sozinha
+    if (S.mode !== "ate-o-fim" && S.mode !== "treino" && g.side !== S.player && this.hands(g) < CREW && (g.newT += dt) > 45) { g.newT = 0; if (!S.known[g.side].some((e) => Math.hypot(e.x - g.x, e.z - g.z) < 30)) this.recruit(g); } // a IA repõe a guarnição sozinha
     if (g.fix > 0 && n > 1) { g.fix -= (dt * n) / CREW; g.status = `${g.spiked ? "Desencravando" : "Trocando a roda"}, ${Math.ceil((g.fix * CREW) / n)} s`; if (g.fix <= 0) { g.fix = 0; g.spiked = false; g.hp = Math.max(g.hp, 0.85); } }
     if (g.rec > 0 && S.t - g.fireT > 1.2) g.rec = Math.max(0, g.rec - dt * 0.09 * n);
     if (g.to && n >= 3) this.roll(g, dt, n);

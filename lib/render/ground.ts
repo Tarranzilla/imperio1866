@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { D, GD, GW, W, woodDensity, type Terrain } from "../sim/terrain";
+import { D, GD, GW, W, esteroZ, woodDensity, type Terrain } from "../sim/terrain";
 import { clamp, fbm, smooth, Rng } from "../sim/rng";
 import type { Wear } from "./tracks";
 
@@ -70,13 +70,15 @@ export class Ground {
   }
   private outskirts(mat: THREE.Material) {
     const xs: number[] = [], zs: number[] = []; const line = (a: number[], N: number) => { for (let v = -760; v < 0; v += 40) a.push(v); for (const v of [-24, -12, -4]) a.push(v); for (let v = 0; v <= N; v += 2) a.push(v); for (const v of [4, 12, 24]) a.push(N + v); for (let v = N + 40; v <= N + 760; v += 40) a.push(v); };
-    line(xs, W); line(zs, D);
+    const steps = [-30, -36, -50, -60, -70, -90, -100, -110, -130, -140, -150, -170, -180, -190, -210, -220, -230, -250, -260, -270, -290, -310, -330, -350]; // passo curto onde o rio serpenteia
+    line(xs, W); line(zs, D); for (const v of steps) xs.push(v, W - v); xs.sort((a, b) => a - b);
     const p: number[] = [], s: number[] = [], id: number[] = [];
     for (const z of zs) for (const x of xs) {
-      const cx = clamp(x, 0, W), cz = clamp(z, 0, D), out = Math.hypot(x - cx, z - cz), h = this.ter.at(cx, cz), k = smooth(0, 260, out);
-      p.push(x, (h * (1 - k) + (1.2 + (fbm(x / 130 + 50, z / 130 + 50, 3) - 0.42) * 7) * k), z);
+      const cx = clamp(x, 0, W), cz = clamp(z, 0, D), out = Math.hypot(x - cx, z - cz), h = this.ter.at(cx, cz), k = smooth(0, 260, out), side = Math.max(0, -x, x - W); let y = h * (1 - k) + (1.2 + (fbm(x / 130 + 50, z / 130 + 50, 3) - 0.42) * 7) * k;
+      if (side > 0 && cz === z) { const ed = Math.abs(z - esteroZ(x)) + (fbm(x / 12, z / 12, 2) - 0.5) * 9 * smooth(60, 0, side), wet = smooth(26, 10, ed), dry = y < 0.9 ? y + (1.1 - y) * smooth(8, 60, side) * smooth(16, 34, ed) : y; y = dry + (-1.15 - dry) * wet * smooth(0, 10, side); } // o estero continua para os dois lados, até sumir no horizonte
+      p.push(x, y, z);
       const bi = Math.round(cz) * GW + Math.round(cx), q = smooth(0, 30, out); // começa idêntico à borda do campo e só depois muda
-      s.push(this.ter.mud[bi] * (1 - q) + smooth(0.75, 0.1, h * (1 - k) + 1.2 * k) * q, woodDensity(cx, cz) * (1 - q) + smooth(60, 160, out) * 0.7, 0, 0);
+      s.push(this.ter.mud[bi] * (1 - q) + smooth(0.75, 0.1, y) * q, woodDensity(cx, cz) * (1 - q) + smooth(60, 160, out) * 0.7, 0, 0);
     }
     const Q = xs.length;
     for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < Q - 1; i++) { if (xs[i] >= 0 && xs[i + 1] <= W && zs[j] >= 0 && zs[j + 1] <= D) continue; const a = j * Q + i; id.push(a, a + Q, a + 1, a + 1, a + Q, a + Q + 1); }

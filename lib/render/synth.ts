@@ -126,3 +126,15 @@ export function hooves(sr = 22050): Float32Array {
   const L = 1.5, d = new Float32Array(Math.floor(L * sr)); for (let h = 0; h < 5; h++) { const T = rr(0.42, 0.5), o = Math.random() * T, v = rr(0.5, 1); for (let t = o - T; t < L; t += T) for (const [a, g] of [[0, 0.7], [0.1, 0.85], [0.19, 1]]) { const s0 = Math.floor((t + a + rr(-0.012, 0.012)) * sr), f = rr(62, 98), lo = new Low(sr), g1 = g * v * rr(0.7, 1); for (let i = 0; i < sr * 0.13; i++) { const j = s0 + i; if (j < 0 || j >= d.length) continue; const q = i / sr; d[j] += g1 * (Math.sin(6.283 * f * q * (1 + Math.exp(-q * 60))) * Math.exp(-q * 34) + lo.run(N(), 900) * Math.exp(-q * 55) * 1.4); } } }
   for (let i = 0; i < d.length; i++) d[i] = Math.tanh(d[i] * 0.8) * Math.min(1, i / 900, (d.length - i) / 5000); return level(d, 0.85, 0.02, sr);
 }
+
+/** Sons da interface: estalo de madeira ao escolher, duas batidas de caixa ao dar ordem, zumbido baixo quando não dá. */
+export function ui(k: "tick" | "order" | "deny", sr: number): Float32Array {
+  const L = k === "tick" ? 0.05 : k === "order" ? 0.24 : 0.26, d = new Float32Array(Math.floor(L * sr)); let n = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr; n = n * 0.6 + (Math.random() * 2 - 1) * 0.4;
+    if (k === "tick") d[i] = (Math.sin(t * 6283 * 1.9) * 0.5 + Math.sin(t * 6283 * 3.1) * 0.25 + n * 0.3) * Math.exp(-t / 0.007) * 0.5;
+    else if (k === "order") { for (const [a, f, v] of [[0, 1, 1], [0.1, 1.12, 0.8]]) { const q = t - a; if (q < 0) continue; d[i] += (Math.sin(6283 * q * 170 * f * (1 - q * 1.2)) * Math.exp(-q / 0.05) * 0.6 + n * Math.exp(-q / 0.022) * 0.5) * v; } d[i] *= 0.6; }
+    else for (const a of [0, 0.13]) { const q = t - a; if (q >= 0 && q < 0.11) d[i] += (Math.sin(6283 * q * 196) + Math.sin(6283 * q * 207) * 0.8) * Math.min(1, q / 0.006, (0.11 - q) / 0.02) * 0.22; }
+  }
+  return d;
+}

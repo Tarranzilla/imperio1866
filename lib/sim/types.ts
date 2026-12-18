@@ -2,7 +2,9 @@ import type { Trench } from "./terrain.ts";
 import type { Gun } from "./artillery.ts";
 export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
-export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay";
+export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook";
+/** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
+export interface Off { k: "dormir" | "comer"; st: "go" | "on"; x: number; z: number; bed: number; t: number }
 export type OrderKind = "hold" | "move" | "attack" | "entrench" | "charge" | "retreat";
 export type Form = "linha" | "atiradores" | "coluna" | "fila"; // fila: um atrás do outro, por dentro da trincheira
 export type FireMode = "livre" | "perto" | "salva";
@@ -12,7 +14,7 @@ export interface Soldier {
   id: number; side: Side; c: Company; sec: 0 | 1; rank: 0 | 1 | 2; // 1 oficial, 2 porta-bandeira
   x: number; z: number; px: number; pz: number; face: number; pface: number; v: number;
   st: State; act: Act; pose: 0 | 1 | 2; hp: number; load: number; sup: number; mor: number; fat: number;
-  skill: number; brave: number; ox: number; oz: number; station: number; at: number; back: number; // lugar na vala pronta: metros desde a ponta e distância para trás (reserva)
+  skill: number; brave: number; ox: number; oz: number; home: number; station: number; at: number; back: number; // lugar na vala pronta: metros desde a ponta e distância para trás (reserva)
  
   gx: number; gz: number; pace: number; cvx: number; cvz: number; coverT: number;
   thinkT: number; aimT: number; meleeT: number; workT: number; bleed: number;
@@ -34,6 +36,7 @@ export interface Soldier {
   porter: boolean; runner: boolean; gunner: boolean; // servente de canhão; carregador e entregador de cartuchos (não combatem)
   peek: number; peekT: number; hide: 1 | 2; dry: number; // espia por este lado da cobertura; postura que o esconde; hora em que ficou sem cartucho
   wx: number; wz: number; wT: number; dx: number; dz: number; // próximo ponto do caminho, validade e destino
+  sleep: number; food: number; off: Off | null; cook: boolean; kit: number; // sono e comida em dia, de 0 a 1; fora do posto; cozinheiro e a sua cozinha
   cover: number; // 0 exposto .. 1 protegido por algo sólido
 }
 /** Cavalo: montado, preso enquanto a tropa combate a pé, solto, morto ou fora do campo. */
@@ -62,15 +65,17 @@ export interface Company {
   dug: boolean; // lugares da vala pronta já repartidos
   eng: boolean; // engenheiros: atiram pouco, constroem depressa
   cav: boolean; up: boolean; from: { x: number; z: number }; // cavalaria; com ordem de estar montada; de onde partiu a carga
+  band: boolean; music: number; // banda de música; quanto da música chega aqui, de 0 a 1
   gunT: Gun | null; // canhão abandonado que vai guarnecer
   direct: boolean; dirT: number; trav: number; // marcha direta: cada um do seu lugar para a sua vaga
   cap: Soldier | null; leadT: number; mor: number; fat: number; shaky: boolean; warnT: number; past: [number, number][]; alarm: number; // quem comanda agora; segundos sem comando; moral e cansaço médios; prestes a debandar
   rallyT: number; rallyN: number; // até quando o capitão reúne os dispersos; quando pode chamar de novo
+  watch: "turnos" | "todos" | "vigilia"; sleep: number; food: number; asleep: number; eating: number; nap: boolean; // quem pode descansar; médias; quantos dormem e comem; esquadrão apeado para dormir
   queue: Step[]; // ordens que esperam a vez
   works: Trench[]; // obras já traçadas, à espera de serem cavadas em sequência
   chargeT: number; noTrench: number; flowReq: { x: number; z: number; stealth: boolean } | null;
 }
-export interface Battalion { id: number; side: Side; name: string; short: string; co: Company[]; task: string; tx: number; tz: number; taskT: number; reserveT: number; n0: number; eng: boolean; cav: boolean }
+export interface Battalion { id: number; side: Side; name: string; short: string; co: Company[]; task: string; tx: number; tz: number; taskT: number; reserveT: number; n0: number; eng: boolean; cav: boolean; band: boolean }
 export interface Objective { id: number; name: string; x: number; z: number; owner: Side | -1; prog: number; taker: Side | -1 }
 export type Ev =
   | { k: "shot"; s: Soldier; x: number; y: number; z: number; tx: number; ty: number; tz: number; life: number }

@@ -20,7 +20,7 @@ export class Cavalry {
   /** Homem novo chega montado: usa a vaga de um cavalo que saiu do campo. */
   remonta(s: Soldier) { if (!s.c.cav) return; const h = this.horses.find((q) => q.st === "gone"); if (h) { h.hp = 1; h.hitT = -99; h.x = h.px = s.x; h.z = h.pz = s.z; this.seat(s, h); } else this.give(s); }
   /** Apear: os cavalos ficam onde estão e a tropa combate adiante, com a clavina. Montar: cada um volta ao seu. */
-  ride(c: Company, up: boolean) {
+  ride(c: Company, up: boolean) { if (up) c.nap = false;
     if (!c.cav || c.up === up) return; c.up = up; c.layoutN = -1; const S = this.sim;
     for (const s of c.men) { if (!up && s.up) { s.up = false; s.horse!.st = "tied"; s.horse!.v = 0; s.x += Math.sin(s.face) * 1.2; s.z += Math.cos(s.face) * 1.2; } s.station = -1; s.cvx = NaN; s.thinkT = Math.min(s.thinkT, s.seed * 0.4); }
     if (!up) { c.cx += 0; S.order(c, "hold", clamp(c.cx + Math.sin(c.h) * 12, 6, W - 6), clamp(c.cz + Math.cos(c.h) * 12, 6, D - 6), { face: c.h, form: "atiradores" }); } else { c.trench = null; c.form = "linha"; if (!c.moving) { c.gx = c.cx; c.gz = c.cz; } }

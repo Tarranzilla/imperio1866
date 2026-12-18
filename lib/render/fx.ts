@@ -11,7 +11,7 @@ export class Particles {
     const mk = () => { const x = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); x.setUsage(THREE.DynamicDrawUsage); return x; };
     this.a = mk(); this.b = mk(); this.v = mk(); for (let k = 0; k < N; k++) this.b.setXYZW(k, -999, 1, 1, 0);
     g.setAttribute("pA", this.a); g.setAttribute("pB", this.b); g.setAttribute("pV", this.v);
-    this.u = { uT: { value: 0 }, uN: { value: noise } };
+    this.u = { uL: { value: 1 }, uT: { value: 0 }, uN: { value: noise } };
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: this.u,
       vertexShader: /* glsl */ `attribute vec4 pA,pB,pV; uniform float uT; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS;
@@ -24,10 +24,10 @@ export class Particles {
           else if(vK>7.5&&vK<8.5){ p+=pV.xyz*(1.-exp(-age*.7))*1.4; p.x-=age*1.1; p.y+=age*.75; s*=.45+2.6*k; vC=vec4(mix(vec3(.055,.05,.047),vec3(.3,.3,.3),k),.6*smoothstep(0.,.08,k)*pow(1.-k,1.5)); vK=0.; }
           else { p+=pV.xyz*age; p.y-=4.9*age*age; vC=vec4(vK<2.5?vec3(.24,.17,.1):vK<3.5?vec3(.34,.015,.01):vK<4.5?vec3(.8,.88,.9):vec3(.62,.45,.26),(1.-k*k)*.95); }
           vec4 mv=viewMatrix*vec4(p,1.); float r=pA.w*6.28+age*.12; vec2 c=vK>8.5?vec2(position.x*.72*(1.3-.9*uv.y)+sin(age*9.+pA.w*20.)*.1*uv.y,position.y*1.7+.35):mat2(cos(r),-sin(r),sin(r),cos(r))*position.xy; mv.xy+=c*s; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: /* glsl */ `uniform sampler2D uN; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS;
+      fragmentShader: /* glsl */ `uniform sampler2D uN; uniform float uL; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS;
         void main(){ vec2 q=vU-.5; float d=length(q)*2.; float n=texture2D(uN,q*.42+vS*7.).r*.65+texture2D(uN,q*1.1+vS*3.).g*.35;
           float a=vK>8.5? smoothstep(1.,.1,d+(n-.5)*1.5)*smoothstep(1.,.75,d) : vK<.5? smoothstep(1.,.15,d+(n-.5)*1.1)*smoothstep(1.,.8,d) : smoothstep(1.,.2,d+(n-.5)*.7);
-          gl_FragColor=vec4(vC.rgb*(vK<.5?.72+.5*n:1.),vC.a*a); if(gl_FragColor.a<.004) discard;
+          gl_FragColor=vec4(vC.rgb*(vK<.5?(.72+.5*n)*uL:vK>1.5&&vK<8.5?uL:1.),vC.a*a); if(gl_FragColor.a<.004) discard;
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -77,7 +77,7 @@ export class Flags {
       m.onBeforeCompile = (h) => { h.uniforms.uT = this.u; h.vertexShader = h.vertexShader.replace("#include <common>", "#include <common>\nuniform float uT;").replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat q=position.x; transformed.z+=sin(q*4.2-uT*5.5)*.13*q; transformed.y+=-q*q*.09+sin(q*3.-uT*4.)*.03*q;"); };
       return m;
     });
-    for (const b of sim.bats) { if (b.eng) continue; const g = new THREE.Group(), p = new THREE.Mesh(pole, pm), c = new THREE.Mesh(cloth, mats[b.side]); p.castShadow = c.castShadow = true; g.add(p, c); g.rotation.y = Math.PI + 0.25; this.group.add(g); this.it.push({ b, g }); }
+    for (const b of sim.bats) { if (b.eng || b.band) continue; const g = new THREE.Group(), p = new THREE.Mesh(pole, pm), c = new THREE.Mesh(cloth, mats[b.side]); p.castShadow = c.castShadow = true; g.add(p, c); g.rotation.y = Math.PI + 0.25; this.group.add(g); this.it.push({ b, g }); }
   }
   update(t: number, alpha: number, vis: Float32Array) {
     this.u.value = t;

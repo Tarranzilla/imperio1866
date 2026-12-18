@@ -38,7 +38,7 @@ export function snapEnd(S: Sim, side: Side, x: number, z: number, r = 5, to: Pt 
 /** `hand`: traçado à mão, que obedece ao cursor (engate curto, sem deslocar a obra); `free`: sem engate; `prev`: frente de há pouco, para não ficar virando.
  *  `from`/`to`: linha arrastada. Sem `to`, um traçado de tamanho normal em volta do ponto. */
 export function planTrench(S: Sim, side: Side, cos: Company[], from: Pt, to: Pt | null, flip = false, o: { face?: number; len?: number; kind?: Kind; hand?: boolean; snap?: number; free?: boolean; prev?: number } = {}): TrenchPlan | null {
-  const kind = o.kind ?? 0, live = cos.filter((c) => c.active > 0 && (!kind || c.eng)); if (!live.length) return null;
+  const kind = o.kind ?? 0, live = cos.filter((c) => c.active > 0 && !c.band && (!kind || c.eng)); if (!live.length) return null;
   const men = live.map((c) => clamp(c.active, 8, 28) * (c.eng ? 1.6 : 1)), all = men.reduce((a, n) => a + n, 0), seek = o.face ?? enemyDir(S, side, from.x, from.z);
   let a: Pt, b: Pt, sa: Snap | null, sb: Snap | null; const snap = (S: Sim, side: Side, x: number, z: number, r: number, to: Pt) => (kind > 1 || o.free ? null : o.hand ? snapEnd(S, side, x, z, o.snap ?? 1.8, to, (o.snap ?? 1.8) + 2) : snapEnd(S, side, x, z, r, to)); // estacas e pontes não engatam
   if (to) {

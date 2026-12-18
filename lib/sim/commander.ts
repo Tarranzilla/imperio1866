@@ -1,5 +1,6 @@
 import type { Sim } from "./sim.ts";
-import { esteroZ } from "./terrain.ts";
+import { clamp } from "./rng.ts";
+import { D, W, esteroZ } from "./terrain.ts";
 import { planBox, planTrench } from "./plan.ts";
 import type { Battalion, Company, Objective, Side } from "./types.ts";
 
@@ -11,15 +12,16 @@ const PLANS: Plan[][] = [
 
 /** Comandante inimigo. Só age sobre o que suas tropas enxergaram. */
 export class Commander {
-  plan: Plan; private sim: Sim; private side: Side; private clock = 2;
+  plan: Plan; private sim: Sim; readonly side: Side; private clock = 2;
   private mem = new Map<number, { aim: number; kind: "dig" | "attack"; t: number }>();
   constructor(sim: Sim, side: Side) { this.sim = sim; this.side = side; const p = PLANS[side]; this.plan = p[sim.rng.int(p.length)]; if (side === 1) this.clock = 75; }
 
   tick(dt: number) {
     this.clock -= dt; if (this.clock > 0) return; this.clock = 4;
     if (this.side === 1 && !this.mem.size) this.sim.rocket(); // o ataque paraguaio partiu ao sinal de um foguete Congreve
-    const S = this.sim, mine = S.bats.filter((b) => b.side === this.side && !b.eng && !b.cav), lead = S.score[this.side] - S.score[1 - this.side];
-    for (const c of S.cos) if (c.eng && c.side === this.side && c.active > 2) this.engineers(c); else if (c.cav && c.side === this.side && c.active > 5) this.riders(c);
+    if (this.sim.hunting === this.side) return; // sobraram poucos: a ordem é caçar
+    const S = this.sim, mine = S.bats.filter((b) => b.side === this.side && !b.eng && !b.cav && !b.band), lead = S.score[this.side] - S.score[1 - this.side];
+    for (const c of S.cos) if (c.eng && c.side === this.side && c.active > 2) this.engineers(c); else if (c.cav && c.side === this.side && c.active > 5) this.riders(c); else if (c.band && c.side === this.side && c.active > 2) this.music(c);
     mine.forEach((b, i) => {
       const n = b.co.reduce((a, c) => a + c.active, 0), live = b.co.filter((c) => c.active > 3); if (n < 5 || !live.length) return;
       const x = live.reduce((a, c) => a + c.cx, 0) / live.length, z = live.reduce((a, c) => a + c.cz, 0) / live.length;
@@ -27,7 +29,7 @@ export class Commander {
       this.opportunities(live, b);
       const sp = S.supply[this.side], dug = live.find((c) => c.trench && !c.moving && c.order.k !== "entrench"); // quem se instala recebe caixa de munição e carregadores
       if (dug?.trench && !sp.boxes.some((q) => Math.hypot(q.x - dug.cx, q.z - dug.cz) < 50)) { const q = dug.trench.st[dug.trench.st.length >> 1]; sp.place(planBox(S, this.side, q.x - Math.sin(dug.trench.face) * 2, q.z - Math.cos(dug.trench.face) * 2)); }
-      if (sp.alive < Math.min(16, 4 + sp.boxes.length * 2)) sp.create(); if (sp.handing < Math.min(8, 2 + sp.boxes.length)) sp.hire();
+      if (S.mode !== "ate-o-fim") { if (sp.alive < Math.min(16, 4 + sp.boxes.length * 2)) sp.create(); if (sp.handing < Math.min(8, 2 + sp.boxes.length)) sp.hire(); }
       if (m && S.t - m.t < 26) return;
       if (m?.kind === "dig" && live.some((c) => c.order.k === "entrench" || (c.trench?.want && c.cd > 120))) return; // deixa terminar a obra
       const busy = live.some((c) => c.stage === "fight" || c.order.k === "charge");
@@ -79,6 +81,12 @@ export class Commander {
       const p = planTrench(S, this.side, [c], { x, z }, null, false, { kind: 2, face: t.face, len: 24 }); if (p) { S.dig(p); return; }
     }
   }
+  /** Banda: fica atrás de quem mais precisa e escolhe o toque pelo momento. */
+  private music(c: Company) {
+    const S = this.sim, L = S.cos.filter((q) => q.side === this.side && !q.band && !q.cav && !q.eng && q.active > 3); if (!L.length) return; const need = (q: Company) => (q.shaky ? 40 : 0) + (80 - q.mor) + q.sup * 30 + q.routing * 3 - Math.min(q.cd, 300) / 12, w = L.sort((a, b) => need(b) - need(a))[0];
+    S.band.tune = L.some((q) => q.shaky || q.routing > 2 || q.mor < 55) ? "samba" : L.some((q) => q.sup > 0.15) ? "tambores" : L.filter((q) => q.moving).length > L.length / 2 ? "dobrado" : "samba";
+    if (S.t - c.orderT < 20 || c.order.k === "retreat" && c.moving) return; const a = w.cd < 400 ? Math.atan2(w.cx - w.tx, w.cz - w.tz) : this.side ? Math.PI : 0, x = clamp(w.cx + Math.sin(a) * 34, 8, W - 8), z = clamp(w.cz + Math.cos(a) * 34, 8, D - 8); if (Math.hypot(x - c.cx, z - c.cz) > 25) S.order(c, "move", x, z, { face: a + Math.PI });
+  }
   /** Cavalaria: espera atrás da linha, cai sobre quem vacila, está disperso ou deixou os canhões sem guarda, e volta para se recompor. */
   private riders(c: Company) {
     const S = this.sim; if (c.order.k === "charge" || c.moving || S.cav.waiting(c)) return; const ready = c.fat < 0.3 && S.t - c.chargeT > 60 && c.mor > 50; let best: { x: number; z: number; tc: Company | null } | null = null, bv = 0.55;
@@ -87,7 +95,7 @@ export class Commander {
       for (const g of S.art.guns) { if (g.side === this.side || g.wreck || !S.art.alive(g) || S.t - g.fireT > 60) continue; const d = Math.hypot(g.x - c.cx, g.z - c.cz); if (d < 190 && this.force(g.x, g.z, 45, 1) < 10 && 0.9 - d / 500 > bv) { bv = 0.9 - d / 500; best = { x: g.x, z: g.z, tc: null }; } }
     }
     if (best) { S.order(c, "attack", best.x, best.z, { tc: best.tc, form: "linha" }); return; }
-    if (S.t - c.orderT < 25) return; const F = S.cos.filter((q) => q.side === this.side && !q.cav && !q.eng && q.active > 5).sort((a, b) => a.cd - b.cd)[0]; if (!F) return; const a = F.cd < 300 ? Math.atan2(F.cx - F.tx, F.cz - F.tz) : this.side ? Math.PI : 0, x = F.cx + Math.sin(a) * 65 + (c.id % 2 ? 18 : -18), z = F.cz + Math.cos(a) * 65; if (Math.hypot(x - c.cx, z - c.cz) > 40) S.order(c, "move", x, z, { form: "linha", face: a + Math.PI });
+    if (S.t - c.orderT < 25) return; const F = S.cos.filter((q) => q.side === this.side && !q.cav && !q.eng && !q.band && q.active > 5).sort((a, b) => a.cd - b.cd)[0]; if (!F) return; const a = F.cd < 300 ? Math.atan2(F.cx - F.tx, F.cz - F.tz) : this.side ? Math.PI : 0, x = F.cx + Math.sin(a) * 65 + (c.id % 2 ? 18 : -18), z = F.cz + Math.cos(a) * 65; if (Math.hypot(x - c.cx, z - c.cz) > 40) S.order(c, "move", x, z, { form: "linha", face: a + Math.PI });
   }
   /** Reações rápidas: carregar sobre quem vacila, socorrer companhia cercada. */
   private opportunities(live: Company[], b: Battalion) {

@@ -15,6 +15,9 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
   - `supply.ts`: paiol, caixas de munição e carregadores e entregadores. `AMMO`, `LOAD` e `CAP` regulam a munição
   - `artillery.ts`: canhões, trajetória, explosões, guarnição. `GUN` e `CHARGES` regulam carga, alcance e velocidade
   - `cavalry.ts`: cavalos, carga, recomposição, apear e montar. `CAV` e `RIDE` regulam a clavina e a carga
+  - `band.ts`: banda de música do Brasil. `TUNES` regula o efeito de cada toque e `SOUND` o alcance
+  - `camp.ts`: sono, comida, cozinhas, rancheiros e barracas. `LIFE` regula gasto e recuperação por hora do jogo, `daylight` a luz; `Sim.hourLen` é quantos segundos dura uma hora
+  - `prison.ts`: rendidos largam as armas, marcham até o cercado do inimigo (`PEN` em `terrain.ts`) e ficam sentados lá dentro
   - `wild.ts`: árvores que caem e queimam, fogo no mato, calor em volta (`glow`), vento (`WIND`)
   - `commander.ts`: comandante inimigo (planos e reações)
   - comando (em `sim.ts`): `LEAD` regula quando um sargento assume e a chamada do capitão; `mood` explica a moral; `after` guarda ordens na fila
@@ -24,12 +27,16 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
   - `fallen.ts`: corpos no campo (detalhados perto, simplificados longe) e o limite
   - `gibs.ts`: pedaços arrancados pelos canhões
   - `synth.ts`: síntese dos tiros, canhões, cavalos e tosse, e das vozes de reserva (roda no Node); `audio.ts`: mistura, distância e eco
+  - `day.ts`: sol, lua, estrelas e o fogo das cozinhas conforme a hora
+  - `music.ts`: batuque, marcha e tambores de guerra, compostos e tocados em código (melodias originais)
   - `guns.ts`: modelo, recuo e destroços dos canhões; `horses.ts`: cavalos
-  - canhões: O escolhe; X à vontade, C cessa, Z move, I recruta serventes; botão direito marca o alvo. Esc sem nada escolhido abre o menu
-  - camadas em jogo: P proteção, T trajetórias, J névoa de guerra; 5 seleciona o Corpo de Saúde; U reforça a trincheira; V traça uma nova e R inverte a frente; M põe caixa de munição; K cria carregador e L entregador; 6 seleciona os engenheiros; 0 a cavalaria e R apeia ou monta; Y reagrupa; Shift com o botão direito põe a ordem na fila; Alt+7, 8 ou 9 guarda um grupo; com uma obra escolhida, H entrega a uma companhia e Del desmancha
+  - canhões: O escolhe; X à vontade, C cessa, Z move, V marca a área de tiro, I recruta serventes; botão direito marca o alvo. Esc sem nada escolhido abre o menu
+  - camadas em jogo: P proteção, T trajetórias, J névoa de guerra; 5 seleciona o Corpo de Saúde; U reforça a trincheira; V traça uma nova e R inverte a frente; M põe caixa de munição; K cria carregador, L entregador e ponto o rancheiro; 6 seleciona os engenheiros; 0 a cavalaria e R apeia ou monta; vírgula a banda e R troca o toque; Y reagrupa; Shift com o botão direito põe a ordem na fila; Alt+7, 8 ou 9 guarda um grupo; com uma obra escolhida, H entrega a uma companhia e Del desmancha
 - `lib/settings.ts`: opções do menu e faixas de som (`TRACKS`), guardadas no navegador
 - `lib/names.ts`: nome e história de cada soldado
 - `components/App.tsx`: interface
+- `lib/tutorial.ts`: as 18 lições, cada uma com texto, preparação do campo e metas conferidas na simulação.
+- Modos (`Sim.mode`): `normal` acaba por debandada ou pontos; `ate-o-fim` segue sem reforços até um lado sumir; `infinita` traz reforços sem parar; `treino` é o tutorial.
 - `scripts/vozes/`: como as vozes foram feitas. `list.py` escreve as falas, `say.ps1` grava com a voz Daniel do Windows, `mix.py` faz dela vários homens e monta o arquivo. Antes de publicar o jogo, confira se a licença da voz permite redistribuir
 
 ## Verificação sem gráficos
@@ -45,3 +52,12 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
     node scripts/field-test.mts   # valas como caminho, cobertura, arrasto, entregadores, engenheiros, ponte
     node scripts/artillery-test.mts # alcance, crateras, trincheira quebrada, metralha, queda de árvores, fogo
     node scripts/cavalry-test.mts # carga, apear, canhão tomado e recrutado, faixas de quem volta do hospital
+    node scripts/modes-test.mts   # fim sem reforços, Batalha Infinita, tiro em quem rasteja, cavalaria longe das valas
+    node scripts/life-test.mts    # um dia inteiro de sono e comida, barracas, noite, área de tiro e canhão tomado
+    node scripts/band-test.mts    # quantos fogem com e sem música, alcance, músicos caídos, banda que não combate
+
+## Ordens, sons e posições
+
+- Toda ordem cumprida entra no quadro **Ordens dadas**, no canto superior esquerdo, com a hora do jogo. Clicar numa delas leva a câmera ao lugar. O quadro abre e fecha pelo título.
+- Escolher tropa, obra ou canhão faz um estalo. Dar uma ordem toca duas batidas de caixa e marca o chão com um anel dourado. Uma ordem impossível faz um zumbido baixo e mostra o motivo. O volume fica em **Som → Cliques e ordens**.
+- Quem chega a um lugar já ocupado se acomoda ao lado ou atrás, sem tirar quem já está ali. Clique direito numa trincheira guarnecida manda a nova companhia ocupar os vãos. Se não houver vão, a guarnição se aperta até 62 cm por homem e o resto fica em fila logo atrás. **H** (entregar a obra) continua trocando a guarnição.

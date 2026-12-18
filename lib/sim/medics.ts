@@ -45,6 +45,7 @@ export class MedCorps {
     if (this.clock <= 0) { this.clock = 0.5; this.assign(); }
     for (const t of this.teams) {
       const { a, b, w } = t;
+      if (a.st !== "ok" || b.st !== "ok") { if (w) this.drop(t); continue; } // dupla desfeita não carrega ninguém
       if (w && w.st !== "down") { this.drop(t); continue; }
       if (t.st === "wait") { // chegou perto, fica: só volta a andar se a vaga mudar de lugar
         const p = this.spot(t), d = Math.hypot(p.x - a.x, p.z - a.z); if (t.still ? d < 4 : d < 0.7 || (d < 3 && a.v < 0.3)) { t.still = true; a.v = b.v = 0; a.act = b.act = "idle"; a.pose = b.pose = 0; } else { t.still = false; this.lead(t, p.x, p.z, this.postFlow ?? this.home, 2.3, dt, 24); } }
@@ -59,7 +60,7 @@ export class MedCorps {
       } else if (t.st === "carry" && w) {
         const i = this.free(w);
         const p = this.bed(i), d = this.lead(t, p.x, p.z, this.home, 2.9, dt, 20); a.act = b.act = "carry";
-        w.x = (a.x + b.x) / 2; w.z = (a.z + b.z) / 2; w.face = Math.atan2(a.x - b.x, a.z - b.z); w.lift = Math.min(0.66, w.lift + dt * 1.5);
+        w.x = (a.x + b.x) / 2; w.z = (a.z + b.z) / 2; w.face = Math.atan2(b.x - a.x, b.z - a.z); w.lift = Math.min(0.66, w.lift + dt * 1.5);
         if (d < 1.2) { this.admit(w); t.w = null; this.drop(t); }
       }
     }
@@ -79,7 +80,7 @@ export class MedCorps {
   private aim(t: Team, w: Soldier) { t.flow = this.sim.ter.flow(w.x, w.z, undefined, 0, this.side); t.fx = w.x; t.fz = w.z; }
   private danger(x: number, z: number, r: number) { for (const e of this.sim.known[this.side]) if (e.st === "ok" && Math.hypot(e.x - x, e.z - z) < r) return true; return false; }
   private assign() {
-    const free = this.teams.filter((t) => t.st === "wait"); if (!free.length) return;
+    const free = this.teams.filter((t) => t.st === "wait" && t.a.st === "ok" && t.b.st === "ok"); if (!free.length) return;
     const h = HOSPITAL[this.side]; let best: Soldier | null = null, bt: Team | null = null, bd = 1e9;
     for (const w of this.sim.men) {
       if (w.side !== this.side || w.st !== "down" || w.carrier || this.danger(w.x, w.z, 13)) continue;

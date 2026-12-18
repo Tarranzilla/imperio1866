@@ -7,7 +7,11 @@ export const W = 520, D = 400, GW = W + 1, GD = D + 1;
 export const HOSPITAL = [{ x: 263, z: 338 }, { x: 182, z: 15 }] as const;
 /** Paióis: de onde saem os cartuchos. */
 export const DEPOT = [{ x: 228, z: 335 }, { x: 216, z: 15 }] as const;
-const CLEAR = [...HOSPITAL, ...DEPOT];
+/** Cozinhas: duas por lado, junto das barracas. */
+export const KITCHEN = [{ side: 0, x: 188, z: 336 }, { side: 0, x: 322, z: 338 }, { side: 1, x: 122, z: 11 }, { side: 1, x: 292, z: 10 }] as const;
+/** Cercado dos prisioneiros, na retaguarda de quem os prende. */
+export const PEN = [{ x: 120, z: 368 }, { x: 345, z: 11 }] as const;
+const CLEAR = [...HOSPITAL, ...DEPOT], kept = (x: number, z: number) => CLEAR.some((h) => Math.abs(h.x - x) < 11 && Math.abs(h.z - z) < 12) || KITCHEN.some((h) => Math.hypot(h.x - x, h.z - z) < 6) || PEN.some((h) => Math.abs(h.x - x) < 13 && Math.abs(h.z - z) < 10);
 export const NC = 4, NW = W / NC, ND = D / NC; // malha de navegação
 
 export type PropType = "tree" | "palm" | "bush" | "reed" | "mound" | "log" | "tent" | "wagon" | "crate";
@@ -97,7 +101,7 @@ export class Terrain {
     for (const cx of [224, 248, 272, 296]) // atrás do parapeito de Mallet também há lugar para atiradores
       this.trenches.push({ raze: false, kind: 0, id: this.ids++, side: 0, face: Math.PI, up: 0, want: false, off: 1.15, a: { x: cx + 12, z: 263.1 }, b: { x: cx - 12, z: 263.1 }, lip: Array.from({ length: 25 }, (_, k) => 262 * GW + cx - 12 + k), st: Array.from({ length: 24 }, (_, k) => ({ x: cx - (k - 11.5), z: 263.1, p: 1, cells: [] })) });
     this.dig0 = this.dig.slice(); this.mud0 = this.mud.slice();
-    this.populate(rng);
+    this.populate(rng); this.bivouac();
     this.buildNav();
   }
 
@@ -110,16 +114,23 @@ export class Terrain {
     }
   }
 
+  /** Barracas paraguaias: duas fileiras rente à borda norte, onde o chão é seco e limpo. */
+  private bivouac() {
+    let n = 0; for (const z of [5.5, 13.5]) for (let x = 62; x < 440 && n < 34; x += 12) {
+      let ok = !kept(x, z) && !DEPOT.some((d) => Math.abs(d.x - x) < 12); for (let j = -3; j <= 3 && ok; j++) for (let i = -3; i <= 3; i++) { const k = this.idx(x + i, z + j); if (this.cov[k] > 0.3 || this.H[k] < 0.5) { ok = false; break; } } if (!ok) continue;
+      n++; const r = ((x * 7) % 13) / 60 - 0.1; this.props.push({ t: "tent", x, z, s: 1, r }); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (Math.hypot(i, j) <= 1.8) { const k = this.idx(x + i, z + j); this.veg[k] = Math.max(this.veg[k], 1.2); }
+    }
+  }
   private populate(rng: Rng) {
     const add = (t: PropType, x: number, z: number, s = 1, r = rng.range(0, 6.28)) => {
-      if (x < 2 || z < 2 || x > W - 2 || z > D - 2 || (t !== "reed" && CLEAR.some((h) => Math.abs(h.x - x) < 11 && Math.abs(h.z - z) < 12))) return;
+      if (x < 2 || z < 2 || x > W - 2 || z > D - 2 || (t !== "reed" && kept(x, z))) return;
       this.props.push({ t, x, z, s, r });
     };
     const disc = (x: number, z: number, r: number, v: number) => {
       for (let j = Math.floor(z - r); j <= z + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++)
         if (i >= 0 && j >= 0 && i < GW && j < GD && Math.hypot(i - x, j - z) <= r) { const k = j * GW + i; this.veg[k] = Math.max(this.veg[k], v); }
     };
-    const solid = (x: number, z: number, h: number) => { if (CLEAR.some((q) => Math.abs(q.x - x) < 11 && Math.abs(q.z - z) < 12)) return; const k = this.idx(x, z); this.cov[k] = Math.max(this.cov[k], h); this.addCover(Math.round(x), Math.round(z), h); };
+    const solid = (x: number, z: number, h: number) => { if (kept(x, z)) return; const k = this.idx(x, z); this.cov[k] = Math.max(this.cov[k], h); this.addCover(Math.round(x), Math.round(z), h); };
     for (let z = 2; z < D; z += 3.6) for (let x = 2; x < W; x += 3.6) {
       const px = x + rng.range(-1.6, 1.6), pz = z + rng.range(-1.6, 1.6), h = this.at(px, pz);
       const w = woodDensity(px, pz), pd = palmDensity(px, pz);
@@ -230,7 +241,7 @@ export class Terrain {
   /** Trecho que passa diante dos canos de uma vala amiga. */
   crosses(ax: number, az: number, bx: number, bz: number, side: number) { const L = Math.hypot(bx - ax, bz - az); let n = 0; for (let q = 0; q < L; q += 2) if (this.front[side][(((az + ((bz - az) * q) / L) / NC) | 0) * NW + (((ax + ((bx - ax) * q) / L) / NC) | 0)]) n += 2; return n; }
   /** Campo de fluxo até (tx,tz). Com `threats`, evita terreno batido pelas vistas do inimigo. */
-  flow(tx: number, tz: number, threats?: { x: number; z: number }[], caution = 2.5, side = -1): Int32Array {
+  flow(tx: number, tz: number, threats?: { x: number; z: number }[], caution = 2.5, side = -1, shy?: Float32Array): Int32Array {
     const n = NW * ND, dist = new Float64Array(n).fill(1e9), next = new Int32Array(n).fill(-1), extra = new Float32Array(n);
     if (threats?.length) for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
       const cx = x * NC + 2, cz = z * NC + 2; let e = 0;
@@ -242,6 +253,7 @@ export class Terrain {
       extra[z * NW + x] = e;
     }
     if (side >= 0) { const f = this.front[side]; for (let i = 0; i < n; i++) extra[i] += f[i]; }
+    if (shy) for (let i = 0; i < n; i++) extra[i] += shy[i];
     const heap: number[] = [], key: number[] = [];
     const push = (i: number, k: number) => {
       let c = heap.length; heap.push(i); key.push(k);
@@ -270,9 +282,9 @@ export class Terrain {
   }
 
   /** Puxa um ponto para a vala mais próxima, na faixa de trás: quem passa rente anda por dentro e por trás de quem atira. */
-  pull(x: number, z: number, r = 2.8) {
+  pull(x: number, z: number, horse = false, r = 2.8) {
     let bx = x, bz = z, bd = r;
-    for (const t of this.trenches) if (t.kind === 0 || t.kind === 3) {
+    for (const t of this.trenches) if ((t.kind === 0 && !horse) || t.kind === 3) {
       const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, k = clamp(((x - t.a.x) * dx + (z - t.a.z) * dz) / (dx * dx + dz * dz), 0, 1), px = t.a.x + dx * k, pz = t.a.z + dz * k, d = Math.hypot(px - x, pz - z);
       if (d < bd && (t.kind ? this.done(t) > 0.95 : this.dig[this.idx(px, pz)] < -0.5)) { const k = t.kind ? 0 : LANE; bd = d; bx = px - Math.sin(t.face) * k; bz = pz - Math.cos(t.face) * k; }
     }
