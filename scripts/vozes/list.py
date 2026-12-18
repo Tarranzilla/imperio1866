@@ -17,10 +17,10 @@ L=[]
 def add(k,s,t,n,rate,pitch,vol):
     for j in range(n): L.append(dict(id=f"{len(L):04d}",k=k,s=s,t=t,rate=random.choice(rate),pitch=random.choice(pitch),vol=vol))
 for s,d in enumerate((pt,es)):
-    for t in d["fala"]: add("fala",s,t,2,["-8%","0%","+10%","+18%"],["-12%","-5%","0%","+8%"],"medium")
-    for t in d["ordem"]: add("ordem",s,t,2,["-5%","+5%"],["+25%","+40%","+50%"],"x-loud")
-    for t in d["carga"]: add("carga",s,t,3,["0%","+12%"],["+30%","+45%","+50%"],"x-loud")
-    for t in d["dor"]: add("dor",s,t,2,["0%","+15%"],["+35%","+50%"],"x-loud")
-    for t in d["gemido"]: add("gemido",s,t,2,["-35%","-25%"],["-5%","+5%"],"soft")
-for t in raw: add("vogal",2,t,3,["-30%","-10%","+10%"],["0%","+25%","+45%"],"x-loud")
+    for t in d["fala"]: add("fala",s,t,2,["-12%","-4%","+4%"],["-22%","-15%","-8%"],"medium")
+    for t in d["ordem"]: add("ordem",s,t,2,["-6%","0%","+5%"],["-10%","-4%","+2%"],"x-loud")
+    for t in d["carga"]: add("carga",s,t,3,["-4%","+6%"],["-6%","0%","+6%"],"x-loud")
+    for t in d["dor"]: add("dor",s,t,2,["-8%","+4%"],["-4%","+4%","+10%"],"x-loud")
+    for t in d["gemido"]: add("gemido",s,t,2,["-38%","-28%"],["-20%","-12%"],"soft")
+for t in raw: add("vogal",2,t,3,["-30%","-12%","+5%"],["-12%","0%","+12%"],"x-loud")
 json.dump(L,open("list.json","w",encoding="utf8"),ensure_ascii=False); print(len(L))

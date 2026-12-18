@@ -37,7 +37,7 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
 - `components/App.tsx`: interface
 - `lib/tutorial.ts`: as 18 lições, cada uma com texto, preparação do campo e metas conferidas na simulação.
 - Modos (`Sim.mode`): `normal` acaba por debandada ou pontos; `ate-o-fim` segue sem reforços até um lado sumir; `infinita` traz reforços sem parar; `treino` é o tutorial.
-- `scripts/vozes/`: como as vozes foram feitas. `list.py` escreve as falas, `say.ps1` grava com a voz Daniel do Windows, `mix.py` faz dela vários homens e monta o arquivo. Antes de publicar o jogo, confira se a licença da voz permite redistribuir
+- `scripts/vozes/`: como as vozes foram feitas. `list.py` escreve as falas, `say.ps1` grava com a voz Daniel do Windows, `mix.py` faz dela vários homens adultos (tom abaixo do original, peito maior, entonação que varia, sopro e rouquidão) e monta o arquivo. Antes de publicar o jogo, confira se a licença da voz permite redistribuir
 
 ## Verificação sem gráficos
 
@@ -61,3 +61,24 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
 - Toda ordem cumprida entra no quadro **Ordens dadas**, no canto superior esquerdo, com a hora do jogo. Clicar numa delas leva a câmera ao lugar. O quadro abre e fecha pelo título.
 - Escolher tropa, obra ou canhão faz um estalo. Dar uma ordem toca duas batidas de caixa e marca o chão com um anel dourado. Uma ordem impossível faz um zumbido baixo e mostra o motivo. O volume fica em **Som → Cliques e ordens**.
 - Quem chega a um lugar já ocupado se acomoda ao lado ou atrás, sem tirar quem já está ali. Clique direito numa trincheira guarnecida manda a nova companhia ocupar os vãos. Se não houver vão, a guarnição se aperta até 62 cm por homem e o resto fica em fila logo atrás. **H** (entregar a obra) continua trocando a guarnição.
+
+## Gráficos
+
+Em **Opções → Gráficos** há três níveis, e a troca vale na hora, sem reiniciar a batalha:
+
+- **Baixo**: modelos simples e sombra dura, para computadores mais fracos.
+- **Médio** (padrão): soldados com rosto, botões, gola, platinas, cartucheira, cantil e, no Brasil, o cobertor enrolado. Fuzis com braçadeiras e vareta, canhões e cavalos com o dobro das faces, sombra suave em 4096 e oclusão de ambiente (`GTAOPass`).
+
+- **Alto**: tudo do médio, mais barba, bigode e cabelo variados por soldado, malhas ainda mais redondas, uma segunda camada de capim (o dobro, vista mais longe), brilho só no que é muito claro (fogo, clarões), sombra em 6144, imagem em resolução cheia de telas finas e anti-serrilhado com 8 amostras.
+
+O nível fica em `lib/render/detail.ts` (`LOD`, com `hi` para médio ou alto e `top` só para o alto). Cada construtor de malha pergunta `lod(baixo, médio, alto)`, e `Soldiers.regeo()`, `Guns.regeo()` e `Horses.regeo()` refazem as malhas sem mexer nas instâncias.
+
+### Fogo, fumaça e reações
+
+- No médio e no alto, o sombreado (GTAO) é aplicado só aos sólidos; fumaça, fogo e rastros são desenhados depois (`lib/render/post.ts`). O brilho do céu fica limitado para o sol não espalhar clarão pela tela.
+- A fumaça é iluminada pelo sol e pelo céu e some quando a câmera entra na nuvem. As chamas têm línguas recortadas por ruído e soltam brasas. No alto há uma camada a mais de detalhe, e cada tiro solta um jato fino de fumaça do cano.
+- Os soldados reagem ao mundo (`Soldiers.react` e `shock`):
+  - se encolhem com explosões, tiros de canhão e com o companheiro atingido ao lado;
+  - viram a cabeça para o perigo ou para o inimigo, e olham em volta quando parados;
+  - tremem sob fogo, ofegam cansados e se inclinam na ladeira;
+  - erguem o fuzil na água e protegem o rosto do calor do fogo.

@@ -3,11 +3,12 @@ import type { Sim } from "../sim/sim";
 import type { Horse, Side } from "../sim/types";
 import { angDiff, clamp } from "../sim/rng";
 import { mergeGeometries, paint } from "./ground";
+import { lod } from "./detail";
 
 type Ring = [y: number, z: number, rx: number, ry: number];
 /** Pele esticada sobre anéis ao longo de uma linha no plano do meio do cavalo. */
-function loft(R: Ring[], c: number, seg = 10) {
-  const P: number[] = [], I: number[] = []; R.forEach(([y, z, rx, ry], i) => { const a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, uy = (b[1] - a[1]) / L, uz = -(b[0] - a[0]) / L; for (let k = 0; k < seg; k++) { const t = (k / seg) * Math.PI * 2, s = Math.sin(t) * ry; P.push(Math.cos(t) * rx, y + uy * s, z + uz * s); } });
+function loft(R: Ring[], c: number, s0 = 10) {
+  const seg = lod(s0, s0 * 2), P: number[] = [], I: number[] = []; R.forEach(([y, z, rx, ry], i) => { const a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, uy = (b[1] - a[1]) / L, uz = -(b[0] - a[0]) / L; for (let k = 0; k < seg; k++) { const t = (k / seg) * Math.PI * 2, s = Math.sin(t) * ry; P.push(Math.cos(t) * rx, y + uy * s, z + uz * s); } });
   for (let i = 0; i < R.length - 1; i++) for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + ((k + 1) % seg), d = a + seg, e = b + seg; I.push(a, b, d, b, e, d); }
   for (const i of [0, R.length - 1]) { const o = P.length / 3; P.push(0, R[i][0], R[i][1]); for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + ((k + 1) % seg); if (i) I.push(a, b, o); else I.push(b, a, o); } }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return tint(g, c);
@@ -39,6 +40,8 @@ export class Horses {
     this.sim = sim; const hair = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }), cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     this.geo = [trunk(), neck(), upper(false), upper(true), lower(false), lower(true), tack(), bridle()]; this.mat = [hair, hair, hair, hair, hair, hair, cloth, cloth]; this.build(64);
   }
+  /** Malhas refeitas no nível gráfico atual. */
+  regeo() { this.geo = [trunk(), neck(), upper(false), upper(true), lower(false), lower(true), tack(), bridle()]; this.pools.forEach((m, k) => { m.geometry.dispose(); m.geometry = this.geo[k]; }); }
   private build(cap: number) { for (const m of this.pools) { this.group.remove(m); m.dispose(); } this.cap = cap; this.pools = this.geo.map((g, k) => { const n = k > 1 && k < 6 ? 2 : 1, m = new THREE.InstancedMesh(g, this.mat[k], cap * n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; if (k < 6) for (let i = 0; i < cap * n; i++) m.setColorAt(i, COAT[Math.floor((((i / n) | 0) * 0.618 % 1) * 31) % COAT.length]); this.group.add(m); return m; }); }
   private set(k: number, i: number, x: number, y: number, z: number, rx: number) { this.q.setFromEuler(this.e.set(rx, 0, 0)); this.tmp.multiplyMatrices(this.root, this.loc.compose(this.p.set(x, y, z), this.q, this.one)); this.pools[k].setMatrixAt(i, this.tmp); }
   update(a: number, dt: number, player: Side | -1, men: Float32Array, frozen: boolean) {

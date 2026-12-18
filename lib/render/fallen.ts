@@ -14,6 +14,8 @@ export class Fallen {
   private at = new THREE.Vector3(1e9, 0, 0); private dirty = false; private clock = 0; private mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); private low = new Map<number, THREE.BufferGeometry[]>(); private src: (u: number) => Src[]; private cloth: readonly Cloth[];
   constructor(src: (u: number) => Src[], cloth: readonly Cloth[]) { this.src = src; this.cloth = cloth; }
   get count() { return this.all.length - this.head; }
+  /** O nível gráfico mudou: os corpos perto da câmera passam a usar as malhas novas dos soldados. */
+  regeo() { for (const [u, p] of this.pools) this.src(u).forEach((s, k) => { p.im[k].geometry = s.im.geometry; }); }
 
   add(u: number, j: number, i: number, tone = 1) {
     const from = this.src(u), m = new Float32Array(N * 16), c = new Float32Array(9).fill(1); from.forEach((p, k) => { const s = (k < 7 ? j : i) * MUL[k]; m.set(p.a.subarray(s * 16, (s + MUL[k]) * 16), OFF[k] * 16); });

@@ -95,10 +95,10 @@ export function speak(text: string, o: Tone, sr = 22050): Float32Array {
 }
 /** Grito de dor: sobe de repente, falha e morre rouco. */
 export function scream(sr = 22050): Float32Array {
-  const n = Math.floor(rr(7, 17)), top = rr(300, 430), w = Math.random(); return speak((w < 0.6 ? "" : "h") + (w < 0.3 ? "A" : "a") + "a".repeat(n) + (Math.random() < 0.4 ? "AA" : "ai"), { f0: top, size: rr(0.98, 1.1), effort: 1, breath: 0.12, rough: rr(0.3, 0.75), vib: rr(0.01, 0.035), curve: [[0, 0.62], [0.12, 1], [rr(0.3, 0.5), rr(0.9, 1.12)], [0.75, 0.8], [1, 0.45]] }, sr);
+  const n = Math.floor(rr(7, 17)), top = rr(230, 330), w = Math.random(); return speak((w < 0.6 ? "" : "h") + (w < 0.3 ? "A" : "a") + "a".repeat(n) + (Math.random() < 0.4 ? "AA" : "ai"), { f0: top, size: rr(0.9, 0.99), effort: 1, breath: 0.12, rough: rr(0.3, 0.75), vib: rr(0.01, 0.035), curve: [[0, 0.62], [0.12, 1], [rr(0.3, 0.5), rr(0.9, 1.12)], [0.75, 0.8], [1, 0.45]] }, sr);
 }
-export const grunt = (sr = 22050) => speak(["hAA", "'uuh", "hEE", "'aah", "Ong", "hOO"][(Math.random() * 6) | 0], { f0: rr(130, 210), size: rr(0.95, 1.08), effort: 0.9, breath: 0.2, rough: rr(0.2, 0.6), rate: 0.9, curve: [[0, 0.9], [0.2, 1.15], [1, 0.6]] }, sr);
-export const moan = (sr = 22050) => speak(["'aaaaaaaai", "'uuuuuuum", "'aAAAAAAn", "'aaaai  'aaaaaai", "m'OOOOOOO"][(Math.random() * 5) | 0], { f0: rr(115, 165), size: rr(0.95, 1.08), effort: 0.15, breath: 0.3, rough: rr(0.1, 0.35), vib: 0.02, curve: [[0, 0.95], [0.25, 1.2], [0.6, 1], [1, 0.62]] }, sr);
+export const grunt = (sr = 22050) => speak(["hAA", "'uuh", "hEE", "'aah", "Ong", "hOO"][(Math.random() * 6) | 0], { f0: rr(105, 160), size: rr(0.88, 0.97), effort: 0.9, breath: 0.2, rough: rr(0.2, 0.6), rate: 0.9, curve: [[0, 0.9], [0.2, 1.15], [1, 0.6]] }, sr);
+export const moan = (sr = 22050) => speak(["'aaaaaaaai", "'uuuuuuum", "'aAAAAAAn", "'aaaai  'aaaaaai", "m'OOOOOOO"][(Math.random() * 5) | 0], { f0: rr(90, 125), size: rr(0.88, 0.97), effort: 0.15, breath: 0.3, rough: rr(0.1, 0.35), vib: 0.02, curve: [[0, 0.95], [0.25, 1.2], [0.6, 1], [1, 0.62]] }, sr);
 /** Tosse: o ar preso solta em pancadas; a última arrasta. */
 export function cough(sr = 22050): Float32Array {
   const n = 2 + ((Math.random() * 3) | 0), at: number[] = []; let t = 0.02; for (let k = 0; k < n; k++) { at.push(t); t += rr(0.24, 0.36); } const d = new Float32Array(Math.ceil((t + 0.25) * sr)), R = [new Res(), new Res(), new Res(), new Res()], size = rr(0.94, 1.08), f0 = rr(115, 170); [[640, 130], [1250, 190], [2450, 280], [3600, 420]].forEach(([f, b], k) => R[k].set(f * size, b, sr)); const hi = new Low(sr); let p = 0;
@@ -113,8 +113,8 @@ export const TALK: string[][] = [
 ];
 export const SHOUT: string[][] = [["f'oooogu", "av'aaanti", "f'iiirmi", "kah'eeega", "s'eeehafila", "pohs'imaa"], ["fw'eeego", "adel'aaante", "k'aaarga", "f'iiirmes", "p'iiipu", "ap'uuunten"]];
 export const CHARGE: string[][] = [["v'iiiva u braz'iiiu", "ava'aaansa", "'aaaaaaaa", "m'aaata"], ["v'iiiva la rep'uuublika", "'aaaaaaai", "m'uuueran", "v'iiiva el marisk'aaal"]];
-export const talk = (s: string, sr = 22050) => speak(s, { f0: rr(105, 150), size: rr(0.94, 1.07), effort: 0.25, breath: 0.07, rate: rr(0.95, 1.2), rough: rr(0, 0.12) }, sr);
-export const shout = (s: string, sr = 22050) => speak(s, { f0: rr(190, 260), size: rr(0.96, 1.07), effort: 0.95, breath: 0.08, rate: 0.92, rough: rr(0.1, 0.4), curve: [[0, 0.82], [0.35, 1.12], [0.7, 1.05], [1, 0.7]] }, sr);
+export const talk = (s: string, sr = 22050) => speak(s, { f0: rr(88, 118), size: rr(0.87, 0.96), effort: 0.25, breath: 0.07, rate: rr(0.95, 1.2), rough: rr(0, 0.12) }, sr);
+export const shout = (s: string, sr = 22050) => speak(s, { f0: rr(125, 165), size: rr(0.89, 0.98), effort: 0.95, breath: 0.08, rate: 0.92, rough: rr(0.1, 0.4), curve: [[0, 0.82], [0.35, 1.12], [0.7, 1.05], [1, 0.7]] }, sr);
 /** Relincho: sobe, treme e desce, com o bufo no fim. */
 export function neigh(sr = 22050): Float32Array {
   const n = Math.floor(rr(1.1, 1.7) * sr), d = new Float32Array(n), top = rr(780, 1050), sh = rr(9, 13); let p = 0; const lo = new Low(sr), hi = new Low(sr);

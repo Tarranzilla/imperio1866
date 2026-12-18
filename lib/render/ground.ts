@@ -132,7 +132,9 @@ function groundMaterial(noise: THREE.Texture, wear: THREE.Texture) {
 }
 
 export function makeSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sun: THREE.Vector3) {
-  const sky = new Sky(); sky.scale.setScalar(4000);
+  const sky = new Sky(); sky.scale.setScalar(4000); sky.userData.solid = true; // não grava profundidade, mas vai no passe dos sólidos
+  // o disco do sol passa de 100 na luz linear: no nível alto o brilho o espalhava pela tela toda. Limitado, continua o mais claro do céu.
+  sky.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(2.4));\n#include <tonemapping_fragment>"); };
   const u = sky.material.uniforms; u.turbidity.value = 5.5; u.rayleigh.value = 1.3; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(sun);
   const env = new THREE.Scene(); env.add(sky);
   const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(env, 0, 1, 5000).texture; scene.environmentIntensity = 0.1;

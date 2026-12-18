@@ -1,5 +1,12 @@
 import * as THREE from "three";
 import { Day } from "./day";
+import { LOD, type Gfx } from "./detail";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
+import { SEE, ScenePass } from "./post";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { pens } from "./pen";
 import { PEN } from "../sim/terrain";
 import { BEARERS, COOKS, type Watch } from "../sim/camp";
@@ -55,11 +62,13 @@ export class Game {
 
   constructor(el: HTMLElement, overlay: HTMLElement, side: Side, seed: number, kind: "normal" | "infinita" | "treino" = "normal") {
     this.el = el; this.overlay = overlay; this.side = side; this.sim = new Sim(side, seed); if (kind === "treino") prepare(this.sim); else if (kind === "infinita") this.sim.goOn(true);
+    this.cam.layers.enable(SEE); // fumaça e marcas também aparecem no nível baixo, que desenha tudo de uma vez
+    LOD.hi = LOD.top = false; // as malhas nascem no nível baixo; setOptions sobe para o médio
     const r = (this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }));
     r.setPixelRatio(Math.min(devicePixelRatio, 1.75)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.8; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; el.appendChild(r.domElement);
     const noise = noiseTexture(), sky = makeSky(this.scene, r, SUN); this.scene.fog = new THREE.FogExp2(0xaab6b4, 0.0015);
     this.sun = new THREE.DirectionalLight(0xffe0b4, 3.4); this.sun.castShadow = true; this.sun.shadow.mapSize.set(3072, 3072); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06; this.sun.shadow.camera.near = 10; this.sun.shadow.camera.far = 900; this.scene.add(this.sun, this.sun.target); const hemi = new THREE.HemisphereLight(0xa9bfdc, 0x4d4428, 0.75); this.scene.add(hemi);
-    this.wear = new Wear(this.sim.ter); this.ground = new Ground(this.sim.ter, noise, this.wear); this.flora = new Flora(this.sim.ter, noise, this.wear.tex); this.men = new Soldiers(this.sim); this.tracks = new Tracks(this.sim.ter, noise, this.wear); this.guns = new Guns(this.sim); this.flames = new Particles(noise, 7000); this.flames.mesh.renderOrder = 4; this.scene.add(this.tracks.group, this.guns.group, this.flames.mesh, this.men.fallen.group); this.gibs = new Gibs(this.sim.ter, shapes); this.scene.add(this.gibs.group); this.men.step = (s, x, z, f, left) => this.footfall(s, x, z, f, left); this.men.horses.step = (x, z, f, left) => { this.tracks.add(x, z, f, 6, true, 0); if (Math.random() < 0.3) this.fx.add(this.sim.t, 2, x, this.sim.ter.at(x, z) + 0.1, z, 0.1, 0.6, (Math.random() - 0.5) * 2, 1.4 + Math.random(), (Math.random() - 0.5) * 2); void left; }; this.fx = new Particles(noise); this.flags = new Flags(this.sim); this.blood = new Blood(this.sim.ter, noise); this.shields = new Shields(this.sim.men.length); this.field = new Field(this.sim, stretcherGeo()); this.bags = new Bags(this.sim.ter, sackGeo()); this.works = new Works(this.sim.ter, [gabionGeo(), stakeGeo(), plankGeo()]); this.scene.add(this.bags.im, this.works.group); this.boxes = new Boxes(this.sim, crateGeo()); this.ghost = new Ghost(this.sim.ter); this.scene.add(this.boxes.im, this.ghost.group);
+    this.wear = new Wear(this.sim.ter); this.ground = new Ground(this.sim.ter, noise, this.wear); this.flora = new Flora(this.sim.ter, noise, this.wear.tex); this.men = new Soldiers(this.sim); this.tracks = new Tracks(this.sim.ter, noise, this.wear); this.guns = new Guns(this.sim); this.flames = new Particles(noise, 7000); this.flames.mesh.renderOrder = 4; this.scene.add(this.tracks.group, this.guns.group, this.flames.mesh, this.men.fallen.group); this.gibs = new Gibs(this.sim.ter, shapes); this.scene.add(this.gibs.group); this.men.step = (s, x, z, f, left) => this.footfall(s, x, z, f, left); this.men.horses.step = (x, z, f, left) => { this.tracks.add(x, z, f, 6, true, 0); if (Math.random() < 0.3) this.fx.add(this.sim.t, 2, x, this.sim.ter.at(x, z) + 0.1, z, 0.1, 0.6, (Math.random() - 0.5) * 2, 1.4 + Math.random(), (Math.random() - 0.5) * 2); void left; }; this.fx = new Particles(noise, 9000); this.flags = new Flags(this.sim); this.blood = new Blood(this.sim.ter, noise); this.shields = new Shields(this.sim.men.length); this.field = new Field(this.sim, stretcherGeo()); this.bags = new Bags(this.sim.ter, sackGeo()); this.works = new Works(this.sim.ter, [gabionGeo(), stakeGeo(), plankGeo()]); this.scene.add(this.bags.im, this.works.group); this.boxes = new Boxes(this.sim, crateGeo()); this.ghost = new Ghost(this.sim.ter); this.scene.add(this.boxes.im, this.ghost.group);
     this.day = new Day(this.sim, { scene: this.scene, sky, sun: this.sun, hemi, fx: [this.fx, this.flames] }); this.scene.add(this.day.group, pens(this.sim));
     this.scene.add(this.tracers.mesh, this.blood.mesh, this.shields.mesh, this.field.group);
     this.scene.add(this.ground.group, this.flora.group, this.men.group, this.fx.mesh, this.marks.im, this.flags.group);
@@ -67,12 +76,33 @@ export class Game {
     this.rect = document.createElement("div"); this.rect.className = "selbox"; overlay.appendChild(this.rect);
     this.buildLabels(); this.bind(); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el); this.resize(); if (kind === "treino") this.drill = new Tutorial(this); this.last = performance.now(); this.raf = requestAnimationFrame(this.frame);
   }
-  dispose() { this.dead = true; cancelAnimationFrame(this.raf); this.ab.abort(); this.ro.disconnect(); this.audio.stop(); this.overlay.replaceChildren(); this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.r.dispose(); this.r.domElement.remove(); }
-  private resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.r.setSize(w, h); this.cam.aspect = w / h; this.cam.setViewOffset(w, h, 0, w > 820 ? 78 : 0, w, h); this.cam.updateProjectionMatrix(); }
+  dispose() { this.post?.sc.dispose(); this.post?.c.dispose(); this.dead = true; cancelAnimationFrame(this.raf); this.ab.abort(); this.ro.disconnect(); this.audio.stop(); this.overlay.replaceChildren(); this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.r.dispose(); this.r.domElement.remove(); }
+  /** Nível gráfico atual e o pós-processamento do médio: cena com MSAA, oclusão de ambiente e saída com tom de filme. */
+  gfx: Gfx = "baixo"; private post: { c: EffectComposer; ao: GTAOPass; glow: UnrealBloomPass; sc: ScenePass } | null = null;
+  setGfx(g: Gfx) {
+    if (g === this.gfx) return; this.gfx = g; LOD.hi = g !== "baixo"; LOD.top = g === "alto"; const t0 = performance.now();
+    this.men.regeo(); this.guns.regeo(); this.flora.top = LOD.top; for (const f of [this.fx, this.flames]) f.u.uHi.value = LOD.top ? 2 : LOD.hi ? 1 : 0;
+    const r = this.r, sh = this.sun.shadow, big = Math.min(6144, r.capabilities.maxTextureSize);
+    r.setPixelRatio(Math.min(devicePixelRatio, LOD.top ? 2 : 1.75)); r.shadowMap.type = LOD.hi ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    sh.mapSize.setScalar(LOD.top ? big : LOD.hi ? 4096 : 3072); sh.radius = LOD.hi ? 3 : 1; sh.map?.dispose(); sh.map = null; sh.camera.right = 0; // força refazer a caixa da sombra
+    this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; for (const q of Array.isArray(m) ? m : m ? [m] : []) q.needsUpdate = true; });
+    if (LOD.hi && !this.post) {
+      const w = Math.max(1, this.el.clientWidth), h = Math.max(1, this.el.clientHeight), c = new EffectComposer(r, new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType })), sc = new ScenePass(this.scene, this.cam, w, h);
+      // brilho: só o que passa de 4 na luz linear (fogo, clarões, faíscas), não o céu nem a farda branca
+      const glow = new UnrealBloomPass(new THREE.Vector2(w, h), 0.4, 0.35, 4);
+      c.addPass(sc); c.addPass(glow); c.addPass(new OutputPass()); c.addPass(new SMAAPass()); this.post = { c, ao: sc.ao, glow, sc };
+    }
+    if (this.post) {
+      const { ao, glow } = this.post; glow.enabled = LOD.top; ao.blendIntensity = LOD.top ? 1.15 : 1;
+      ao.updateGtaoMaterial({ radius: LOD.top ? 1.8 : 1.5, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: LOD.top ? 20 : 12 }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: LOD.top ? 8 : 6, rings: 2, samples: LOD.top ? 20 : 12 });
+    }
+    this.resize(); console.info(`gráficos: ${g} (${Math.round(performance.now() - t0)} ms para refazer)`);
+  }
+  private resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.r.setSize(w, h); if (this.post) { this.post.c.setPixelRatio(this.r.getPixelRatio()); this.post.c.setSize(w, h); } this.cam.aspect = w / h; this.cam.setViewOffset(w, h, 0, w > 820 ? 78 : 0, w, h); this.cam.updateProjectionMatrix(); }
 
   // ---------- rótulos sobre o campo ----------
   toggle(k: "cover" | "shots" | "fog") { this.layers[k] = !this.layers[k]; this.safeT = 0; this.version++; }
-  setOptions(o: Options) { this.opt = { ...o }; this.men.fallen.limit = o.bodies; this.gibs.limit = o.bodies * 2; this.gibs.trim(); this.tracks.on = o.prints; this.audio.volume(o.volume); this.audio.levels(o.mix, o.off); if (this.drill) return; this.sim.dayOn = o.day > 0; this.sim.hourLen = (o.day || 24) * 2.5; } // no tutorial, quem mexe no relógio é a lição
+  setOptions(o: Options) { this.opt = { ...o }; this.setGfx(o.gfx); this.men.fallen.limit = o.bodies; this.gibs.limit = o.bodies * 2; this.gibs.trim(); this.tracks.on = o.prints; this.audio.volume(o.volume); this.audio.levels(o.mix, o.off); if (this.drill) return; this.sim.dayOn = o.day > 0; this.sim.hourLen = (o.day || 24) * 2.5; } // no tutorial, quem mexe no relógio é a lição
   /** Quem pode descansar nas companhias escolhidas. */
   setWatch(w: Watch) { const L = [...this.sel].filter((c) => this.own(c)); if (!L.length) return; for (const c of L) c.watch = w; this.did(`${this.who(L)}: descanso ${w === "turnos" ? "por turnos" : w === "todos" ? "para todos" : "suspenso, vigília"}`, L[0].cx, L[0].cz); }
   get camp() { return this.sim.camp[this.side]; }
@@ -317,7 +347,7 @@ export class Game {
     const k = 1 - Math.exp(-dt * 9); this.focus.lerp(this.gFocus, k); this.yaw += (this.gYaw - this.yaw) * k; this.dist += (this.gDist - this.dist) * k; this.pitch += (this.gPitch - this.pitch) * k;
     const p = clamp(this.pitch + (this.dist - 95) * 0.0013, 0.12, 1.5), h = Math.cos(p) * this.dist; this.cam.position.set(this.focus.x + Math.sin(this.yaw) * h, this.focus.y + Math.sin(p) * this.dist, this.focus.z + Math.cos(this.yaw) * h);
     this.cam.position.y = Math.max(this.cam.position.y, this.sim.ter.at(this.cam.position.x, this.cam.position.z) + 1.3); this.cam.lookAt(this.focus); if (this.shake > 0.002) { const q = this.shake * this.shake * 0.05, n = performance.now() * 0.03; this.cam.rotateX(Math.sin(n * 1.3) * q); this.cam.rotateZ(Math.sin(n * 1.7 + 2) * q); this.cam.position.y += Math.sin(n * 2.1) * q * 2; this.shake *= Math.exp(-dt * 4.5); } this.cam.updateMatrixWorld();
-    const R = clamp(this.dist * 0.95, 26, 270), q = (R * 2) / 3072, sc = this.sun.shadow.camera, fx = Math.round(this.focus.x / (q * 8)) * q * 8, fz = Math.round(this.focus.z / (q * 8)) * q * 8;
+    const R = clamp(this.dist * 0.95, 26, 270), q = (R * 2) / this.sun.shadow.mapSize.x, sc = this.sun.shadow.camera, fx = Math.round(this.focus.x / (q * 8)) * q * 8, fz = Math.round(this.focus.z / (q * 8)) * q * 8;
     this.sun.target.position.set(fx, 0, fz); this.sun.position.set(fx, 0, fz).addScaledVector(this.day.dir, 420); if (Math.abs(sc.right - R) > R * 0.04) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
   }
   private effects() {
@@ -325,18 +355,22 @@ export class Game {
     for (const e of S.events) {
       if (e.k === "shot") {
         const f = e.s.face, sx = Math.sin(f), sz = Math.cos(f); this.fx.add(t, 1, e.x, e.y, e.z, 0.65, 0.09);
+        if (LOD.top) for (let k = 0; k < 3; k++) { const R = Math.random; this.fx.add(t + 0.01, 0, e.x + sx * 0.2, e.y, e.z + sz * 0.2, 0.25 + R() * 0.3, 1.6 + R() * 2, sx * (5 + R() * 5) + (R() - 0.5) * 2, 0.4 + R() * 0.8, sz * (5 + R() * 5) + (R() - 0.5) * 2); } // jato fino que sai do cano
         for (let k = 0; k < 3; k++) this.fx.add(t + k * 0.02, 0, e.x + sx * k * 0.35, e.y + k * 0.05, e.z + sz * k * 0.35, 0.8 + k * 0.4 + Math.random() * 0.4, 5 + Math.random() * 6, sx * (1.5 + k * 1.2), 0.2, sz * (1.5 + k * 1.2));
         this.tracers.add(t, e.x, e.y, e.z, e.tx, e.ty, e.tz, e.life, e.s.side);
         this.audio.shot(dist(e.x, e.z), pan(e.x, e.z));
       } else if (e.k === "impact") {
+        this.men.shock(e.x, e.z, 3.5, 0.5);
         const R = Math.random, go = (kind: number, n: number, size: number, up: number, life: number, push: number) => { for (let k = 0; k < n; k++) this.fx.add(t, kind, e.x, e.y + 0.03, e.z, size * (0.6 + R() * 0.8), life * (0.7 + R() * 0.6), e.dx * push * R() + (R() - 0.5) * 1.5, up * (0.4 + R()), e.dz * push * R() + (R() - 0.5) * 1.5); };
         if (e.on === "terra") { go(2, 7, 0.12, 2.3, 0.6, -1); go(5, 2, 0.45, 0.5, 1.5, -0.4); } else if (e.on === "agua") go(4, 10, 0.12, 3, 0.65, 0.5); else if (e.on === "madeira") { go(6, 8, 0.09, 1.2, 0.5, -2); go(5, 1, 0.35, 0.3, 1, -0.4); }
         else { go(3, 12, 0.11, 1.2, 0.55, 3); this.blood.splash(t, e.x, e.z, e.dx, e.dz); }
       } else if (e.k === "gun") {
+        this.men.shock(e.x, e.z, 9, 0.5);
         const sx = Math.sin(e.face), sz = Math.cos(e.face), R = Math.random, d = dist(e.x, e.z); this.fx.add(t, 1, e.x + sx * 0.6, e.y, e.z + sz * 0.6, 2.6, 0.13); this.fx.add(t, 1, e.x + sx * 1.8, e.y, e.z + sz * 1.8, 1.7, 0.1);
         for (let k = 0; k < 26; k++) { const q = k / 26; this.fx.add(t + q * 0.06, 0, e.x + sx * (0.5 + q * 2), e.y + (R() - 0.5) * 0.3, e.z + sz * (0.5 + q * 2), 1.6 + q * 2.2 + R(), 9 + R() * 9, sx * (4 + q * 17) + (R() - 0.5) * 3, 0.5 + R() * 1.4, sz * (4 + q * 17) + (R() - 0.5) * 3); }
         for (let k = 0; k < 10; k++) this.fx.add(t, 5, e.x + sx * R() * 3, e.y - 0.8, e.z + sz * R() * 3, 0.9, 2 + R() * 2, (R() - 0.5) * 6, 0.4, (R() - 0.5) * 6); this.audio.cannon(d, pan(e.x, e.z)); this.kick(d, 0.5);
       } else if (e.k === "boom") {
+        this.men.shock(e.x, e.z, e.on === "ar" ? 30 : 24, 1);
         const R = Math.random, d = dist(e.x, e.z), go = (kind: number, n: number, size: number, up: number, out: number, life: number) => { for (let k = 0; k < n; k++) { const a = R() * 6.28, q = Math.sqrt(R()) * out; this.fx.add(t + R() * 0.05, kind, e.x, e.y + 0.25, e.z, size * (0.5 + R()), life * (0.6 + R() * 0.8), Math.sin(a) * q, up * (0.35 + R()), Math.cos(a) * q); } };
         this.fx.add(t, 1, e.x, e.y + 0.6, e.z, 5.5, 0.14); this.fx.add(t, 1, e.x, e.y + 0.9, e.z, 3, 0.22);
         if (e.on === "terra") { go(2, 60, 0.3, 9, 5, 1.5); go(2, 34, 0.5, 13, 2.4, 1.9); go(5, 18, 2, 1.2, 8, 4); go(8, 12, 2.6, 2.6, 2.2, 7); go(0, 7, 2, 1.4, 3.5, 9); }
@@ -350,7 +384,7 @@ export class Game {
       } else if (e.k === "horse") { this.audio.neigh(dist(e.x, e.z), pan(e.x, e.z)); for (let k = 0; k < 4; k++) this.blood.splash(t, e.x + (Math.random() - 0.5) * 1.4, e.z + (Math.random() - 0.5) * 1.4, Math.random() - 0.5, Math.random() - 0.5); for (let k = 0; k < 8; k++) this.fx.add(t + 0.35, 5, e.x + (Math.random() - 0.5) * 2, S.ter.at(e.x, e.z) + 0.2, e.z + (Math.random() - 0.5) * 2, 0.8, 1.6, (Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2); }
       else if (e.k === "wreck") { const R = Math.random, y = S.ter.at(e.x, e.z); for (let k = 0; k < 40; k++) this.fx.add(t, 6, e.x, y + 0.7, e.z, 0.12 + R() * 0.2, 1.6, (R() - 0.5) * 9, 2 + R() * 6, (R() - 0.5) * 9); for (let k = 0; k < 14; k++) this.fx.add(t + R() * 5, 8, e.x + (R() - 0.5), y + 0.5, e.z + (R() - 0.5), 1.4, 7 + R() * 5, 0, 1, 0); }
       else if (e.k === "body") this.men.keep(e.id); else if (e.k === "burn") { const s = S.men[e.id]; this.audio.voice("grito", s.side, dist(e.x, e.z), pan(e.x, e.z), s.seed); this.spoke.set(e.id, t); }
-      else if (e.k === "hit") { if (Math.random() < 0.6) { const w = S.men.find((m) => Math.abs(m.x - e.x) < 0.6 && Math.abs(m.z - e.z) < 0.6 && m.st !== "gone"), r = Math.random(); this.audio.voice(w?.st === "down" && r < 0.5 ? "dor" : r < 0.75 ? "grito" : "golpe", w?.side ?? 0, dist(e.x, e.z), pan(e.x, e.z), w?.seed ?? r); } for (let k = 0; k < 8; k++) this.fx.add(t, 3, e.x, e.y, e.z, 0.07 + Math.random() * 0.07, 0.55, (Math.random() - 0.5) * 2, 0.6 + Math.random() * 1.3, (Math.random() - 0.5) * 2); this.blood.splash(t, e.x, e.z, 0, 0); }
+      else if (e.k === "hit") { this.men.shock(e.x, e.z, 2.5, 0.65); if (Math.random() < 0.6) { const w = S.men.find((m) => Math.abs(m.x - e.x) < 0.6 && Math.abs(m.z - e.z) < 0.6 && m.st !== "gone"), r = Math.random(); this.audio.voice(w?.st === "down" && r < 0.5 ? "dor" : r < 0.75 ? "grito" : "golpe", w?.side ?? 0, dist(e.x, e.z), pan(e.x, e.z), w?.seed ?? r); } for (let k = 0; k < 8; k++) this.fx.add(t, 3, e.x, e.y, e.z, 0.07 + Math.random() * 0.07, 0.55, (Math.random() - 0.5) * 2, 0.6 + Math.random() * 1.3, (Math.random() - 0.5) * 2); this.blood.splash(t, e.x, e.z, 0, 0); }
       else if (e.k === "rocket") { for (let k = 0; k < 46; k++) { const h = k * 2.1; this.fx.add(t + k * 0.05, 0, e.x + k * 0.5, 3 + h, e.z + k * 0.25, 2.2 + k * 0.05, 14); this.fx.add(t + k * 0.05, 1, e.x + k * 0.5, 4 + h, e.z + k * 0.25, 2.4, 0.16); } this.fx.add(t + 2.3, 1, e.x + 23, 101, e.z + 11, 18, 0.7); this.audio.shot(60, 0); }
       else if (e.k === "clash") { this.audio.clash(dist(e.x, e.z), pan(e.x, e.z)); if (Math.random() < 0.45) this.audio.voice("golpe", 0, dist(e.x, e.z), pan(e.x, e.z), Math.random()); } else if (e.k === "horn") this.audio.horn(dist(e.x, e.z), e.side);
       else if (e.k === "msg" && (e.side === -1 || e.side === this.side)) this.say(e.text, e.side === -1 ? "all" : "own", e.x, e.z);
@@ -365,7 +399,8 @@ export class Game {
     const p = Math.min(1, 150 / (C.length * 2.6 + B.length * 5 + 1)), big = 1 / Math.sqrt(Math.max(p, 0.12));
     for (const i of C) {
       const x = (i % FW) * FC, z = ((i / FW) | 0) * FC, h = Math.min(1, F.heat[i] / 5); if (R() < 0.05) this.wear.spot(x + R() * 2, z + R() * 2, 0.8, 1, 60);
-      for (let k = 0; k < 2; k++) if (R() < p * (0.35 + 0.65 * h)) { const X = x + R() * 2, Z = z + R() * 2; this.flames.add(t + R() * 0.1, 7, X, T.at(X, Z) + 0.2, Z, (0.8 + R() * 0.8) * big * (0.5 + h * 0.6), 0.5 + R() * 0.4, (R() - 0.5) * 0.4, 1 + R() * 1.2, (R() - 0.5) * 0.4); }
+      if (R() < p * (LOD.top ? 0.5 : 0.25) * h) { const X = x + R() * 2, Z = z + R() * 2; this.flames.add(t, 10, X, T.at(X, Z) + 0.4, Z, 0.035 + R() * 0.035, 1.2 + R() * 1.6, (R() - 0.5) * 1.2, 1.5 + R() * 2.5, (R() - 0.5) * 1.2); } // brasas
+      for (let k = 0; k < (LOD.top ? 3 : 2); k++) if (R() < p * (0.35 + 0.65 * h)) { const X = x + R() * 2, Z = z + R() * 2; this.flames.add(t + R() * 0.1, 7, X, T.at(X, Z) + 0.2, Z, (0.8 + R() * 0.8) * big * (0.5 + h * 0.6), 0.5 + R() * 0.4, (R() - 0.5) * 0.4, 1 + R() * 1.2, (R() - 0.5) * 0.4); }
       if (R() < p * 0.22) this.flames.add(t, 8, x + 1, T.at(x + 1, z + 1) + 0.7, z + 1, 1.1 * big, 4 + R() * 4, 0, 0.9, 0);
     }
     for (const s of this.sim.men) { // roupa em chamas e corpos que ainda ardem
@@ -374,7 +409,7 @@ export class Game {
     for (const q of B) {
       const s = q.t === "bush" ? 0.55 : q.s, down = q.st === 1, H = q.t === "bush" ? 0.7 : 4.2 * s; for (let k = 0; k < (q.t === "bush" ? 2 : 5); k++) if (R() < p) { const u = down ? R() * H : 0, X = q.x + Math.sin(q.dir) * u + (R() - 0.5) * (q.t === "bush" ? 1 : 2.4) * s, Z = q.z + Math.cos(q.dir) * u + (R() - 0.5) * (q.t === "bush" ? 1 : 2.4) * s; this.flames.add(t + R() * 0.1, 7, X, T.at(X, Z) + (down ? 0.4 : q.t === "bush" ? 0.5 : 0.4 + R() * H * 1.15), Z, (1.3 + R() * 1.4) * big * Math.max(0.6, s), 0.5 + R() * 0.45, (R() - 0.5) * 0.5, 1.6 + R() * 1.6, (R() - 0.5) * 0.5); }
       if (R() < p * (q.t === "bush" ? 0.2 : 0.55)) this.flames.add(t, 8, q.x, T.at(q.x, q.z) + (down ? 1 : H), q.z, 1.7 * big * s, 6 + R() * 5, 0, 1.6, 0);
-      if (R() < p * 0.3) this.flames.add(t, 1, q.x + (R() - 0.5) * 2, T.at(q.x, q.z) + H * R(), q.z + (R() - 0.5) * 2, 0.07, 1.2, -R(), 1.5, 0);
+      if (R() < p * (LOD.top ? 0.9 : 0.45)) this.flames.add(t, 10, q.x + (R() - 0.5) * 2 * s, T.at(q.x, q.z) + H * R(), q.z + (R() - 0.5) * 2 * s, 0.035 + R() * 0.04, 1.5 + R() * 2, (R() - 0.5), 1.5 + R() * 3, (R() - 0.5)); // brasas da árvore
     }
   }
   private talkT = 0; private spoke = new Map<number, number>();
@@ -472,7 +507,8 @@ export class Game {
     for (const c of this.sel) if (!c.active) this.sel.delete(c);
     const a = this.acc / DT; this.camera(dt); this.refit(); this.ground.update(now / 1000); this.day.update(this.focus, now / 1000); if (run) this.day.burn(dt * this.speed, this.sim.t, this.flames); this.flora.update(now / 1000, this.focus); this.flora.sync(this.sim.wild, this.sim.t + (run ? this.acc : 0)); this.men.update(a, run ? dt * Math.max(1, this.speed) : dt, this.side, !run, this.layers.fog); const T = this.sim.t + (run ? this.acc : 0); this.field.update(a, this.men.vis); this.works.update(); this.bags.update(); this.boxes.update(); { const w = this.placing && this.over ? this.world(this.mouse.x, this.mouse.y) : null; const plan = this.plan(); this.ghost.update(plan, w && planBox(this.sim, this.side, w.x, w.z), this.side, this.dots(plan), Math.max(1.15, this.dist * 0.013)); } this.shields.update(this.sim, a, this.men.vis, this.layers.cover); this.tune(run); if (run) { this.chatter(dt); this.riders(dt); this.dust(dt * this.speed); this.puffs(dt * this.speed); } this.tracers.mesh.visible = this.layers.shots; this.tracers.flush(T, this.el.clientWidth, this.el.clientHeight); if (run) this.blood.update(this.sim, dt * this.speed, (s) => { for (let k = 0; k < 3; k++) this.fx.add(this.sim.t + k * 0.05, 3, s.x, this.sim.ter.at(s.x, s.z) + 0.28, s.z, 0.06, 0.5, (Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 0.7); }); this.blood.stains.flush(T, this.cam.position); this.guns.update(a, (x, z, f) => this.tracks.add(x, z, f, 4, true), (x, y, z) => { if (run) this.fx.add(this.sim.t, 0, x, y, z, 0.16, 1.1, 0, 0, 0); }); if (run) this.fire(dt * this.speed); this.flames.flush(T); this.tracks.flush(this.cam.position); this.wear.flush(dt); if (run) this.gibs.update(dt * this.speed, (p) => this.fx.add(T, 3, p.x, p.y, p.z, 0.06, 0.4, 0, 0, 0), (x, z, vx, vz) => { const L = Math.hypot(vx, vz) || 1; this.blood.splash(T, x, z, vx / L, vz / L); }); this.men.fallen.update(this.cam.position, dt, this.lying(dt)); this.flags.update(now / 1000, a, this.men.vis); this.fx.flush(this.sim.t + (run ? this.acc : 0));
     this.markT -= dt; if (this.markT <= 0 || this.drag) { this.markT = 0.05; this.drawMarks(); }
-    this.r.render(this.scene, this.cam); this.labels();
+    this.cam.updateMatrixWorld(); const sv = this.fx.u.uSunV.value.copy(this.day.dir).transformDirection(this.cam.matrixWorldInverse); this.flames.u.uSunV.value.copy(sv); // sol visto da câmera, para iluminar a fumaça
+    if (LOD.hi && this.post) this.post.c.render(dt); else this.r.render(this.scene, this.cam); this.labels();
   };
 
   // ---------- carta do campo ----------

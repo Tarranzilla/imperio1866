@@ -38,6 +38,7 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
   const pick = <T,>(name: string, list: [T, string][], v: T, set: (v: T) => Options, note: string) => <div className="opt" role="group" aria-label={name}><span>{name}</span><div>{list.map(([k, n]) => <button key={n} aria-pressed={v === k} onClick={() => change(set(k))}>{n}</button>)}</div><small>{note}</small></div>;
   return (
     <div className="opts">
+      {pick("Gráficos", [["baixo", "Baixo"], ["medio", "Médio"], ["alto", "Alto"]] as [Options["gfx"], string][], opt.gfx, (gfx) => ({ ...opt, gfx }), opt.gfx === "alto" ? "Tudo do médio, mais barba e cabelo variados, o dobro de capim, brilho no fogo e nos clarões, sombra mais nítida e imagem mais fina. Pede uma boa placa de vídeo." : opt.gfx === "medio" ? "Soldados, canhões e cavalos detalhados, sombra suave e sombreado nos cantos. Pede mais da placa de vídeo." : "Modelos simples e sombra dura. Para computadores mais fracos.")}
       {pick("Corpos no campo", [[1000, "1000"], [2000, "2000"], [0, "Ilimitado"]], opt.bodies, (bodies) => ({ ...opt, bodies }), opt.bodies ? `Passando de ${opt.bodies}, os mais antigos somem.` : "Nenhum corpo some. Em combates muito longos pode pesar no computador.")}
       {pick("Pegadas", [[true, "Mostrar"], [false, "Esconder"]], opt.prints, (prints) => ({ ...opt, prints }), "As trilhas de chão pisado aparecem sempre.")}
       {pick("Duração do dia", [[12, "12 min"], [24, "24 min"], [48, "48 min"], [0, "Sol parado"]], opt.day, (day) => ({ ...opt, day }), opt.day ? `Um dia inteiro passa em ${opt.day} minutos. À noite, todos enxergam e acertam menos.` : "A hora não passa. Os soldados continuam a ter fome e sono.")}
@@ -106,6 +107,7 @@ function Start({ onPick, opt, change }: { onPick: (s: Side, m: Mode) => void; op
 
 function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; mode: Mode; begin: (s: Side, m: Mode) => void; opt: Options; change: (o: Options) => void; again: () => void; quit: () => void }) {
   const host = useRef<HTMLDivElement>(null), over = useRef<HTMLDivElement>(null), map = useRef<HTMLCanvasElement>(null), game = useRef<Game | null>(null);
+  const optNow = useRef(opt); useEffect(() => { optNow.current = opt; }, [opt]);
   const [, tick] = useState(0), [ready, setReady] = useState(false), [err, setErr] = useState(""), [tip, setTip] = useState(""), [hidden, setHidden] = useState(false);
   useEffect(() => {
     let g: Game | null = null, dead = false, iv = 0;
@@ -114,7 +116,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
       setTimeout(() => {
         if (dead) return;
         try { g = new Game(host.current!, over.current!, side, mode === "treino" ? 1866 : (Date.now() % 100000) | 0, mode); } catch (e) { setErr(String(e)); return; }
-        game.current = g; (window as unknown as { game: Game }).game = g; setReady(true);
+        game.current = g; (window as unknown as { game: Game }).game = g; g.setOptions(optNow.current); setReady(true);
         iv = window.setInterval(() => { g!.drill?.tick(); tick((n) => n + 1); const c = map.current?.getContext("2d"); if (c) g!.minimap(c); }, 160);
       }, 60);
     }).catch((e) => setErr(String(e)));

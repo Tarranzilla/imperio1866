@@ -7,6 +7,7 @@ import { INSTR, PLAYS } from "../sim/band";
 import { mergeGeometries, paint } from "./ground";
 import { Fallen } from "./fallen";
 import { Horses } from "./horses";
+import { LOD, lod } from "./detail";
 
 // Cada soldado é um esqueleto mínimo resolvido por cinemática inversa: mãos seguem a arma, pés seguem o chão.
 // Parâmetros interpolados (espaço local, +z = frente):
@@ -15,8 +16,11 @@ const NP = 19, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, SCALE = 1.12;
 type V3 = [number, number, number];
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
-const ball = (r: number, sx: number, sy: number, sz: number, y: number, c: number, z = 0) => paint(new THREE.SphereGeometry(r, 9, 7).scale(sx, sy, sz).translate(0, y, z), c);
-const limb = (a: number, b: number, l: number, c: number, seg = 6) => paint(new THREE.CylinderGeometry(a, b, l, seg).translate(0, -l / 2, 0), c);
+const ball = (r: number, sx: number, sy: number, sz: number, y: number, c: number, z = 0) => paint(new THREE.SphereGeometry(r, lod(9, 18, 24), lod(7, 13, 18)).scale(sx, sy, sz).translate(0, y, z), c);
+const limb = (a: number, b: number, l: number, c: number, seg = 6) => paint(new THREE.CylinderGeometry(a, b, l, lod(seg, seg * 2, seg * 3), lod(1, 3, 4)).translate(0, -l / 2, 0), c);
+/** Peça pequena posta em (x, y, z), usada só nos detalhes do nível médio. */
+const dot = (r: number, x: number, y: number, z: number, c: number, sx = 1, sy = 1, sz = 1) => paint(new THREE.SphereGeometry(r, 8, 6).scale(sx, sy, sz).translate(x, y, z), c);
+const BRASS_D = 0xc9a24a, LEATHER = 0x1c1814;
 const join = (g: THREE.BufferGeometry[]) => mergeGeometries(g)!;
 
 const UNI = [
@@ -40,26 +44,47 @@ const UNI = [
 /** Fardamento de cada um: combatente, padioleiro, carregador, engenheiro ou entregador. */
 export const uni = (s: Soldier) => s.side + (s.gunner ? 10 : s.runner ? 8 : s.porter ? 4 : s.medic ? 2 : s.c.eng ? 6 : s.c.cav ? 12 : s.c.band ? 14 : 0);
 
+/** Nível médio: botões, gola, platinas, cartucheira, cantil, bainha da baioneta e, no Brasil, o cobertor enrolado a tiracolo. */
+function coatKit(uni: number, side: number, med: boolean, eng: boolean, run: boolean): THREE.BufferGeometry[] {
+  const u = UNI[uni], g: THREE.BufferGeometry[] = [paint(new THREE.TorusGeometry(0.075, 0.018, 6, 16).rotateX(Math.PI / 2).scale(1.15, 1, 0.9).translate(0, 0.545, 0.005), u.trim)];
+  const btn = side ? 0xe8e1cc : BRASS_D; for (let k = 0; k < (side ? 3 : 6); k++) g.push(dot(0.011, 0, 0.47 - k * 0.075, 0.134 - Math.abs(0.3 - k * 0.075) * 0.04, btn, 1, 1, 0.55));
+  g.push(box(0.05, 0.04, 0.012, 0, 0.06, 0.13, BRASS_D)); // fivela
+  if (!side || uni > 9) for (const x of [-0.165, 0.165]) g.push(box(0.055, 0.014, 0.1, x * 0.82, 0.515, 0, u.trim).rotateZ(x > 0 ? -0.3 : 0.3)); // platinas
+  if (!med && !run) { g.push(box(0.17, 0.11, 0.06, 0, 0.07, -0.135, LEATHER), box(0.06, 0.06, 0.008, 0, 0.08, -0.166, BRASS_D)); g.push(paint(new THREE.CylinderGeometry(0.018, 0.014, 0.3, 8).translate(-0.175, -0.1, -0.06).rotateX(-0.12), LEATHER)); } // cartucheira e bainha
+  if (!med || run) g.push(paint(new THREE.CylinderGeometry(0.07, 0.07, 0.035, 14).rotateZ(Math.PI / 2).translate(0.2, -0.02, 0.03), side ? 0x7a6646 : 0x4b5160)); // cantil
+  if (uni === 0) g.push(paint(new THREE.TorusGeometry(0.245, 0.04, 8, 28).rotateX(Math.PI / 2).scale(1, 1, 0.62).rotateZ(0.72).translate(0, 0.29, 0), 0x6f6b5c)); // cobertor enrolado
+  if (eng) g.push(box(0.26, 0.34, 0.015, 0, -0.06, 0.14, 0x6b4a2c));
+  return g;
+}
+/** Rosto do nível médio: nariz, orelhas, sobrancelhas, olhos e queixo. A cor da pele vem da instância. */
+const faceKit = (y: number) => [paint(new THREE.ConeGeometry(0.018, 0.045, 8).rotateX(Math.PI / 2 + 0.5).translate(0, y + 0.085, 0.112), 0xffffff), dot(0.024, 0.098, y + 0.1, 0.0, 0xe6d6cc, 0.45, 1, 0.85), dot(0.024, -0.098, y + 0.1, 0.0, 0xe6d6cc, 0.45, 1, 0.85),
+  box(0.035, 0.009, 0.012, 0.036, y + 0.132, 0.098, 0x2a211c), box(0.035, 0.009, 0.012, -0.036, y + 0.132, 0.098, 0x2a211c), dot(0.01, 0.034, y + 0.112, 0.097, 0x1a1512, 1, 0.8, 0.5), dot(0.01, -0.034, y + 0.112, 0.097, 0x1a1512, 1, 0.8, 0.5),
+  dot(0.07, 0, y + 0.035, 0.03, 0xffffff, 1, 0.75, 1.05), box(0.05, 0.01, 0.01, 0, y + 0.05, 0.103, 0x8a6a5a)];
+/** Fuzil do nível médio: braçadeiras, fecho com cão, guarda-mato e vareta. */
+const rifleKit = () => [...[0.2, 0.52, 0.82].map((z) => paint(new THREE.CylinderGeometry(0.03, 0.03, 0.018, 10).rotateX(Math.PI / 2).translate(0, 0.012, z), 0x8d8d8a)), box(0.048, 0.04, 0.1, 0.012, 0.022, -0.02, 0x6f6f6c), box(0.012, 0.035, 0.018, 0.024, 0.05, -0.04, 0x4a4a48), paint(new THREE.TorusGeometry(0.03, 0.006, 4, 10, Math.PI).rotateY(Math.PI / 2).translate(0, -0.03, -0.06), 0x6f6f6c), paint(new THREE.CylinderGeometry(0.005, 0.005, 0.9, 5).rotateX(Math.PI / 2).translate(0, -0.03, 0.5), 0x9a9a96)];
+
 function parts(uni: number) {
   const u = UNI[uni], side = uni % 2, med = (uni > 1 && uni < 6) || uni > 9, eng = uni === 6 || uni === 7, run = uni === 8 || uni === 9;
   const torso = join([ball(0.25, 0.8, 1.15, 0.52, 0.29, u.coat), ball(0.2, 0.92, 0.75, 0.66, 0.02, u.coat), box(0.33, 0.045, 0.25, 0, 0.06, 0, u.belt),
     paint(new THREE.BoxGeometry(0.05, 0.56, 0.02).rotateZ(0.6).translate(0, 0.3, 0.135), u.belt), ...(run ? [box(0.15, 0.24, 0.24, 0.25, -0.06, 0, 0x4a3320), box(0.15, 0.24, 0.24, -0.25, -0.06, 0, 0x4a3320), box(0.16, 0.06, 0.25, 0.25, 0.05, 0, 0x6b4a2c), box(0.16, 0.06, 0.25, -0.25, 0.05, 0, 0x6b4a2c), paint(new THREE.BoxGeometry(0.05, 0.56, 0.02).rotateZ(-0.6).translate(0, 0.3, 0.137), u.belt)] : eng ? [box(0.3, 0.5, 0.025, 0, 0.06, 0.15, 0x7a5530), box(0.3, 0.26, 0.12, 0, 0.32, -0.17, 0x5a4632), paint(new THREE.CylinderGeometry(0.016, 0.016, 0.85, 5).rotateZ(0.5).translate(0, 0.34, -0.25), 0x80613d), paint(new THREE.BoxGeometry(0.36, 0.045, 0.04).rotateZ(0.5).translate(-0.2, 0.71, -0.25), 0x55534f)] : med ? [box(0.2, 0.2, 0.1, 0.17, 0.0, -0.08, 0x5a4632)] : side === 0 ? [paint(new THREE.BoxGeometry(0.05, 0.56, 0.02).rotateZ(-0.6).translate(0, 0.3, 0.137), u.belt), box(0.32, 0.3, 0.14, 0, 0.32, -0.18, 0x2a211a), paint(new THREE.CylinderGeometry(0.055, 0.055, 0.36, 6).rotateZ(1.57).translate(0, 0.51, -0.17), 0x7b7768)] : [box(0.2, 0.17, 0.08, 0.12, 0.03, -0.13, 0x2b221a)]),
-    box(0.13, 0.035, 0.12, 0, 0.555, 0, u.trim)]);
+    box(0.13, 0.035, 0.12, 0, 0.555, 0, u.trim), ...(LOD.hi ? coatKit(uni, side, med, eng, run) : [])]);
   const skirt = paint(new THREE.CylinderGeometry(0.17, 0.215, side ? 0.16 : 0.3, 8, 1, true).scale(1, 1, 0.78).translate(0, side ? -0.04 : -0.12, 0), u.coat);
+  const hs = lod(9, 20), visor = (c: number) => LOD.hi ? paint(new THREE.CylinderGeometry(0.105, 0.105, 0.012, 16, 1, false, -1.25, 2.5).scale(1, 1, 0.9).rotateX(0.16).translate(0, 0.168, 0.035), c) : box(0.15, 0.012, 0.08, 0, 0.165, 0.125, c);
   const hat = side === 0
-    ? join([paint(new THREE.CylinderGeometry(0.092, 0.113, 0.12, 9).rotateX(-0.14).translate(0, 0.225, 0.004), 0x1a2743), paint(new THREE.CylinderGeometry(0.115, 0.115, 0.035, 9).translate(0, 0.175, 0), 0x8f2a20), box(0.15, 0.012, 0.08, 0, 0.165, 0.125, 0x14110e)])
-    : join([paint(new THREE.CylinderGeometry(0.112, 0.108, 0.2, 9).translate(0, 0.255, 0), 0x1c1714), paint(new THREE.CylinderGeometry(0.116, 0.116, 0.03, 9).translate(0, 0.175, 0), 0xb8352a), box(0.15, 0.012, 0.08, 0, 0.165, 0.125, 0x14110e), box(0.05, 0.05, 0.02, 0, 0.27, 0.112, 0xd8cfae)]);
-  const shin = join([limb(0.068, 0.05, SH - 0.05, side ? u.leg : u.leg), box(0.085, 0.07, 0.235, 0, -SH + 0.02, 0.05, u.boot), ...(side ? [] : [limb(0.074, 0.06, 0.2, u.boot).translate(0, -0.22, 0)])]);
+    ? join([paint(new THREE.CylinderGeometry(0.092, 0.113, 0.12, hs).rotateX(-0.14).translate(0, 0.225, 0.004), 0x1a2743), paint(new THREE.CylinderGeometry(0.115, 0.115, 0.035, hs).translate(0, 0.175, 0), 0x8f2a20), visor(0x14110e), ...(LOD.hi ? [dot(0.016, 0, 0.21, 0.112, BRASS_D, 1, 1, 0.5), box(0.2, 0.008, 0.012, 0, 0.18, 0.112, LEATHER)] : [])])
+    : join([paint(new THREE.CylinderGeometry(0.112, 0.108, 0.2, hs).translate(0, 0.255, 0), 0x1c1714), paint(new THREE.CylinderGeometry(0.116, 0.116, 0.03, hs).translate(0, 0.175, 0), 0xb8352a), visor(0x14110e), box(0.05, 0.05, 0.02, 0, 0.27, 0.112, 0xd8cfae), ...(LOD.hi ? [paint(new THREE.CylinderGeometry(0.114, 0.114, 0.012, hs).translate(0, 0.35, 0), 0x2b231d), box(0.012, 0.12, 0.012, 0.1, 0.13, 0.03, LEATHER), box(0.012, 0.12, 0.012, -0.1, 0.13, 0.03, LEATHER)] : [])]);
+  const foot = LOD.hi ? join([paint(new THREE.SphereGeometry(0.05, 12, 8).scale(0.95, 0.75, 2.4).translate(0, -SH + 0.025, 0.06), u.boot), box(0.09, 0.022, 0.24, 0, -SH - 0.005, 0.05, side ? u.boot : 0x0e0c0a)]) : box(0.085, 0.07, 0.235, 0, -SH + 0.02, 0.05, u.boot);
+  const shin = join([limb(0.068, 0.05, SH - 0.05, side ? u.leg : u.leg), foot, ...(side ? [] : [limb(0.074, 0.06, 0.2, u.boot).translate(0, -0.22, 0)])]);
   const farm = join([limb(0.05, 0.04, FA - 0.05, u.coat), limb(0.047, 0.046, 0.05, u.trim).translate(0, -FA + 0.09, 0)]);
   return { torso, skirt, hat, thigh: limb(0.09, 0.068, TH, u.leg), shin, uarm: limb(0.062, 0.05, UA, u.coat), farm };
 }
-const skinHead = () => join([ball(0.105, 0.88, 1.12, 0.98, 0.1, 0xffffff), limb(0.05, 0.055, 0.1, 0xffffff).translate(0, 0.04, 0), box(0.03, 0.04, 0.03, 0, 0.09, 0.105, 0xffffff), ball(0.1, 0.94, 0.62, 0.95, 0.14, 0x2a211c, -0.022)]);
-const rifleGeo = () => join([box(0.04, 0.085, 0.36, 0, -0.035, -0.24, 0x5c3a22), box(0.042, 0.05, 0.84, 0, 0, 0.34, 0x6a4428), paint(new THREE.CylinderGeometry(0.012, 0.014, 1.02, 5).rotateX(1.5708).translate(0, 0.028, 0.5), 0x8d8d8a), box(0.012, 0.022, 0.46, 0.02, 0.03, 1.2, 0xc9ccca)]);
+const skinHead = () => join([ball(0.105, 0.88, 1.12, 0.98, 0.1, 0xffffff), limb(0.05, 0.055, 0.1, 0xffffff).translate(0, 0.04, 0), ...(LOD.hi ? faceKit(0) : [box(0.03, 0.04, 0.03, 0, 0.09, 0.105, 0xffffff)]), ball(0.1, 0.94, 0.62, 0.95, 0.14, 0x2a211c, -0.022)]);
+const rifleGeo = () => join([box(0.04, 0.085, 0.36, 0, -0.035, -0.24, 0x5c3a22), box(0.042, 0.05, 0.84, 0, 0, 0.34, 0x6a4428), paint(new THREE.CylinderGeometry(0.012, 0.014, 1.02, lod(5, 10)).rotateX(1.5708).translate(0, 0.028, 0.5), 0x8d8d8a), box(0.012, 0.022, 0.46, 0.02, 0.03, 1.2, 0xc9ccca), ...(LOD.hi ? rifleKit() : [])]);
 const shovelGeo = () => join([paint(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 5).rotateX(1.5708).translate(0, 0, 0.28), 0x80613d), box(0.2, 0.02, 0.28, 0, 0, 0.92, 0x55534f), box(0.13, 0.03, 0.03, 0, 0, -0.25, 0x80613d)]);
-export const sackGeo = () => join([paint(new THREE.SphereGeometry(0.5, 9, 6).scale(0.62, 0.3, 0.4), 0xb49f74), box(0.05, 0.07, 0.1, 0.3, 0.02, 0, 0x8f7c56)]);
+export const sackGeo = () => join([paint(new THREE.SphereGeometry(0.5, lod(9, 16), lod(6, 10)).scale(0.62, 0.3, 0.4), 0xb49f74), box(0.05, 0.07, 0.1, 0.3, 0.02, 0, 0x8f7c56)]);
 export const stretcherGeo = () => join([box(0.045, 0.045, 2.5, -0.29, 0, 0, 0x6b4d2f), box(0.045, 0.045, 2.5, 0.29, 0, 0, 0x6b4d2f), box(0.56, 0.02, 1.85, 0, -0.01, 0, 0xc2b78f), box(0.6, 0.03, 0.04, 0, -0.03, 0.8, 0x6b4d2f), box(0.6, 0.03, 0.04, 0, -0.03, -0.8, 0x6b4d2f)]);
 export const crateGeo = () => join([box(0.56, 0.27, 0.33, 0, 0, 0, 0x8a6a40), box(0.59, 0.035, 0.36, 0, 0.14, 0, 0x75572f), box(0.05, 0.29, 0.35, -0.18, 0, 0, 0x5d4526), box(0.05, 0.29, 0.35, 0.18, 0, 0, 0x5d4526), box(0.1, 0.035, 0.02, 0, 0.02, 0.175, 0x2c2b28)]);
-export const gabionGeo = () => join([paint(new THREE.CylinderGeometry(0.4, 0.37, 0.92, 10).translate(0, 0.46, 0), 0x7d6340, 0.5), paint(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 10).translate(0, 0.93, 0), 0x5b3d24), ...[0.2, 0.5, 0.8].map((y) => paint(new THREE.TorusGeometry(0.4, 0.025, 4, 10).rotateX(1.5708).translate(0, y, 0), 0x5a4529))]);
+export const gabionGeo = () => join([paint(new THREE.CylinderGeometry(0.4, 0.37, 0.92, lod(10, 20), lod(1, 4)).translate(0, 0.46, 0), 0x7d6340, 0.5), paint(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 10).translate(0, 0.93, 0), 0x5b3d24), ...[0.2, 0.5, 0.8].map((y) => paint(new THREE.TorusGeometry(0.4, 0.025, 4, 10).rotateX(1.5708).translate(0, y, 0), 0x5a4529))]);
 export const stakeGeo = () => join([paint(new THREE.CylinderGeometry(0.055, 0.065, 1.5, 6).translate(0, 0.75, 0), 0x6b4d2f), paint(new THREE.ConeGeometry(0.055, 0.3, 6).translate(0, 1.65, 0), 0xc9ad7c)]);
 export const plankGeo = () => join([box(3.4, 0.07, 0.3, 0, 0, 0, 0x8a6d45), box(0.14, 0.12, 0.36, -1.5, -0.09, 0, 0x5d4526), box(0.14, 0.12, 0.36, 1.5, -0.09, 0, 0x5d4526)]);
 const cigGeo = () => join([paint(new THREE.CylinderGeometry(0.009, 0.009, 0.08, 5).rotateX(1.5708).translate(0, 0.03, 0.05), 0xefe6cf), box(0.02, 0.02, 0.02, 0, 0.03, 0.095, 0xff5a1e)]);
@@ -96,6 +121,19 @@ const instrGeo = (): THREE.BufferGeometry[] => [
 const stickGeo = () => join([paint(new THREE.CylinderGeometry(0.009, 0.012, 0.34, 5).rotateX(1.5708).translate(0, 0, 0.14), 0xd2b27c), paint(new THREE.SphereGeometry(0.018, 6, 5).translate(0, 0, 0.31), 0xe8dcc0)]);
 const sabreGeo = () => join([box(0.016, 0.03, 0.85, 0, 0, 0.46, 0xd0d3d0), box(0.03, 0.1, 0.1, 0, -0.02, 0.02, 0xb08d3c)]);
 
+/** Barba, bigode e cabelo do nível alto, por cima da cabeça; cada homem tem um jeito e uma cor, tirados do `seed`. */
+const HAIR = [
+  () => join([dot(0.03, 0.026, 0.05, 0.098, 0xffffff, 1.3, 0.55, 0.6), dot(0.03, -0.026, 0.05, 0.098, 0xffffff, 1.3, 0.55, 0.6)]), // bigode
+  () => join([dot(0.03, 0.026, 0.05, 0.098, 0xffffff, 1.3, 0.55, 0.6), dot(0.03, -0.026, 0.05, 0.098, 0xffffff, 1.3, 0.55, 0.6), dot(0.03, 0, 0.0, 0.085, 0xffffff, 0.8, 1.3, 0.7)]), // bigode e cavanhaque
+  () => join([paint(new THREE.SphereGeometry(0.1, 16, 10, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.42).scale(0.9, 1.05, 1.0).translate(0, 0.085, 0.012), 0xffffff), dot(0.03, 0.026, 0.05, 0.098, 0xffffff, 1.3, 0.55, 0.6), dot(0.03, -0.026, 0.05, 0.098, 0xffffff, 1.3, 0.55, 0.6)]), // barba cheia
+  () => paint(new THREE.SphereGeometry(0.1, 16, 10, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.3).scale(0.9, 1.0, 0.98).translate(0, 0.075, 0.01), 0xffffff), // barba por fazer
+  () => join([0.6, -0.6].map((a) => dot(0.035, Math.sin(a) * 0.098, 0.13, -0.035, 0xffffff, 0.45, 1.1, 1.2))), // costeletas e nuca
+];
+const HAIRC = [0x1a1410, 0x241a12, 0x3a2a1c, 0x2b221b, 0x5a4634, 0x6a655e].map((c) => new THREE.Color(c));
+/** Jeito do cabelo de cada homem: -1 é cara limpa. Os paraguaios, mais jovens, raramente usam barba. */
+export const hairOf = (s: Soldier) => { const k = (s.seed * 9973) % 1; return s.side ? (k < 0.18 ? 0 : k < 0.26 ? 3 : k < 0.5 ? 4 : -1) : k < 0.22 ? 0 : k < 0.36 ? 1 : k < 0.5 ? 2 : k < 0.64 ? 3 : k < 0.8 ? 4 : -1; };
+const handGeo = () => LOD.hi ? join([paint(new THREE.SphereGeometry(0.045, 12, 9).scale(0.9, 1.1, 0.85), 0xffffff), dot(0.018, 0.035, 0.01, 0.025, 0xffffff, 1, 1.5, 1)]) : paint(new THREE.SphereGeometry(0.045, 6, 5), 0xffffff);
+
 const SKIN = [[0x4a2c1c, 0x6b4329, 0x8a5a3b, 0xb98560], [0x9a6a46, 0xa97850, 0x8c5d3c, 0xb88a63]].map((a) => a.map((c) => new THREE.Color(c)));
 
 class Pool {
@@ -110,10 +148,11 @@ export class Soldiers {
   private body(u: number): Pool[] { const p = this.pool[u]; return [p.torso, p.skirt, p.hat, p.thigh, p.shin, p.uarm, p.farm, this.head, this.hand, this.rifle, this.sabre, this.stain, this.stump, this.wrapH, this.wrapL]; }
   /** Deixa no chão o corpo do homem `id`, como foi desenhado pela última vez. */
   keep(id: number) { const s = this.sim.men[id], u = uni(s); this.fallen.add(u, this.li[id], id, this.tone[id]); this.pose(s, 0); this.q.set(this.tgt, id * NP); }
-  group = new THREE.Group(); sim: Sim; q: Float32Array; phase: Float32Array; vis: Float32Array; tilt: Float32Array;
+  group = new THREE.Group(); sim: Sim; q: Float32Array; phase: Float32Array; vis: Float32Array; tilt: Float32Array; jo: Float32Array; hy: Float32Array; lx: Float32Array; lz: Float32Array; lT: Float32Array;
   private pool: { torso: Pool; skirt: Pool; hat: Pool; thigh: Pool; shin: Pool; uarm: Pool; farm: Pool }[] = [];
   private head: Pool; private hand: Pool; private rifle: Pool; private shovel: Pool; private sabre: Pool; private stain: Pool; private sack: Pool; private crate: Pool; private cig: Pool; private gone: Uint8Array; private li: number[] = [];
   private c = 1; private s = 0; private wx = 0; private wy = 0; private wz = 0; private k = 1; private sf = 0; private ss = 0;
+  private hair: Pool[] = []; private hairOn = false;
   private tgt = new Float32Array(NP); private stump: Pool; private tone: Float32Array; private skin: THREE.Color[] = []; private cut = new Uint8Array(0); private wrapH: Pool; private wrapL: Pool; private had: Uint8Array; private lance: Pool; horses: Horses; private instr: Pool[] = []; private stick!: Pool;
   /** Batida em que a música está; nulo quando a banda não toca. */
   beat: number | null = null;
@@ -126,7 +165,7 @@ export class Soldiers {
 
   constructor(sim: Sim) {
     this.sim = sim; const n = sim.men.length, mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 });
-    this.q = new Float32Array(n * NP); this.phase = new Float32Array(n); this.vis = new Float32Array(n).fill(1); this.tilt = new Float32Array(n * 2);
+    this.q = new Float32Array(n * NP); this.phase = new Float32Array(n); this.vis = new Float32Array(n).fill(1); this.tilt = new Float32Array(n * 2); this.jo = new Float32Array(n); this.hy = new Float32Array(n); this.lx = new Float32Array(n); this.lz = new Float32Array(n); this.lT = new Float32Array(n);
     const cnt = new Array<number>(UNI.length).fill(0); this.gone = new Uint8Array(n); for (const s of sim.men) { this.li.push(cnt[uni(s)]++); if (s.st === "gone") this.vis[s.id] = 0; }
     this.stain = new Pool(stainGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), n, this.group); this.stain.im.castShadow = false;
     for (const sd of cnt.keys()) { const g = parts(sd), N = Math.max(1, cnt[sd]), G = this.group; this.pool.push({ torso: new Pool(g.torso, mat, N, G), skirt: new Pool(g.skirt, mat, N, G), hat: new Pool(g.hat, mat, N, G), thigh: new Pool(g.thigh, mat, N * 2, G), shin: new Pool(g.shin, mat, N * 2, G), uarm: new Pool(g.uarm, mat, N * 2, G), farm: new Pool(g.farm, mat, N * 2, G) }); }
@@ -135,12 +174,23 @@ export class Soldiers {
     this.wrapH = new Pool(headWrap(), mat, n, this.group); this.wrapL = new Pool(limbWrap(), mat, n * 4, this.group); this.wrapH.a.fill(0); this.wrapL.a.fill(0); this.wrapL.im.castShadow = false; this.had = new Uint8Array(n); this.lance = new Pool(lanceGeo(), metal, Math.max(1, cnt[12], cnt[13]), this.group); this.lance.a.fill(0); for (const q of instrGeo()) { const p = new Pool(q, metal, Math.max(1, cnt[14]), this.group); p.a.fill(0); this.instr.push(p); } this.stick = new Pool(stickGeo(), mat, Math.max(2, cnt[14] * 2), this.group); this.stick.a.fill(0); this.stick.im.castShadow = false; this.horses = new Horses(sim); this.group.add(this.horses.group);
     this.sack = new Pool(sackGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), n, this.group);
     this.crate = new Pool(crateGeo(), mat, n, this.group); this.cig = new Pool(cigGeo(), mat, n, this.group); this.cig.im.castShadow = false;
-    this.head = new Pool(skinHead(), mat, n, this.group); this.hand = new Pool(paint(new THREE.SphereGeometry(0.045, 6, 5).translate(0, 0, 0), 0xffffff), mat, n * 2, this.group);
+    for (const f of HAIR) { const p = new Pool(f(), mat, n, this.group); p.a.fill(0); p.im.castShadow = false; p.im.visible = false; this.hair.push(p); }
+    for (const s of sim.men) { const c = HAIRC[Math.floor((s.seed * 7919) % 1 * (s.side ? 4 : 6))]; for (const p of this.hair) p.im.setColorAt(s.id, c); }
+    this.head = new Pool(skinHead(), mat, n, this.group); this.hand = new Pool(handGeo(), mat, n * 2, this.group);
     this.rifle = new Pool(rifleGeo(), metal, n, this.group); this.shovel = new Pool(shovelGeo(), metal, n, this.group); this.sabre = new Pool(sabreGeo(), metal, n, this.group); this.hand.im.castShadow = this.shovel.im.castShadow = this.sabre.im.castShadow = false;
     for (const s of sim.men) {
       const pal = SKIN[s.side], col = pal[Math.floor(s.seed * 97) % pal.length]; this.skin[s.id] = col; this.head.im.setColorAt(s.id, col); this.hand.im.setColorAt(s.id * 2, col); this.hand.im.setColorAt(s.id * 2 + 1, col);
       this.pose(s, 0); this.q.set(this.tgt, s.id * NP);
     }
+  }
+
+  /** Refaz todas as malhas no nível gráfico atual (`LOD`), mantendo as instâncias: troca de qualidade sem reiniciar a batalha. */
+  regeo() {
+    const set = (p: Pool, g: THREE.BufferGeometry) => { p.im.geometry.dispose(); p.im.geometry = g; };
+    this.pool.forEach((p, u) => { const g = parts(u); set(p.torso, g.torso); set(p.skirt, g.skirt); set(p.hat, g.hat); set(p.thigh, g.thigh); set(p.shin, g.shin); set(p.uarm, g.uarm); set(p.farm, g.farm); });
+    set(this.head, skinHead()); set(this.hand, handGeo()); set(this.rifle, rifleGeo()); set(this.shovel, shovelGeo()); set(this.sabre, sabreGeo()); set(this.stain, stainGeo()); set(this.stump, stumpGeo()); set(this.wrapH, headWrap()); set(this.wrapL, limbWrap());
+    set(this.lance, lanceGeo()); instrGeo().forEach((g, k) => set(this.instr[k], g)); set(this.stick, stickGeo()); set(this.sack, sackGeo()); set(this.crate, crateGeo()); set(this.cig, cigGeo());
+    this.fallen.regeo(); this.horses.regeo(); this.hairOn = LOD.top; for (const p of this.hair) { p.a.fill(0); p.im.instanceMatrix.needsUpdate = true; p.im.visible = LOD.top; }
   }
 
   private put(a: Float32Array, i: number, o: V3, X: V3, Y: V3, Z: V3, k = 1) {
@@ -301,6 +351,51 @@ export class Soldiers {
     gun(0, m, 0.16, 0, 1.45 + up, false, false); lh(0.2, m - 0.02, 0.21); rh(0.36, m - 0.02, 0.22);
   }
 
+  /** Algo aconteceu em (x, z): quem está perto se encolhe (até `R` metros) e quem está um pouco além vira a cabeça para ver. */
+  shock(x: number, z: number, R: number, p: number) {
+    const T = this.sim.t;
+    for (const s of this.sim.men) {
+      if (s.st !== "ok" && s.st !== "rout" && s.st !== "sur") continue; const d = Math.hypot(s.x - x, s.z - z); if (d > R * 2.2 || d < 0.3) continue; const i = s.id;
+      if (d < R) this.jo[i] = Math.max(this.jo[i], p * Math.pow(1 - d / R, 0.6) * (1.15 - s.brave * 0.3));
+      if (this.lT[i] < T || d < Math.hypot(s.x - this.lx[i], s.z - this.lz[i])) { this.lx[i] = x; this.lz[i] = z; this.lT[i] = T + 1 + ((s.seed * 7 + T) % 1) * 1.5; }
+    }
+  }
+  /** Camada por cima da pose: susto, medo, cansaço, ladeira, água, calor do fogo e para onde a cabeça olha. */
+  private react(s: Soldier, i: number, dt: number, x: number, z: number, f: number, frozen: boolean) {
+    const t = this.tgt, S = this.sim, T = S.t, W = T + s.seed * 50, ter = S.ter, mix = (k: number, v: number, w: number) => { t[k] += (v - t[k]) * w; };
+    if (!frozen) this.jo[i] = Math.max(0, this.jo[i] - dt * 1.25);
+    const ok = (s.st === "ok" || s.st === "rout") && !s.up && s.lift < 0.05 && t[0] > 0.4 && Math.abs(t[2]) < 1.05 && s.act !== "cook" && s.act !== "melee";
+    const free = s.gunner || s.medic || s.porter || !!s.gun, aim = s.act === "aim", go = s.v > 0.25; let a = 0, fast = false;
+    if (ok) {
+      const j = this.jo[i];
+      if (j > 0.02) { // susto: encolhe, abaixa a cabeça e põe o braço na frente
+        const k = Math.min(1, j * 1.3), hy = t[0] + 0.66; if (t[0] > 0.6) t[0] -= 0.17 * k; t[2] += 0.45 * k;
+        if (!aim && !s.c.band) { mix(8, -0.06, k); mix(9, hy, k); mix(10, 0.2, k); if (free) { mix(11, 0.08, k); mix(12, hy + 0.04, k); mix(13, 0.18, k); } }
+      }
+      const fear = clamp(s.sup * 1.25 + (s.mor < 0.35 ? (0.35 - s.mor) * 2 : 0) + (s.st === "rout" ? 0.4 : 0) - 0.3, 0, 1);
+      if (fear > 0 && !go) { // medo: encurvado, tremendo
+        const jt = Math.sin(W * 31) * 0.5 + Math.sin(W * 47.3) * 0.5; t[2] += fear * (0.1 + jt * 0.02); if (t[0] > 0.8) t[0] -= 0.05 * fear; t[9] += jt * 0.012 * fear; t[12] -= jt * 0.012 * fear; t[15] += jt * 0.01 * fear;
+      }
+      const tired = clamp((s.fat - 0.5) * 2, 0, 1) + clamp((0.25 - s.sleep) * 2, 0, 0.6);
+      if (tired > 0 && !aim) { const br = Math.sin(W * (go ? 3 : 3.6)); t[2] += tired * (0.1 + br * 0.025); t[0] += br * 0.008 * tired; t[9] += br * 0.01 * tired; t[12] += br * 0.01 * tired; } // ofega
+      if (go) { const sn = Math.sin(f), cs = Math.cos(f), up = (ter.at(x + sn * 0.9, z + cs * 0.9) - ter.at(x - sn * 0.9, z - cs * 0.9)) / 1.8; t[2] += clamp(up, -0.6, 0.6) * 0.55; } // inclina-se para a ladeira
+      const g = ter.at(x, z);
+      if (g < -0.12) { // na água: passos altos e o fuzil acima da cabeça
+        const d = clamp(-g / 0.9, 0, 1); t[5] *= 1 + d; t[7] *= 1 + d; t[2] += 0.12 * d;
+        if (!free && !aim && s.act !== "load" && !s.c.band && s.rank === 0) { const y = t[0] + 0.7 + 0.25 * d; t[14] = 0.2; t[15] = y; t[16] = 0.12; t[17] = 0.04; t[18] = -1.5; t[11] = 0.2; t[12] = y - 0.02; t[13] = 0.12; t[8] = -0.2; t[9] = y; t[10] = 0.12; }
+      }
+      const heat = S.wild.warmth(x, z);
+      if (heat > 0.3 && s.burn < 0.35) { const k = clamp((heat - 0.3) * 2, 0, 1); t[2] -= 0.12 * k; if (!aim) { mix(8, -0.02, k); mix(9, t[0] + 0.72, k); mix(10, 0.26, k); } a = (s.seed < 0.5 ? 1 : -1) * 0.7 * k; } // o calor no rosto
+    }
+    if (ok || s.st === "sur") {
+      let tx = NaN, tz = 0; if (this.lT[i] > T) { tx = this.lx[i]; tz = this.lz[i]; fast = true; } else { const o = s.foe ?? s.target; if (o && !aim) { tx = o.x; tz = o.z; } }
+      if (tx === tx) a = clamp(angDiff(f, Math.atan2(tx - x, tz - z)), -1.1, 1.1);
+      else if (!a) a = !go && !aim ? Math.sin(W * 0.21 + s.seed * 11) * Math.max(0, Math.sin(W * 0.13)) * 0.7 : Math.sin(W * 0.4) * 0.12; // olha em volta
+      if (aim) a = 0;
+    }
+    if (!frozen) this.hy[i] += (a - this.hy[i]) * (1 - Math.exp(-dt * (fast ? 9 : 3)));
+  }
+
   update(alpha: number, dt: number, player: Side | -1, frozen: boolean, fog = false) {
     this.horses.update(alpha, frozen ? 0 : dt, player, this.vis, frozen); const S = this.sim, T0 = S.t, ter = S.ter, hide: V3 = [0, -50, 0], X: V3 = [1, 0, 0], Y: V3 = [0, 1, 0], Z: V3 = [0, 0, 1];
     for (const s of S.men) {
@@ -311,7 +406,7 @@ export class Soldiers {
       const x = s.px + (s.x - s.px) * alpha, z = s.pz + (s.z - s.pz) * alpha, f = s.pface + angDiff(s.pface, s.face) * alpha;
       if (!frozen) { const p0 = this.phase[i], p1 = (this.phase[i] += s.v * dt * (s.v > 2.5 ? 2.9 : 3.5)), b = s.seed * 6 / Math.PI - 0.5, n0 = Math.floor(p0 / Math.PI + b), n1 = Math.floor(p1 / Math.PI + b);
         if (n1 > n0 && this.step && !s.up && (s.st === "ok" || s.st === "rout") && s.pose !== 2 && s.v > 0.25) for (let n = Math.max(n0 + 1, n1 - 2); n <= n1; n++) { const left = (n & 1) === 0, o = left ? -0.12 : 0.12, st = clamp(s.v * 0.17, 0.12, 0.52) * 1.05 - (n1 - n) * 0.9, sn = Math.sin(f), cs = Math.cos(f); this.step(s, x + sn * st + cs * o, z + cs * st - sn * o, f, left); } } // o pé que acaba de pousar
-      this.pose(s, this.phase[i] + s.seed * 6);
+      this.pose(s, this.phase[i] + s.seed * 6); this.react(s, i, dt, x, z, f, frozen);
       const r = 1 - Math.exp(-dt * (s.act === "melee" ? 18 : s.c.band && this.beat !== null && s.st === "ok" ? 30 : s.v > 0.3 ? 14 : 8)), still = s.st === "dead";
       if (!frozen) for (let k = 0; k < NP; k++) q[o + k] += (this.tgt[k] - q[o + k]) * (still ? Math.min(r, 0.14) : r);
       this.k = this.vis[i] < 0.02 ? 0 : SCALE * (0.94 + s.seed * 0.1);
@@ -328,11 +423,12 @@ export class Soldiers {
       this.put(pl.torso.a, j, hip, tX, tY, tZ); const up = Math.abs(l) > 0.9; this.put(pl.skirt.a, j, hip, up ? tX : X, up ? tY : Y, up ? tZ : Z);
       { const hurt = s.st === "down" || s.st === "dead" || s.st === "evac" || s.hp < 0.95, K0 = this.k; if (!hurt || s.medic) this.k = 0; this.put(this.stain.a, i, at((s.seed - 0.5) * 0.2, 0.14 + ((s.seed * 13) % 1) * 0.24, 0), tX, tY, tZ, s.hp < 0.95 && s.st === "ok" ? 0.75 : 1.1); this.k = K0; }
       const hl = clamp(l * 0.35, -1.2, 0.45) + (l > 1 ? 0.35 : 0), hY: V3 = l < -1 ? tY : [0, Math.cos(hl), Math.sin(hl)], hZ: V3 = l < -1 ? tZ : [0, -Math.sin(hl), Math.cos(hl)], neck = at(0, 0.56, 0);
+      const ya = this.hy[i], ca = Math.cos(ya), sa = Math.sin(ya), yr = (v: V3): V3 => [v[0] * ca + v[2] * sa, v[1], -v[0] * sa + v[2] * ca], hX = yr(up ? tX : X), hX0 = yr(X), hY2 = yr(hY), hZ2 = yr(hZ); // a cabeça vira para onde ele olha
       if (s.scar !== this.had[i]) { this.had[i] = s.scar; this.wrapH.a.fill(0, i * 16, i * 16 + 16); this.wrapL.a.fill(0, i * 64, i * 64 + 64); }
       if (lost & 1) { this.put(this.stump.a, i * 5, at(0, 0.56, 0), tX, tY, tZ, 1.05); this.k = 0; }
-      this.put(this.head.a, i, neck, up ? tX : X, hY, hZ);
-      if (s.scar & 1) { this.put(this.wrapH.a, i, neck, up ? tX : X, hY, hZ); this.k = 0; }
-      if (s.st === "dead" && s.seed < 0.6) this.put(pl.hat.a, j, [0.35, -0.12, neck[2] * 1.3], X, Y, Z); else this.put(pl.hat.a, j, neck, X, hY, hZ); this.k = full;
+      this.put(this.head.a, i, neck, hX, hY2, hZ2); if (this.hairOn && !(lost & 1)) { const h = hairOf(s); if (h >= 0) this.put(this.hair[h].a, i, neck, hX, hY2, hZ2); }
+      if (s.scar & 1) { this.put(this.wrapH.a, i, neck, hX, hY2, hZ2); this.k = 0; }
+      if (s.st === "dead" && s.seed < 0.6) this.put(pl.hat.a, j, [0.35, -0.12, neck[2] * 1.3], X, Y, Z); else this.put(pl.hat.a, j, neck, hX0, hY2, hZ2); this.k = full;
       const lie = py < 0.35 && Math.abs(l) > 0.75, kp: V3 = lie ? [l < 0 ? 0.3 : 1, l < 0 ? 1 : 0.05, 0] : s.up ? [0.75, 0.1, 1] : [0, 0.15, 1];
       for (let k = 0; k < 2; k++) {
         const sd = k ? 1 : -1, H: V3 = [0.095 * sd, py - 0.02, pz], foot: V3 = [(s.up ? 0.33 : 0.11) * sd + (lie ? 0.06 * sd : 0), q[o + (k ? 7 : 5)] + 0.06, q[o + (k ? 6 : 4)]];
@@ -348,6 +444,7 @@ export class Soldiers {
       if (s.c.band) { const m = INSTR.indexOf(PLAYS[j % PLAYS.length]); if (s.lift > 0.05 || s.st === "evac") this.k = 0; this.put(this.instr[m].a, j, gO, gX, gY, gZ); if ((m !== 1 && m !== 2 && m !== 4) || s.st !== "ok") this.k = 0; for (const h of [0, 1]) { if (h === 0 && m !== 2) { const K0 = this.k; this.k = 0; this.put(this.stick.a, j * 2, hide, X, Y, Z); this.k = K0; continue; } const a = h ? 0.35 : -0.35, c1 = Math.cos(0.45), s1 = Math.sin(0.45); this.put(this.stick.a, j * 2 + h, [q[o + (h ? 11 : 8)], q[o + (h ? 12 : 9)], q[o + (h ? 13 : 10)]], [Math.cos(a), 0, Math.sin(a)], [-Math.sin(a) * s1, c1, Math.cos(a) * s1], [-Math.sin(a) * c1, -s1, Math.cos(a) * c1]); } this.k = K; }
     }
     for (const p of this.pool) for (const k of Object.values(p)) (k as Pool).im.instanceMatrix.needsUpdate = true;
+    if (this.hairOn) for (const p of this.hair) p.im.instanceMatrix.needsUpdate = true;
     for (const p of [this.stain, this.sack, this.crate, this.cig, this.head, this.hand, this.rifle, this.shovel, this.sabre, this.wrapH, this.wrapL, this.lance, this.stick, ...this.instr]) p.im.instanceMatrix.needsUpdate = true;
   }
 }

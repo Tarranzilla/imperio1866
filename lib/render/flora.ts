@@ -111,6 +111,14 @@ export class Flora {
     reg("mound", [[mound, solid]]); reg("log", [[log, solid]]); reg("tent", [[tent, solid]]); reg("wagon", [[wagon, solid]]); reg("crate", [[crate, solid]]);
 
     // macega
+    const lay = (N: number, fade: number, seed: number) => { const rr = new Rng(seed), g = tuft(0.62, 0.95, 2), gm = foliage(blade, 0xffffff, 0.1, { grass: true, fade }), im = new THREE.InstancedMesh(g, gm, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), v = new THREE.Vector3(); let n = 0;
+      for (let k = 0; k < N * 3 && n < N; k++) {
+        const x = rr.range(1, W - 1), z = rr.range(1, D - 1), h = ter.at(x, z), i = ter.idx(x, z);
+        if (h < 0.3 || Math.abs(ter.dig[i]) > 0.1 || rr.next() < woodDensity(x, z) * 0.7 || rr.next() < palmDensity(x, z) * 0.2 || (z > 335 && x > 130 && x < 385 && rr.next() < 0.8)) continue;
+        const sc = rr.range(0.45, 0.95) * (0.75 + 0.4 * smooth(1.8, 0.4, h)); im.setMatrixAt(n++, m.compose(v.set(x, h - 0.03, z), q.setFromEuler(e.set(0, rr.range(0, 3.14), 0)), s.set(sc, sc * rr.range(0.7, 1.25), sc)));
+      }
+      im.count = n; im.receiveShadow = true; im.frustumCulled = false; return im; };
+    this.dense = lay(110000, 240, 1866); this.dense.visible = false; this.group.add(this.dense); // nível alto: o dobro de capim, visto mais longe
     const N = 78000, g = tuft(0.62, 0.95, 2), gm = foliage(blade, 0xffffff, 0.1, { grass: true, fade: 190 }), im = new THREE.InstancedMesh(g, gm, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), v = new THREE.Vector3();
     let n = 0;
     for (let k = 0; k < N * 3 && n < N; k++) {
@@ -127,7 +135,9 @@ export class Flora {
     for (let k = 0; k < 1500; k++) { const x = r.range(-330, W + 330), z = r.range(-330, D + 330), cx = clamp(x, 0, W), cz = clamp(z, 0, D), o = Math.hypot(x - cx, z - cz); if (o < 16 || (ter.at(cx, cz) < 0.3 && o < 120) || (x !== cx && Math.abs(z - esteroZ(x)) < 32)) continue; if (r.next() > 0.25 + o / 200) continue; far.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.6, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r.range(0, 6.28), 0)), new THREE.Vector3().setScalar(r.range(1, 1.7)))); }
     const fg = cards([[0, 4.2, 0, 2.2], [0.9, 2.8, 0.4, 1.9], [-0.9, 2.6, -0.4, 1.9]], 9, 2.6), fm = new THREE.InstancedMesh(fg, leafM, far.length); far.forEach((x, i) => fm.setMatrixAt(i, x)); fm.computeBoundingSphere(); this.group.add(fm);
   }
-  private ter: Terrain;
+  private ter: Terrain; private dense: THREE.InstancedMesh;
+  /** Nível alto liga a segunda camada de capim. */
+  set top(v: boolean) { this.dense.visible = v; }
   update(t: number, focus: THREE.Vector3) { this.uT.value = t; this.uFocus.value.copy(focus); }
   /** Árvores que tombam, queimam ou perdem a copa; obstáculos desfeitos por explosões. */
   sync(wild: Wild, now: number) {

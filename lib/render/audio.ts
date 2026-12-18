@@ -83,7 +83,7 @@ export class Audio {
   /** Voz de um soldado; `seed` dá a cada homem o seu timbre. */
   voice(k: Voice, side: number, d: number, pan: number, seed: number): boolean {
     if (!this.c || this.level("vozes") <= 0) return false; const q = VOZ[k], n = this.live.get(k) ?? 0, vol = q.vol / (1 + (d / q.near) ** 1.35); if (n >= q.max || vol < 0.006) return false; const key = this.clips.has(k) ? k : k + side, clip = this.tape ? this.draw(key) : null, L = clip ? [this.tape!] : this.bank.get(k) ?? this.bank.get(k + side); if (!L) return false;
-    const ok = this.play("vozes", L, vol, pan, 9000 / (1 + (d / 70) ** 1.3), 0.08 + (0.5 * d) / (d + 90), { clip: clip ?? undefined, rate: clip ? 0.93 + seed * 0.14 : 0.9 + seed * 0.2, delay: Math.min(0.5, d / 340), end: () => this.live.set(k, (this.live.get(k) ?? 1) - 1) }); if (ok) this.live.set(k, n + 1); this.count(k, ok); return ok;
+    const ok = this.play("vozes", L, vol, pan, 9000 / (1 + (d / 70) ** 1.3), 0.08 + (0.5 * d) / (d + 90), { clip: clip ?? undefined, rate: clip ? 0.94 + seed * 0.08 : 0.9 + seed * 0.12, delay: Math.min(0.5, d / 340), end: () => this.live.set(k, (this.live.get(k) ?? 1) - 1) }); if (ok) this.live.set(k, n + 1); this.count(k, ok); return ok;
   }
   gallop(d: number, pan: number, n: number) { if (this.c) this.count("galope", this.play("cavalos", this.hoof, (0.5 * Math.min(1, n / 14)) / (1 + (d / 38) ** 1.3), pan, 3200 / (1 + d / 120), 0.1, { big: true })); }
   neigh(d: number, pan: number) { if (this.c) this.count("relincho", this.play("cavalos", this.horse, 0.34 / (1 + (d / 40) ** 1.25), pan, 8000 / (1 + d / 80), 0.2 + d / (d + 160), { delay: Math.min(0.6, d / 340) })); }

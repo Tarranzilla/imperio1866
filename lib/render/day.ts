@@ -25,7 +25,7 @@ export class Day {
   private spark = 0;
   /** Chama e fumaça das cozinhas acesas. */
   burn(dt: number, t: number, flames: Particles) {
-    if ((this.spark -= dt) > 0) return; this.spark = 0.09; for (const c of this.sim.camp) c.kitchens.forEach((k, i) => { if (!c.cooks.some((s) => s.st === "ok" && s.kit === i)) return; const y = this.sim.ter.at(k.x, k.z); for (const o of [-0.55, 0.55]) if (Math.random() < 0.8) flames.add(t, 7, k.x + o + (Math.random() - 0.5) * 0.35, y + 0.12, k.z + (Math.random() - 0.5) * 0.35, 0.36 + Math.random() * 0.2, 0.55, 0, 0.35, 0); if (Math.random() < 0.12) flames.add(t, 8, k.x, y + 1.1, k.z, 0.35, 5, 0, 1, 0); });
+    if ((this.spark -= dt) > 0) return; this.spark = 0.09; for (const c of this.sim.camp) c.kitchens.forEach((k, i) => { if (!c.cooks.some((s) => s.st === "ok" && s.kit === i)) return; const y = this.sim.ter.at(k.x, k.z); for (const o of [-0.55, 0.55]) if (Math.random() < 0.8) flames.add(t, 7, k.x + o + (Math.random() - 0.5) * 0.35, y + 0.12, k.z + (Math.random() - 0.5) * 0.35, 0.36 + Math.random() * 0.2, 0.55, 0, 0.35, 0); if (Math.random() < 0.08) flames.add(t, 10, k.x + (Math.random() - 0.5) * 1.2, y + 0.3, k.z, 0.025, 1.2 + Math.random(), (Math.random() - 0.5) * 0.4, 0.9 + Math.random(), (Math.random() - 0.5) * 0.4); if (Math.random() < 0.12) flames.add(t, 8, k.x, y + 1.1, k.z, 0.35, 5, 0, 1, 0); });
   }
   update(focus: THREE.Vector3, now: number) {
     const { scene, sky, sun, hemi, fx } = this.p, h = this.sim.hour, d = this.sim.light;
@@ -37,6 +37,6 @@ export class Day {
     sun.color.copy(moon ? MOON : NOON); if (!moon) sun.color.lerp(LOW, low); sun.intensity = moon ? 1.7 * smooth(0.12, 0, d) : 3.4 * smooth(0.12, 0.75, d) * (1 - 0.25 * low);
     hemi.color.copy(NSKY).lerp(SKY, d); hemi.groundColor.copy(NSOIL).lerp(SOIL, d); hemi.intensity = 1.15 - 0.4 * d; scene.environmentIntensity = 0.018 + 0.082 * d;
     this.fog.copy(DARK).lerp(DUSK, smooth(0, 0.45, d)).lerp(FOG, smooth(0.4, 1, d)); (scene.fog as THREE.FogExp2).color.copy(this.fog); sky.material.uniforms.sunPosition.value.copy(sunV); sky.visible = d > 0.02; scene.background = this.fog; (this.stars.material as THREE.PointsMaterial).opacity = 0.9 * smooth(0.3, 0, d);
-    for (const f of fx) f.u.uL.value = 0.2 + 0.8 * d;
+    for (const f of fx) { f.u.uL.value = 0.2 + 0.8 * d; f.u.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity / 3.4); f.u.uAmb.value.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42); } // a fumaça recebe a luz do sol e do céu
   }
 }
