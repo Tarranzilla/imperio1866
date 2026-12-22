@@ -42,8 +42,13 @@ export class Wild {
     for (const k of L) G[k] = 0; L.length = 0;
     for (const i of this.burning) { const X = i % FW, Z = (i / FW) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) set(X + a, Z + b, a || b ? 0.45 : 1); }
     for (const t of this.blazing) { const X = (t.x / FC) | 0, Z = (t.z / FC) | 0, r = t.t === "bush" ? 1 : 2; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const d = Math.hypot((X + a) * FC + 1 - t.x, (Z + b) * FC + 1 - t.z); if (t.t === "bush" ? d < 2.4 : d < 4) set(X + a, Z + b, d < (t.t === "bush" ? 1.4 : 2.3) ? 1 : 0.45); } }
+    for (const q of this.hearths) set((q.x / FC) | 0, (q.z / FC) | 0, 1);
     const N = this.ter.fire; N.fill(0); for (const k of L) if (G[k] > 0.2) N[(((k / FW) | 0) * FC / NC | 0) * NW + ((k % FW) * FC / NC | 0)] = 1;
   }
+  /** Calor sem o abrigo da vala: o que sente uma peça de pano ou madeira. */
+  glowAt(x: number, z: number) { return this.glow[this.id(x, z)]; }
+  /** Peças das trincheiras em chamas: esquentam em volta como o mato. */
+  hearths: { x: number; z: number }[] = [];
   hot(x: number, z: number) { return this.heat[this.id(x, z)] > 0; }
   treesNear(x: number, z: number, r: number, fn: (t: Tree, d: number) => void) {
     for (let j = Math.max(0, ((z - r) / FC) | 0); j <= Math.min(FD - 1, (z + r) / FC); j++) for (let i = Math.max(0, ((x - r) / FC) | 0); i <= Math.min(FW - 1, (x + r) / FC); i++) for (const t of this.cell.get(j * FW + i) ?? []) { const d = Math.hypot(t.x - x, t.z - z); if (d <= r) fn(t, d); }
@@ -86,7 +91,7 @@ export class Wild {
       const f = this.falls[k]; if (f.t > now) continue; this.falls.splice(k, 1); const t = f.tree, L = TALLNESS[t.t as "tree"] * t.s * (t.t === "tree" ? 0.62 : 0.95), ux = Math.sin(t.dir), uz = Math.cos(t.dir);
       for (let q = 0.9; q <= L; q += 0.7) { const x = t.x + ux * q, z = t.z + uz * q; if (x < 1 || z < 1 || x > W - 1 || z > D - 1) break; crush(x, z); if (T.cov[T.idx(x, z)] < 0.5) { T.cov[T.idx(x, z)] = 0.5; T.addCover(Math.round(x), Math.round(z), 0.5); } }
     }
-    if (!this.burning.length && !this.blazing.length) { if (this.lit.length) this.shine(); if (this.moved && (this.nav -= dt) <= 0) { this.moved = false; this.nav = 6; T.navDirty = true; } return; }
+    if (!this.burning.length && !this.blazing.length) { if (this.lit.length || this.hearths.length) this.shine(); if (this.moved && (this.nav -= dt) <= 0) { this.moved = false; this.nav = 6; T.navDirty = true; } return; }
     const damp = 1 / (1 + this.burning.length / 220), B = this.burning; let n = 0;
     for (let k = 0, m = B.length; k < m; k++) {
       const i = B[k], cx = i % FW, cz = (i / FW) | 0, x = cx * FC + 1, z = cz * FC + 1; this.heat[i] -= dt;

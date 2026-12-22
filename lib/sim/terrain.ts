@@ -62,7 +62,7 @@ export class Terrain {
   covers: Cover[] = []; private cgrid = new Map<number, Cover[]>();
   props: Prop[] = [];
   trenches: Trench[] = []; private ids = 0; private dig0!: Float32Array; private mud0!: Float32Array;
-  private front = [new Float32Array(NW * ND), new Float32Array(NW * ND)]; // chão batido pelos nossos próprios tiros, diante das valas de cada lado
+  front = [new Float32Array(NW * ND), new Float32Array(NW * ND)]; // chão batido pelos nossos próprios tiros, diante das valas de cada lado
   digVersion = 0; bagVersion = 0; workVersion = 0; navDirty = false;
   dirty: number[] = [];
 

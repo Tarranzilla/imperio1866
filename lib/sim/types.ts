@@ -1,10 +1,12 @@
 import type { Trench } from "./terrain.ts";
 import type { Gun } from "./artillery.ts";
+import type { Item } from "./homes.ts";
 export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
-export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook";
+export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build";
 /** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
-export interface Off { k: "dormir" | "comer"; st: "go" | "on"; x: number; z: number; bed: number; t: number }
+/** `obra`: ajeitando a trincheira; `roda`: convivendo. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
+export interface Off { k: "dormir" | "comer" | "obra" | "roda"; st: "go" | "on"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number }
 export type OrderKind = "hold" | "move" | "attack" | "entrench" | "charge" | "retreat";
 export type Form = "linha" | "atiradores" | "coluna" | "fila"; // fila: um atrás do outro, por dentro da trincheira
 export type FireMode = "livre" | "perto" | "salva";
@@ -38,10 +40,11 @@ export interface Soldier {
   wx: number; wz: number; wT: number; dx: number; dz: number; // próximo ponto do caminho, validade e destino
   sleep: number; food: number; off: Off | null; cook: boolean; kit: number; // sono e comida em dia, de 0 a 1; fora do posto; cozinheiro e a sua cozinha
   cover: number; // 0 exposto .. 1 protegido por algo sólido
+  follow: boolean; // marcha atrás da guia: o alvo anda junto com ela entre uma decisão e outra
 }
 /** Cavalo: montado, preso enquanto a tropa combate a pé, solto, morto ou fora do campo. */
 export interface Horse { id: number; x: number; z: number; px: number; pz: number; face: number; pface: number; v: number; st: "up" | "tied" | "loose" | "dead" | "gone"; by: Soldier | null; hp: number; seed: number; gx: number; gz: number; t: number; hitT: number }
-export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry"; w: Soldier | null; flow: Int32Array | null; t: number; still: boolean; fx: number; fz: number }
+export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Int32Array | null; t: number; still: boolean; fx: number; fz: number }
 /** Caixa de munição (ou o paiol da base, que nunca esvazia). */
 export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Int32Array; was: number }
 export interface Porter { s: Soldier; st: "wait" | "take" | "go" | "back"; box: Box | null; t: number }
@@ -74,12 +77,14 @@ export interface Company {
   queue: Step[]; // ordens que esperam a vez
   works: Trench[]; // obras já traçadas, à espera de serem cavadas em sequência
   chargeT: number; noTrench: number; flowReq: { x: number; z: number; stealth: boolean } | null;
+  vx: number; vz: number; hot: boolean; // passo da guia agora (m/s); o mapa de caminho dela tem custos que o terreno não mostra (vista do inimigo, valas a evitar)
 }
 export interface Battalion { id: number; side: Side; name: string; short: string; co: Company[]; task: string; tx: number; tz: number; taskT: number; reserveT: number; n0: number; eng: boolean; cav: boolean; band: boolean }
 export interface Objective { id: number; name: string; x: number; z: number; owner: Side | -1; prog: number; taker: Side | -1 }
 export type Ev =
   | { k: "shot"; s: Soldier; x: number; y: number; z: number; tx: number; ty: number; tz: number; life: number }
   | { k: "impact"; x: number; y: number; z: number; dx: number; dz: number; on: Surface }
-  | { k: "hit"; x: number; y: number; z: number } | { k: "clash"; x: number; z: number } | { k: "body"; id: number } | { k: "gib"; id: number; mask: number; x: number; y: number; z: number; dx: number; dz: number; force: number } | { k: "burn"; id: number; x: number; z: number; dead: boolean } | { k: "horse"; x: number; z: number } | { k: "wreck"; id: number; x: number; z: number } | { k: "rocket"; x: number; z: number } | { k: "horn"; side: Side; x: number; z: number }
+  | { k: "hit"; x: number; y: number; z: number } | { k: "clash"; x: number; z: number } | { k: "body"; id: number } | { k: "fall"; id: number; dx: number; dz: number; f: number } | { k: "gib"; id: number; mask: number; x: number; y: number; z: number; dx: number; dz: number; force: number } | { k: "burn"; id: number; x: number; z: number; dead: boolean } | { k: "horse"; x: number; z: number } | { k: "wreck"; id: number; x: number; z: number } | { k: "rocket"; x: number; z: number } | { k: "horn"; side: Side; x: number; z: number }
   | { k: "gun"; x: number; y: number; z: number; face: number; el: number; metal: boolean } | { k: "boom"; x: number; y: number; z: number; on: "terra" | "agua" | "ar" } | { k: "skip"; x: number; y: number; z: number; dx: number; dz: number } | { k: "dud"; x: number; y: number; z: number; wet: boolean }
+  | { k: "smash"; item: Item; y: number; dx: number; dz: number; f: number; all: boolean } // peça de trincheira: inteira em pedaços (`all`) ou só lascas
   | { k: "msg"; side: Side | -1; text: string; x: number; z: number; t: number };

@@ -54,6 +54,11 @@ export function steel(sr: number): Float32Array {
   const d = new Float32Array(0.55 * sr), P = [1870, 2740, 3920, 5230, 6890, 8420].map((f) => ({ f: f * rr(0.93, 1.07), k: rr(14, 38), g: rr(0.3, 1) })), lp = new Low(sr);
   for (let i = 0; i < d.length; i++) { const t = i / sr; let v = N() * Math.exp(-t * 240) * 1.2 + lp.run(N(), 700) * Math.exp(-t * 40) * 2; for (const p of P) v += Math.sin(TAU * p.f * t) * Math.exp(-t * p.k) * p.g * 0.3; d[i] = v; } return level(d, 0.8, 0.05, sr);
 }
+/** Madeira que se parte: estalos secos em rajada, com o corpo oco da tábua. */
+export function wood(sr: number): Float32Array {
+  const d = new Float32Array(0.7 * sr), n = 5 + ((Math.random() * 6) | 0), lp = new Low(sr); for (let k = 0; k < n; k++) { const t0 = k ? Math.random() ** 1.8 * 0.42 : 0, g = (k ? 0.25 + Math.random() * 0.5 : 1) * (1 - t0), f = rr(260, 900), q = rr(45, 110); for (let i = Math.floor(t0 * sr), j = 0; i < d.length && j < sr * 0.14; i++, j++) { const t = j / sr; d[i] += g * (N() * Math.exp(-t * 420) * 1.3 + Math.sin(TAU * f * t) * Math.exp(-t * q) * 0.6 + Math.sin(TAU * f * 2.71 * t) * Math.exp(-t * q * 1.6) * 0.3); } }
+  for (let i = 0; i < d.length; i++) d[i] += lp.run(N(), 500) * Math.exp((-i / sr) * 9) * 0.5; return level(d, 0.85, 0.05, sr);
+}
 /** Resposta do campo aberto: ecos soltos da mata e uma cauda difusa que perde o brilho. */
 export function field(sr: number): [Float32Array, Float32Array] {
   return [0, 1].map(() => { const d = new Float32Array(2.6 * sr), lp = new Low(sr); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = lp.run(N(), 3600 * Math.exp(-t * 2.4) + 220) * Math.exp(-t * 2.7) * Math.min(1, t / 0.05) * 0.5; } for (let k = 0; k < 14; k++) { const s = Math.floor(rr(0.05, 0.75) * sr), g = rr(0.2, 0.9) * Math.exp(-s / sr * 2.6), q = new Low(sr); for (let i = 0; i < 0.03 * sr; i++) d[s + i] += q.run(N(), 1700) * Math.exp((-i / sr) * 130) * g * 2; } return d; }) as [Float32Array, Float32Array];

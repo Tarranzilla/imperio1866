@@ -1,0 +1,120 @@
+// O que a tropa fez na trincheira: uma malha por tipo de peça, repetida por instância. Só refaz a lista quando algo muda.
+import * as THREE from "three";
+import type { Flame } from "./firelight";
+import { PIECES, STUFF, type Item, type Piece } from "../sim/homes";
+import type { Sim } from "../sim/sim";
+import { mergeGeometries, paint } from "./ground";
+import type { Particles } from "./fx";
+import { Shards, type Burst, type Part } from "./shards";
+
+const COAL = new THREE.Color(0.055, 0.05, 0.046);
+const WOOD = 0x7a5c3a, DARK = 0x54402a, CLOTH = 0xcdc2a2, ROPE = 0x9a865c, IRON = 0x2b2926;
+type G = THREE.BufferGeometry;
+/** Cada parte guarda a sua forma, para poder se quebrar depois. */
+const INERT = new Set([IRON, 0x77716a, 0x8a8c8a, 0x8b8f90, 0xb08d3c, 0x2f4a33]), LINEN = new Set([0xe3dcc8, 0xb8b09a, 0x7f5a4a, 0x6d5f55]);
+const mark = (g: G, s: Part["s"], w: number, h: number, d: number, at: THREE.Matrix4, c: number): G => {
+  const L = [[w, 0], [h, 1], [d, 2]].sort((a, b) => b[0] - a[0]), e = [0, 1, 2].map((k) => new THREE.Vector3().setFromMatrixColumn(at, k)), x = e[L[0][1]], y = e[L[2][1]], z = new THREE.Vector3().crossVectors(x, y), m = INERT.has(c) ? 2 : LINEN.has(c) || s === 2 ? 1 : 0;
+  g.userData.part = { s: m === 1 ? 2 : s, m, c: new THREE.Color(c), p: new THREE.Vector3().setFromMatrixPosition(at), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)), d: new THREE.Vector3(L[0][0], L[2][0], L[1][0]) } satisfies Part; return g;
+};
+const place = (x: number, y: number, z: number, rx: number, rz: number, ry = 0) => new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationY(ry)).multiply(new THREE.Matrix4().makeRotationZ(rz)).multiply(new THREE.Matrix4().makeRotationX(rx));
+const spin = (g: G, a: number): G => { const p = g.userData.part as Part, r = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a); p.p.applyQuaternion(r); p.q.premultiply(r); return g.rotateY(a); };
+/** Parte de forma livre: vale a caixa que a envolve. */
+const partOf = (g: G): Part => {
+  if (g.userData.part) return g.userData.part as Part; g.computeBoundingBox(); const b = g.boundingBox!, d = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), col = g.attributes.color, hi = Math.max(d.x, d.y, d.z), lo = Math.min(d.x, d.y, d.z);
+  mark(g, hi / lo < 2.4 ? 3 : 0, d.x, d.y, d.z, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z), 0); const p = g.userData.part as Part; p.c.setRGB(col.getX(0), col.getY(0), col.getZ(0)); if (p.s === 3) p.m = 2; return p;
+};
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, ry = 0, rz = 0, rx = 0) => mark(paint(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).rotateY(ry).translate(x, y, z), c, 0.15), 0, w, h, d, place(x, y, z, rx, rz, ry), c);
+const cyl = (a: number, b: number, h: number, x: number, y: number, z: number, c: number, rx = 0, rz = 0, n = 7) => mark(paint(new THREE.CylinderGeometry(a, b, h, n).rotateX(rx).rotateZ(rz).translate(x, y, z), c, 0.15), h > (a + b) * 1.2 ? 1 : 3, a + b, h, a + b, place(x, y, z, rx, rz), c);
+const join = (L: G[]) => mergeGeometries(L.map((g) => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute("uv"); return q; }))!;
+/** Pano esticado entre quatro pontos, com barriga no meio. */
+function sheet(a: number[], b: number[], c: number[], d: number[], sag: number, col: number): G {
+  const n = 6, P: number[] = [], I: number[] = []; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const u = i / n, v = j / n; for (let e = 0; e < 3; e++) P.push((a[e] * (1 - u) + b[e] * u) * (1 - v) + (d[e] * (1 - u) + c[e] * u) * v - (e === 1 ? sag * Math.sin(u * Math.PI) * Math.sin(v * Math.PI) : 0)); }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; I.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1); }
+  const V = P.length / 3, N = I.length; for (let k = 0; k < N; k += 3) I.push(I[k] + V, I[k + 2] + V, I[k + 1] + V); P.push(...P.slice()); // verso com malha própria: a oclusão de ambiente só enxerga a face da frente
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((P.length / 3) * 2), 2));
+  const V3 = (q: number[]) => new THREE.Vector3(q[0], q[1], q[2]), A = V3(a), B = V3(b), C = V3(c), Dd = V3(d), ex = B.clone().sub(A).add(C).sub(Dd).multiplyScalar(0.5), ez = Dd.clone().sub(A).add(C).sub(B).multiplyScalar(0.5), x = ex.clone().normalize(), y = ez.clone().cross(ex).normalize(), z = x.clone().cross(y);
+  return mark(paint(g, col, 0.12), 2, ex.length(), 0.03, ez.length(), new THREE.Matrix4().makeBasis(x, y, z).setPosition(A.add(B).add(C).add(Dd).multiplyScalar(0.25)), col);
+}
+const stool = (x: number, z: number) => [cyl(0.17, 0.16, 0.06, x, 0.42, z, WOOD, 0, 0, 9), ...[0, 1, 2].map((k) => cyl(0.022, 0.028, 0.44, x + Math.cos(k * 2.1) * 0.11, 0.2, z + Math.sin(k * 2.1) * 0.11, DARK, 0, 0, 5))];
+const post = (x: number, z: number, h: number) => cyl(0.045, 0.055, h + 0.5, x, h / 2 - 0.25, z, DARK, 0, 0, 6);
+
+/** Frente (+z) voltada para o inimigo. */
+const MAKE: Record<Piece, () => G[]> = {
+  fogueira: () => ([...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => paint(new THREE.DodecahedronGeometry(0.11, 0).translate(Math.cos(k * 0.785) * 0.4, 0.05, Math.sin(k * 0.785) * 0.4), 0x77716a, 0.2)), ...[0, 1, 2].map((k) => cyl(0.045, 0.055, 0.7, 0, 0.1, 0, 0x2a1f18, Math.PI / 2 - 0.25, 0, 6)).map((g, k) => spin(g, k * 1.05)), ...[-0.62, 0.62].map((x) => cyl(0.025, 0.03, 1.1, x, 0.42, 0, DARK, 0, 0, 5)), cyl(0.018, 0.018, 1.34, 0, 0.94, 0, DARK, 0, Math.PI / 2, 5), cyl(0.15, 0.12, 0.2, 0, 0.6, 0, IRON, 0, 0, 10), cyl(0.006, 0.006, 0.26, 0, 0.82, 0, IRON, 0, 0, 4), ...[0.2, 3.3].map((a) => cyl(0.13, 0.14, 0.9, 0, 0.1, 1.62, 0x6b5238, 0, Math.PI / 2, 8)).map((g, k) => spin(g, k ? 3.3 : 0.2))]),
+  esteira: () => ([box(1.85, 0.03, 0.62, 0, 0.03, 0, 0xa99263), ...[-0.6, -0.2, 0.2, 0.6].map((x) => box(0.03, 0.012, 0.62, x, 0.05, 0, 0x7f6c44)), paint(new THREE.SphereGeometry(0.17, 8, 6).scale(0.8, 0.45, 1.3).translate(-0.78, 0.1, 0), 0x8f8a78, 0.1), box(0.55, 0.05, 0.6, 0.55, 0.065, 0, 0x6d5f55, 0.06)]),
+  bau: () => ([box(0.72, 0.36, 0.44, 0, 0.19, 0, 0x6d4a2a), paint(new THREE.CylinderGeometry(0.22, 0.22, 0.72, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 0.6, 1).translate(0, 0.37, 0), 0x7d5733, 0.15), ...[-0.25, 0.25].map((x) => box(0.05, 0.38, 0.46, x, 0.2, 0, IRON)), box(0.09, 0.1, 0.03, 0, 0.33, -0.23, 0xb08d3c)]),
+  lenha: () => ([...[0, 1, 2, 3].map((k) => cyl(0.085, 0.09, 1, 0, 0.09, -0.29 + k * 0.19, k % 2 ? 0x6b5238 : 0x5d452e, 0, Math.PI / 2)), ...[0, 1, 2].map((k) => cyl(0.08, 0.085, 0.95, 0.03, 0.25, -0.2 + k * 0.19, 0x73583b, 0, Math.PI / 2)), ...[0, 1].map((k) => cyl(0.075, 0.08, 0.98, -0.02, 0.4, -0.1 + k * 0.18, 0x644c33, 0, Math.PI / 2)), cyl(0.018, 0.02, 0.7, 0.62, 0.32, 0.1, WOOD, 0.35), box(0.03, 0.09, 0.2, 0.62, 0.62, 0.22, 0x8a8c8a)]),
+  banco: () => ([paint(new THREE.CylinderGeometry(0.16, 0.16, 1.5, 9, 1, false, 0, Math.PI).rotateX(Math.PI).rotateZ(Math.PI / 2).rotateX(0).translate(0, 0.42, 0), 0x73583b, 0.15), box(1.5, 0.05, 0.32, 0, 0.42, 0, 0x9a7a4e), ...[-0.55, 0.55].flatMap((x) => [-0.1, 0.1].map((z) => cyl(0.03, 0.035, 0.5, x, 0.18, z, DARK, 0, 0, 5)))]),
+  poste: () => ([post(0, 0, 2.15), box(0.5, 0.05, 0.05, 0.2, 2.05, 0, DARK), cyl(0.006, 0.006, 0.14, 0.4, 1.96, 0, IRON, 0, 0, 4), cyl(0.03, 0.08, 0.06, 0.4, 1.89, 0, IRON), cyl(0.075, 0.075, 0.03, 0.4, 1.66, 0, IRON), ...[0, 1, 2, 3].map((k) => cyl(0.006, 0.006, 0.2, 0.4 + Math.cos(k * 1.571) * 0.065, 1.76, Math.sin(k * 1.571) * 0.065, IRON, 0, 0, 4)), box(0.05, 0.16, 0.02, 0, 1.45, -0.06, 0x5d4526), box(0.32, 0.12, 0.02, 0, 1.5, -0.07, 0xa58a5c, 0, 0.05)]),
+  toldo: () => ([post(-1.35, -1.25, 1.75), post(1.35, -1.25, 1.75), post(-1.35, 0.7, 2.25), post(1.35, 0.7, 2.25), sheet([-1.5, 1.72, -1.4], [1.5, 1.72, -1.4], [1.45, 2.2, 0.85], [-1.45, 2.2, 0.85], 0.16, CLOTH), sheet([-1.5, 1.45, -1.48], [1.5, 1.45, -1.48], [1.5, 1.72, -1.4], [-1.5, 1.72, -1.4], 0, 0xb9ad8c), ...[-1.4, 1.4].map((x) => cyl(0.008, 0.008, 1.95, x, 0.86, -1.85, ROPE, 0.62, 0, 4))]),
+  alcova: () => ([...[-1.45, 1.45].flatMap((x) => [post(x, -1.35, 0.75), post(x, 0.9, 1.25)]), ...[-1.45, 0, 1.45].map((x) => cyl(0.05, 0.05, 2.6, x, 1, -0.22, DARK, Math.PI / 2 - 0.22, 0, 6)), sheet([-1.62, 0.78, -1.5], [1.62, 0.78, -1.5], [1.62, 1.3, 1.02], [-1.62, 1.3, 1.02], 0.05, 0x7b6a48), ...[-1.1, -0.35, 0.4, 1.15].map((x) => box(0.68, 0.05, 2.4, x, 1.09, -0.24, 0x6f5f3e, 0, 0, -0.205))]),
+  cadeira: () => ([box(0.42, 0.04, 0.4, 0, 0.44, 0, 0x8c6a42), ...[-0.18, 0.18].flatMap((x) => [cyl(0.02, 0.025, 0.55, x, 0.17, -0.17, DARK, 0, 0, 5), cyl(0.02, 0.025, 1.05, x, 0.42, 0.18, DARK, 0.06, 0, 5)]), box(0.4, 0.09, 0.03, 0, 0.86, 0.21, WOOD), box(0.4, 0.07, 0.03, 0, 0.68, 0.2, WOOD)]),
+  mesa: () => ([box(1.15, 0.05, 0.72, 0, 0.72, 0, 0x8f6f47), ...[-0.3, 0, 0.3].map((z) => box(1.15, 0.008, 0.012, 0, 0.748, z * 0.8, DARK)), ...[-0.48, 0.48].flatMap((x) => [-0.26, 0.26].map((z) => cyl(0.03, 0.035, 0.95, x, 0.24, z, DARK, 0, 0, 5))), ...[1.5708, -1.5708, 0].flatMap((a) => stool(Math.sin(a) * 0.95, Math.cos(a) * 0.85)), cyl(0.045, 0.045, 0.22, 0.32, 0.86, -0.18, 0x2f4a33, 0, 0, 8), cyl(0.016, 0.02, 0.09, 0.32, 1.01, -0.18, 0x2f4a33, 0, 0, 6), ...[[-0.3, 0.12], [0.2, 0.2]].map(([x, z]) => cyl(0.04, 0.035, 0.08, x, 0.785, z, 0x8b8f90, 0, 0, 8)), ...[0, 1, 2, 3, 4].map((k) => box(0.06, 0.004, 0.09, -0.05 + (k % 3) * 0.08, 0.75 + k * 0.001, -0.05 + (k >> 1) * 0.06, k % 2 ? 0xe9e2cf : 0xb23a2c, k * 0.9))]),
+  varal: () => ([post(-1.5, 0, 1.75), post(1.5, 0, 1.75), cyl(0.008, 0.008, 3, 0, 1.68, 0, ROPE, 0, Math.PI / 2, 4), box(0.42, 0.5, 0.02, -0.85, 1.42, 0, 0xe3dcc8, 0, 0.03), box(0.14, 0.34, 0.02, -1.13, 1.48, 0, 0xe3dcc8, 0, -0.25), box(0.14, 0.34, 0.02, -0.57, 1.48, 0, 0xe3dcc8, 0, 0.25), box(0.18, 0.62, 0.02, 0, 1.36, 0, 0xb8b09a, 0, 0.03), box(0.18, 0.62, 0.02, 0.2, 1.36, 0, 0xb8b09a, 0, -0.03), box(0.6, 0.45, 0.02, 0.92, 1.45, 0, 0x7f5a4a, 0, 0.02)]),
+  barraca: () => ([post(0, -1.2, 1.55), post(0, 1.2, 1.55), cyl(0.03, 0.03, 2.6, 0, 1.53, 0, DARK, Math.PI / 2, 0, 5), sheet([0, 1.57, -1.3], [0, 1.57, 1.3], [1.25, 0.05, 1.3], [1.25, 0.05, -1.3], 0.06, CLOTH), sheet([0, 1.57, 1.3], [0, 1.57, -1.3], [-1.25, 0.05, -1.3], [-1.25, 0.05, 1.3], 0.06, 0xc2b693), sheet([-1.22, 0.05, 1.28], [1.22, 0.05, 1.28], [0, 1.55, 1.28], [0, 1.55, 1.28], 0, 0xb3a783), ...[[-1.6, -1.2], [1.6, -1.2], [-1.6, 1.2], [1.6, 1.2]].map(([x, z]) => cyl(0.02, 0.025, 0.3, x, 0.08, z, DARK, 0, x > 0 ? -0.4 : 0.4, 5)), box(1.9, 0.03, 2.1, 0, 0.03, 0, 0x8a7a55)]),
+};
+
+/** Pano que queima: abre buracos irregulares, com a beira em brasa. `aB`: quanto já queimou. */
+const burning = () => {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  m.onBeforeCompile = (h) => {
+    h.vertexShader = h.vertexShader.replace("#include <common>", "#include <common>\nattribute float aB; varying float vB; varying vec3 vL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvB=aB; vL=position+fract(instanceMatrix[3].xyz*.37)*9.;");
+    h.fragmentShader = h.fragmentShader.replace("#include <common>", `#include <common>
+      varying float vB; varying vec3 vL; float h3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
+      float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      if(vB>.001){ float e=n3(vL*2.1)*.62+n3(vL*6.3)*.28+n3(vL*17.)*.1-vB*1.75+.12; if(e<0.) discard; diffuseColor.rgb*=mix(.12,1.,smoothstep(.03,.3,e)); totalEmissiveRadiance+=vec3(3.2,.75,.08)*(1.-smoothstep(0.,.035,e)); }`);
+  }; return m;
+};
+const CLOTH_END = 0.5;
+
+export class HomesView {
+  group = new THREE.Group(); private pools = new Map<string, THREE.InstancedMesh>(); private mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }); private fabric = burning(); private glow: THREE.InstancedMesh; private lampC = new THREE.MeshBasicMaterial({ color: 0xffb35c }); private raw = new Map<Piece, G[]>(); private bare = new Set<number>(); shards: Shards; private seen = -1; private dug = -1; private spark = 0; private yaw = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private v = new THREE.Vector3(); private list: Item[] = [];
+  private sim: Sim;
+  constructor(sim: Sim) { this.sim = sim; this.shards = new Shards(sim.ter); this.group.add(this.shards.group); this.glow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 8, 6), this.lampC, 256); this.glow.count = 0; this.glow.frustumCulled = false; this.group.add(this.glow); }
+  private y(o: Item) { const T = this.sim.ter; return o.k === "toldo" || o.k === "alcova" ? T.base[T.idx(o.x, o.z)] : T.at(o.x, o.z); } // o teto se apoia na borda, não no fundo
+  private parts(k: Piece): G[] { let P = this.raw.get(k); if (!P) this.raw.set(k, (P = MAKE[k]())); return P; }
+  private cut = new Map<Piece, Part[]>(); private pieces(k: Piece): Part[] { let P = this.cut.get(k); if (!P) this.cut.set(k, (P = this.parts(k).map(partOf))); return P; }
+  private aim(o: Item, force: number, dx = 0, dz = 0, y = this.y(o)): Burst { return { x: o.x, y, z: o.z, f: o.f, k: 0.6 + 0.4 * o.p, look: o.look, dx, dz, force, char: o.char, fire: o.fire > 0 }; }
+  /** O golpe que a simulação avisou: pedaços da peça inteira, ou só lascas. */
+  smash(o: Item, y: number, dx: number, dz: number, f: number, all: boolean) { const b = this.aim(o, f, dx, dz, y); if (all) this.shards.burst(this.pieces(o.k), b, this.bare.has(o.id) ? "resto" : undefined); else this.shards.chips(b, STUFF[o.k].hi); }
+  update() {
+    const S = this.sim, H = S.homes; if (this.seen !== H.version || this.dug !== S.ter.digVersion) {
+      this.seen = H.version; this.dug = S.ter.digVersion; this.list = H.items; const by = new Map<Piece, Item[]>(); for (const o of this.list) if (o.p > 0) { const l = by.get(o.k); if (l) l.push(o); else by.set(o.k, [o]); }
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(), v = new THREE.Vector3(), s = new THREE.Vector3(), tip = new THREE.Quaternion(), ax = new THREE.Vector3();
+      for (const k of PIECES) for (const cloth of [false, true]) { // pano à parte: queima antes da armação
+        const L = (by.get(k) ?? []).filter((o) => !cloth || o.char < CLOTH_END), key = k + (cloth ? "~" : ""); let im = this.pools.get(key); if (!L.length) { if (im) im.count = 0; continue; }
+        if (!im || im.instanceMatrix.count < L.length) { const P = this.parts(k).filter((g) => (partOf(g).m === 1) === cloth); if (!P.length) continue; const g = im?.geometry ?? join(P); if (im) { this.group.remove(im); im.dispose(); } im = new THREE.InstancedMesh(g, cloth ? this.fabric : this.mat, Math.max(16, L.length * 2)); if (cloth) g.setAttribute("aB", new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count), 1)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.setColorAt(0, c); this.pools.set(key, im); this.group.add(im); }
+        L.forEach((o, i) => { // avariada ou queimada, a peça entorta e cede
+          const e = (0.15 + 0.85 * o.p) * (1 - 0.14 * o.rot), a = o.look * 40, l = (1 - o.hp) * 0.24 + o.char * 0.05 + o.rot * 0.2; im!.setMatrixAt(i, m.compose(v.set(o.x, this.y(o), o.z), q.setFromAxisAngle(up, o.f).premultiply(tip.setFromAxisAngle(ax.set(Math.cos(a), 0, Math.sin(a)), l)), s.set(0.6 + 0.4 * o.p, e, 0.6 + 0.4 * o.p)));
+          const w = 0.78 + o.look * 0.3; if (o.side) c.setRGB(w * 1.05, w * 0.93, w * 0.8); else c.setRGB(w, w * 0.99, w * 0.95); im!.setColorAt(i, c.lerp(COAL, Math.min(1, o.char * (cloth ? 1 : 1.2)))); if (cloth) im!.geometry.attributes.aB.setX(i, o.char); });
+        if (cloth) im.geometry.attributes.aB.needsUpdate = true;
+        im.count = L.length; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true;
+      }
+      for (const o of this.list) if (o.char >= CLOTH_END && !this.bare.has(o.id)) { this.bare.add(o.id); this.shards.burst(this.pieces(o.k), { ...this.aim(o, 0.05), char: 0.8 }, "pano"); } // o pano se solta em trapos
+    }
+    const dark = 1 - S.light, lamps = this.lamps(), m = new THREE.Matrix4(); this.glow.visible = dark > 0.25; this.glow.count = Math.min(256, lamps.length); const at = (o: Item) => this.wick(o);
+    if (this.glow.visible) { lamps.slice(0, 256).forEach((o, i) => this.glow.setMatrixAt(i, m.makeTranslation(...at(o)))); this.glow.instanceMatrix.needsUpdate = true; this.lampC.color.setRGB(5 * dark, 2.7 * dark, 0.9 * dark); }
+  }
+  private lamps() { return this.list.filter((o) => o.k === "poste" && o.p >= 1 && !o.char && this.sim.homes.all.get(o.t)?.lit); }
+  private wick(o: Item): [number, number, number] { return [o.x + Math.cos(o.f) * 0.4, this.y(o) + 1.76, o.z - Math.sin(o.f) * 0.4]; }
+  /** Lampiões, fogueiras e peças em chamas, para iluminar em volta. */
+  flames(out: Flame[]) {
+    for (const o of this.lamps()) { const [x, y, z] = this.wick(o); out.push({ x, y, z, i: 9, dance: 0.2 }); } for (const o of this.fires()) out.push({ x: o.x, y: this.y(o) + 0.6, z: o.z, i: 16, dance: 1 });
+    for (const o of this.list) if (o.fire > 0) out.push({ x: o.x, y: this.y(o) + STUFF[o.k].hi + 0.5, z: o.z, i: 34 * Math.min(1, 0.3 + o.char * 4) * Math.min(1, o.fire / 7 + 0.2), dance: 1 });
+  }
+  private fires() { return this.list.filter((o) => o.k === "fogueira" && o.p >= 1 && this.sim.homes.all.get(o.t)?.lit); }
+  /** Chama baixa e fio de fumaça das fogueiras acesas perto da câmera. */
+  burn(dt: number, t: number, flames: Particles, focus: THREE.Vector3) {
+    this.shards.burn(dt, t, flames, focus); if ((this.spark -= dt) > 0) return; this.spark = 0.1; const R = Math.random;
+    for (const o of this.list) { // peças em chamas, e o fio de fumaça das ruínas
+      if (!o.char || Math.hypot(o.x - focus.x, o.z - focus.z) > 160) continue; const y = this.y(o), q = STUFF[o.k], c = Math.cos(o.f), s = Math.sin(o.f), at = () => { const a = (R() - 0.5) * o.r * 1.5, b = (R() - 0.5) * o.r * 0.9; return [o.x + a * c + b * s, o.z - a * s + b * c]; };
+      if (o.fire > 0) { // as chamas nascem na madeira e no pano que ainda existem
+        const h = Math.min(1, 0.3 + o.char * 4) * Math.min(1, o.fire / 7 + 0.2), P = this.pieces(o.k).filter((p) => p.m === 0 || (p.m === 1 && o.char < CLOTH_END)), sum = P.reduce((v, p) => v + p.d.x + p.d.z, 0), n = 2.5 + o.r * 3.5, yaw = this.yaw.setFromAxisAngle(this.up, o.f), v = this.v;
+        for (let k = 0; k < n; k++) { let w = R() * sum, i = 0; while (i < P.length - 1 && (w -= P[i].d.x + P[i].d.z) > 0) i++; const p = P[i]; if (!p) break; v.set((R() - 0.5) * p.d.x, 0, (R() - 0.5) * p.d.z).applyQuaternion(p.q).add(p.p).applyQuaternion(yaw); const S0 = (0.4 + R() * 0.6) * (p.m ? 1.15 : 0.8) * h; flames.add(t + R() * 0.1, 7, o.x + v.x, y + v.y - 0.04, o.z + v.z, S0, 0.4 + R() * 0.35, (R() - 0.5) * 0.25, 0.4 + R() * 0.7, (R() - 0.5) * 0.25); }
+        if (R() < 0.5) { const [x, z] = at(); flames.add(t, 8, x, y + q.hi + 0.4, z, 0.8 + 0.4 * o.r, 5 + R() * 3, 0, 1.3, 0); } if (R() < 0.7) { const [x, z] = at(); flames.add(t, 10, x, y + q.hi * R(), z, 0.025 + R() * 0.03, 1.3 + R() * 1.5, R() - 0.5, 1.2 + R() * 2, R() - 0.5); }
+      } else if (R() < 0.05 * (1 - o.rot)) { const [x, z] = at(); flames.add(t, 8, x, y + q.hi * 0.6, z, 0.25, 4, 0, 0.7, 0); }
+    }
+    for (const o of this.fires()) { if (Math.hypot(o.x - focus.x, o.z - focus.z) > 130) continue; const y = this.y(o); if (R() < 0.85) flames.add(t, 7, o.x + (R() - 0.5) * 0.25, y + 0.1, o.z + (R() - 0.5) * 0.25, 0.24 + R() * 0.14, 0.5, 0, 0.3, 0); if (R() < 0.05) flames.add(t, 10, o.x, y + 0.3, o.z, 0.02, 1.2, (R() - 0.5) * 0.4, 0.8 + R(), (R() - 0.5) * 0.4); if (R() < 0.07) flames.add(t, 8, o.x, y + 0.9, o.z, 0.2, 4, 0, 0.8, 0); }
+  }
+}

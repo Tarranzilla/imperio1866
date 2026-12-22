@@ -75,11 +75,12 @@ export class Blood {
   add(t: number, x: number, z: number, size: number, grow = 0, stretch = 1) { this.stains.add(t, x, z, size, grow, stretch); }
   splash(t: number, x: number, z: number, dx: number, dz: number) { for (let k = 0; k < 5; k++) { const q = Math.random() * 1.7; this.add(t + 0.12, x + dx * q + (Math.random() - 0.5) * 0.5, z + dz * q + (Math.random() - 0.5) * 0.5, 0.07 + Math.random() * 0.16, 0, 0.6 + Math.random() * 0.4); } }
   /** Acompanha os caídos: abre a poça onde param, pinga por onde se arrastam ou são levados. */
-  update(sim: Sim, dt: number, pulse: (s: Soldier) => void) {
+  update(sim: Sim, dt: number, pulse: (s: Soldier) => void, where: (s: Soldier) => { x: number; z: number } | null) {
     this.clock -= dt; if (this.clock > 0) return; this.clock = 0.25;
     for (const s of sim.men) {
       if (s.st !== "down" && s.st !== "dead") { if (this.last.has(s.id)) this.last.delete(s.id); continue; }
       let l = this.last.get(s.id); if (!l) { l = { x: s.x, z: s.z, st: s.st, pool: false }; this.last.set(s.id, l); this.add(sim.t + 0.5, s.x - Math.sin(s.face) * 0.15, s.z - Math.cos(s.face) * 0.15, 0.42 + s.seed * 0.5, 16 + s.seed * 22, 0.7 + s.seed * 0.3); l.pool = true; }
+      if (s.st === "dead" && l.st !== "dead" + s.id) { const w = where(s); if (w) { l.st = "dead" + s.id; if (Math.hypot(w.x - l.x, w.z - l.z) > 0.45) this.add(sim.t, w.x, w.z, 0.35 + s.seed * 0.4, 14 + s.seed * 16, 0.8); } } // o corpo parou longe de onde foi atingido: a poça se abre ali
       const d = Math.hypot(s.x - l.x, s.z - l.z); if (d > (s.carrier && s.lift > 0.1 ? 2.6 : 0.9)) { this.add(sim.t, s.x + (Math.random() - 0.5) * 0.3, s.z + (Math.random() - 0.5) * 0.3, s.lift > 0.1 ? 0.07 : 0.15 + Math.random() * 0.12, 0, 0.7); l.x = s.x; l.z = s.z; }
       if (s.st === "down" && !s.stab && Math.random() < 0.3) pulse(s);
     }
@@ -87,7 +88,7 @@ export class Blood {
 }
 
 function shieldAtlas() {
-  const c = document.createElement("canvas"); c.width = 768; c.height = 128; const g = c.getContext("2d")!;
+  const c = document.createElement("canvas"); c.width = 896; c.height = 128; const g = c.getContext("2d")!;
   const path = (o: number) => { g.beginPath(); g.moveTo(o + 64, 8); g.quadraticCurveTo(o + 88, 22, o + 112, 22); g.quadraticCurveTo(o + 114, 92, o + 64, 121); g.quadraticCurveTo(o + 14, 92, o + 16, 22); g.quadraticCurveTo(o + 40, 22, o + 64, 8); g.closePath(); };
   g.lineJoin = "round"; g.lineCap = "round";
   const sh = (o: number, fill: string) => { path(o); g.fillStyle = fill; g.fill(); g.lineWidth = 9; g.strokeStyle = "#14120c"; g.stroke(); };
@@ -98,6 +99,7 @@ function shieldAtlas() {
   disc(384, "#f4e3b2"); g.save(); g.translate(448, 64); g.rotate(0.7); g.fillStyle = "#5b3b1e"; g.fillRect(-6, -42, 12, 52); g.fillRect(-18, -46, 36, 10); g.fillStyle = "#2c2b28"; g.beginPath(); g.moveTo(-18, 6); g.lineTo(18, 6); g.lineTo(18, 28); g.quadraticCurveTo(14, 44, 0, 50); g.quadraticCurveTo(-14, 44, -18, 28); g.fill(); g.restore();
   disc(512, "#f4e3b2"); for (const [x, y] of [[556, 78], [596, 78], [576, 52]]) { g.beginPath(); g.ellipse(x, y, 22, 14, 0, 0, 7); g.fillStyle = "#b08b4c"; g.fill(); g.lineWidth = 6; g.strokeStyle = "#3a2a14"; g.stroke(); }
   disc(640, "#e2492f"); g.fillStyle = "#fff3d6"; for (const x of [684, 704, 724]) { g.beginPath(); g.moveTo(x - 7, 90); g.lineTo(x - 7, 56); g.quadraticCurveTo(x, 34, x + 7, 56); g.lineTo(x + 7, 90); g.fill(); } g.strokeStyle = "#14120c"; g.lineWidth = 11; g.beginPath(); g.moveTo(668, 98); g.lineTo(740, 30); g.stroke(); // patrona vazia
+  disc(768, "#f0d08a"); g.save(); g.translate(832, 64); g.rotate(0.7); g.fillStyle = "#6b4526"; g.fillRect(-6, -18, 12, 58); g.fillStyle = "#4a4d50"; g.fillRect(-27, -36, 54, 22); g.lineWidth = 5; g.strokeStyle = "#1c1810"; g.strokeRect(-27, -36, 54, 22); g.restore(); // martelo: ajeitando a trincheira
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 export const coverState = (s: Soldier) => (s.cover >= 0.6 ? 0 : s.cover >= 0.3 ? 1 : 2);
@@ -108,13 +110,13 @@ export class Shields {
     const b = new THREE.PlaneGeometry(1, 1); this.geo.index = b.index; this.geo.setAttribute("position", b.attributes.position); this.geo.setAttribute("uv", b.attributes.uv); this.a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); this.a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute("aP", this.a);
     this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, uniforms: { m: { value: shieldAtlas() } },
-      vertexShader: "attribute vec4 aP; varying vec2 vU; void main(){ vU=vec2((uv.x+aP.w)/6.,uv.y); vec4 v=viewMatrix*vec4(aP.xyz,1.); float s=clamp(-v.z*.0125,.3,2.4); v.y+=s*.5; v.xy+=position.xy*s; gl_Position=projectionMatrix*v; }",
+      vertexShader: "attribute vec4 aP; varying vec2 vU; void main(){ vU=vec2((uv.x+aP.w)/7.,uv.y); vec4 v=viewMatrix*vec4(aP.xyz,1.); float s=clamp(-v.z*.0125,.3,2.4); v.y+=s*.5; v.xy+=position.xy*s; gl_Position=projectionMatrix*v; }",
       fragmentShader: "uniform sampler2D m; varying vec2 vU; void main(){ vec4 c=texture2D(m,vU); if(c.a<.05) discard; gl_FragColor=c;\n#include <colorspace_fragment>\n}" }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 8;
   }
   update(sim: Sim, alpha: number, vis: Float32Array, cover: boolean) {
     let n = 0;
-    for (const s of sim.men) if (s.st === "ok" && !s.medic && vis[s.id] > 0.4) { const job = s.act === "dig" ? 3 : s.act === "bag" ? 4 : s.ammo <= 0 ? 5 : -1; if (job < 0 && !cover) continue; const x = s.px + (s.x - s.px) * alpha, z = s.pz + (s.z - s.pz) * alpha; this.a.setXYZW(n++, x, sim.ter.at(x, z) + [2.25, 1.6, 0.8][s.pose], z, job > 0 ? job : coverState(s)); }
+    for (const s of sim.men) if (s.st === "ok" && !s.medic && vis[s.id] > 0.4) { const job = s.act === "dig" ? 3 : s.act === "bag" ? 4 : s.act === "build" ? 6 : s.ammo <= 0 ? 5 : -1; if (job < 0 && !cover) continue; const x = s.px + (s.x - s.px) * alpha, z = s.pz + (s.z - s.pz) * alpha; this.a.setXYZW(n++, x, sim.ter.at(x, z) + [2.25, 1.6, 0.8][s.pose], z, job > 0 ? job : coverState(s)); }
     this.geo.instanceCount = n; this.a.clearUpdateRanges(); this.a.addUpdateRange(0, n * 4); this.a.needsUpdate = true;
   }
 }
@@ -154,7 +156,7 @@ export class Field {
     let n = 0; const T = this.sim.ter, L = (a: number, b: number) => a + (b - a) * alpha;
     for (const c of this.sim.med) for (const t of c.teams) {
       const { a, b } = t, ax = L(a.px, a.x), az = L(a.pz, a.z), bx = L(b.px, b.x), bz = L(b.pz, b.z), ya = T.at(ax, az), yb = T.at(bx, bz), w = t.w, on = vis[a.id] > 0.4 && t.st !== "wait";
-      const d = Math.hypot(ax - bx, az - bz) || 1, h = t.st === "load" ? 0.1 : t.st === "carry" && w ? Math.max(0.1, w.lift) : 0.7;
+      const d = Math.hypot(ax - bx, az - bz) || 1, h = t.st === "load" ? 0.1 : t.st === "hide" ? 0.12 : t.st === "carry" && w ? Math.max(0.1, w.lift) : 0.7;
       this.e.set(-Math.atan2(ya - yb, d), Math.atan2(ax - bx, az - bz), 0); this.im.setMatrixAt(n++, this.m.compose(this.v.set((ax + bx) / 2, (ya + yb) / 2 + h, (az + bz) / 2), this.q.setFromEuler(this.e), this.s.setScalar(on ? 1 : 0)));
     }
     this.im.count = n; this.im.instanceMatrix.needsUpdate = true;

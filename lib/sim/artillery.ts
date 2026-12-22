@@ -195,7 +195,7 @@ export class Artillery {
   /** Uma bala da lata de metralha. */
   private ball(m: { x: number; y: number; z: number }, yaw: number, el: number, by: Soldier, g: Gun) {
     const S = this.sim, T = S.ter, dx = Math.sin(yaw), dz = Math.cos(yaw); let hit: Soldier | null = null, q = 1.5, y = m.y;
-    for (; q < 170 && !hit; q += 0.8) { const x = m.x + dx * q, z = m.z + dz * q; y = m.y + Math.tan(el) * q - (G * q * q) / (2 * 260 * 260); if (x < 1 || z < 1 || x > W - 1 || z > D - 1) return; const i = T.idx(x, z), h = y - T.at(x, z); if (h <= 0 || (h < T.cov[i] && q > 2) || h < T.bags[i]) break; if (h < 1.8) S.near(x, z, 0.42, (o) => { if (!hit && o.st !== "dead" && !g.crew.includes(o) && h < (o.st === "down" || o.pose === 2 ? 0.4 : o.pose ? 1.15 : 1.7)) hit = o; }); }
+    for (; q < 170 && !hit; q += 0.8) { const x = m.x + dx * q, z = m.z + dz * q; y = m.y + Math.tan(el) * q - (G * q * q) / (2 * 260 * 260); if (x < 1 || z < 1 || x > W - 1 || z > D - 1) return; const i = T.idx(x, z), h = y - T.at(x, z); if (h <= 0 || (h < T.cov[i] && q > 2) || h < T.bags[i]) break; const home = S.homes.struck(x, y, z, g.side); if (home && this.rng.next() < 0.6) { S.homes.hurt(home, this.rng.range(0.1, 0.22), dx, dz, 0.3); S.events.push({ k: "impact", x, y, z, dx, dz, on: "madeira" }); return; } if (h < 1.8) S.near(x, z, 0.42, (o) => { if (!hit && o.st !== "dead" && !g.crew.includes(o) && h < (o.st === "down" || o.pose === 2 ? 0.4 : o.pose ? 1.15 : 1.7)) hit = o; }); }
     const x = m.x + dx * q, z = m.z + dz * q; S.events.push({ k: "impact", x, y, z, dx, dz, on: hit ? "corpo" : T.at(x, z) < 0 ? "agua" : T.cov[T.idx(x, z)] > 0.3 ? "madeira" : "terra" });
     if (hit) { S.maim(hit, by, 0.35, m); g.hits++; } S.near(x, z, 5, (o, d) => { if (o.side !== g.side) { o.sup = Math.min(1, o.sup + 0.12 * (1 - d / 6)); o.mor -= 0.5; } });
   }
@@ -206,6 +206,10 @@ export class Artillery {
       if (s.x < 1 || s.z < 1 || s.x > W - 1 || s.z > D - 1) return end(); if (s.fuse <= 0) { end(); return this.boom(s.x, s.y, s.z, s); }
       const i = T.idx(s.x, s.z), gr = T.at(s.x, s.z), y = s.y - gr;
       if (y < 1.8 && y > 0) S.near(s.x, s.z, 0.45, (o) => { if (o.st !== "dead" && !s.gun.crew.includes(o) && y < (o.st === "down" || o.pose === 2 ? 0.4 : o.pose ? 1.15 : 1.75)) { S.maim(o, s.by, 1, { x: s.x - s.vx, z: s.z - s.vz }); s.gun.hits++; } });
+      const home = y < 2.6 && s.t > 0.05 ? S.homes.struck(s.x, s.y, s.z, s.gun.side) : null;
+      if (home) { // atravessa a peça e a despedaça; nas mais duras a espoleta pode funcionar
+        S.events.push({ k: "impact", x: s.x, y: s.y, z: s.z, dx: s.vx / sp, dz: s.vz / sp, on: "madeira" }); const arm = r.next() < S.homes.hard(home); S.homes.smash(home, s.vx / sp, s.vz / sp, 0.9); if (arm) { end(); return this.boom(s.x, Math.max(gr, s.y), s.z, s); } s.vx *= 0.85; s.vz *= 0.85;
+      }
       if (y < 3.4 && y > 0 && T.cov[i] > 2 && s.t > 0.02) { // tronco: parte a árvore; a espoleta quase sempre funciona
         S.wild.treesNear(s.x, s.z, 1.1, (t) => { if (!t.st && t.t !== "bush") S.wild.fell(t, Math.atan2(s.vx, s.vz) + r.range(-0.4, 0.4), S.t, y); }); S.events.push({ k: "impact", x: s.x, y: s.y, z: s.z, dx: s.vx / sp, dz: s.vz / sp, on: "madeira" }); T.setCover(s.x, s.z, Math.min(0.9, Math.max(0.35, y)));
         if (r.next() < 0.75) { end(); return this.boom(s.x, s.y, s.z, s); } s.vx *= 0.6; s.vz *= 0.6;
@@ -228,7 +232,7 @@ export class Artillery {
       const c = Math.max(0, 1 - d / 18); o.sup = Math.min(1, o.sup + 0.6 * c * c + 0.05 * c); if (!o.medic) o.mor -= (o.side === s.by.side ? 2 : 4) * c * c * (1.3 - o.brave); if (d > 15 || o.st === "dead") return;
       const tall = o.st === "down" || o.pose === 2 ? 0.45 : o.pose ? 1.15 : 1.7, v = d < 1.2 ? 1 : T.vis(x, z, Math.max(y, gr + 0.45), o.x, o.z, T.at(o.x, o.z), tall, true); hit.push({ o, d, p: clamp(1.05 / (1 + (d / 2.1) ** 2.3), 0, 1) * Math.min(1, v * 1.15) * (wet ? 0.6 : 1) }); // a cobertura vale antes de a cratera abrir
     });
-    if (up < 1.3) { const R = r.range(1.7, 2.3) * (T.mud[T.idx(x, z)] > 0.5 ? 1.15 : 1); T.crater(x, z, R, r.range(0.6, 0.95) * (wet ? 0.6 : 1)); }
+    if (up < 1.3) { const R = r.range(1.7, 2.3) * (T.mud[T.idx(x, z)] > 0.5 ? 1.15 : 1); S.homes.blast(x, z, R + 0.6); T.crater(x, z, R, r.range(0.6, 0.95) * (wet ? 0.6 : 1)); } else if (up < 6) S.homes.blast(x, z, 0.4); // no ar, só estilhaços
     if (!wet) S.wild.blast(x, z, S.t); T.puff(x, z, 2.2); T.puff(x - 4, z, 0.8);
     S.events.push({ k: "boom", x, y, z, on: wet ? "agua" : up > 1.3 ? "ar" : "terra" });
     for (const g of this.guns) this.hurt(g, Math.hypot(g.x - x, g.z - z)); for (const h of S.cav.horses) if (h.st === "tied" || h.st === "loose") { const d = Math.hypot(h.x - x, h.z - z); if (d < 5 && r.next() < 0.9 - d / 6) { h.st = "dead"; h.by = null; S.cav.killed++; S.events.push({ k: "horse", x: h.x, z: h.z }); } else if (d < 25 && h.st === "tied" && r.next() < 0.5) { h.st = "loose"; h.t = 0; } }

@@ -1,4 +1,4 @@
-import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, scream, shellburst, shout, steel, talk } from "./synth";
+import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, scream, shellburst, shout, steel, wood, talk } from "./synth";
 import { BPM, Score } from "./music";
 import type { Tune } from "../sim/band";
 import { TRACKS, type Mix, type Track } from "../settings";
@@ -12,7 +12,7 @@ const VOZ: Record<Voice, { near: number; vol: number; max: number }> = { grito: 
 
 /** Tiros, canhões e cavalos são sintetizados na hora; as vozes vêm de um arquivo feito por `scripts/vozes`. */
 export class Audio {
-  private c: AudioContext | null = null; private out!: GainNode; private air!: GainNode; private bus = new Map<Track, { dry: GainNode; wet: GainNode }>(); private mix: Partial<Record<Track, number>> = {}; private shots: AudioBuffer[] = []; private steel: AudioBuffer[] = []; private guns: AudioBuffer[] = []; private bursts: AudioBuffer[] = []; private bank = new Map<string, AudioBuffer[]>(); private jobs: (() => void)[] = []; private live = new Map<Voice, number>(); private vol = 0.5; private recent: number[] = []; muted = false; private timer = 0;
+  private c: AudioContext | null = null; private out!: GainNode; private air!: GainNode; private bus = new Map<Track, { dry: GainNode; wet: GainNode }>(); private mix: Partial<Record<Track, number>> = {}; private shots: AudioBuffer[] = []; private steel: AudioBuffer[] = []; private timber: AudioBuffer[] = []; private guns: AudioBuffer[] = []; private bursts: AudioBuffer[] = []; private bank = new Map<string, AudioBuffer[]>(); private jobs: (() => void)[] = []; private live = new Map<Voice, number>(); private vol = 0.5; private recent: number[] = []; muted = false; private timer = 0;
   private clips = new Map<string, { off: number; dur: number }[]>(); private tape: AudioBuffer | null = null; private bags = new Map<string, number[]>(); private hoof: AudioBuffer[] = []; private horse: AudioBuffer[] = []; private dead = false;
   private tunes = new Map<Tune, (AudioBuffer | null)[]>(); private writing: { t: Tune; k: number; q: Score }[] = []; private set: { t: Tune; at: number; src: AudioBufferSourceNode[]; g: GainNode[]; f: BiquadFilterNode; p: StereoPannerNode; e: GainNode } | null = null;
   private ui0 = new Map<string, AudioBuffer>(); private uiT = -1;
@@ -29,7 +29,7 @@ export class Audio {
     this.shots.push(buf(rifle(c.sampleRate))); this.guns.push(buf(cannon(c.sampleRate))); this.bursts.push(buf(shellburst(c.sampleRate))); this.steel.push(buf(steel(c.sampleRate)));
     // o resto nasce aos poucos, para não travar o jogo
     const add = (key: string, f: () => Float32Array) => this.jobs.push(() => { const L = this.bank.get(key) ?? []; L.push(buf(f(), SR)); this.bank.set(key, L); });
-    for (let k = 0; k < 7; k++) { this.jobs.push(() => this.shots.push(buf(rifle(c.sampleRate)))); if (k < 5) add("tosse", cough); if (k < 3) this.jobs.push(() => this.hoof.push(buf(hooves(), SR)), () => this.horse.push(buf(neigh(), SR))); if (k < 2) this.jobs.push(() => this.guns.push(buf(cannon(c.sampleRate))), () => this.bursts.push(buf(shellburst(c.sampleRate)))); if (k < 3) this.jobs.push(() => this.steel.push(buf(steel(c.sampleRate)))); }
+    for (let k = 0; k < 7; k++) { this.jobs.push(() => this.shots.push(buf(rifle(c.sampleRate)))); if (k < 5) add("tosse", cough); if (k < 3) this.jobs.push(() => this.hoof.push(buf(hooves(), SR)), () => this.horse.push(buf(neigh(), SR))); if (k < 2) this.jobs.push(() => this.guns.push(buf(cannon(c.sampleRate))), () => this.bursts.push(buf(shellburst(c.sampleRate)))); if (k < 3) this.jobs.push(() => this.steel.push(buf(steel(c.sampleRate))), () => this.timber.push(buf(wood(c.sampleRate)))); }
     const spare = () => { for (let k = 0; k < 6; k++) { add("grito", scream); add("golpe", grunt); if (k < 5) add("gemido", moan); } for (const s of [0, 1]) { for (const p of CHARGE[s]) for (let k = 0; k < 2; k++) add("carga" + s, () => shout(p)); for (const p of SHOUT[s]) add("ordem" + s, () => shout(p)); for (const p of TALK[s]) add("fala" + s, () => talk(p)); } };
     this.load().catch(() => { if (!this.dead) spare(); }); // sem o arquivo, volta à voz sintetizada
     for (const t of ["samba", "tambores", "dobrado"] as const) { this.tunes.set(t, [null, null]); for (const k of [0, 1]) this.writing.push({ t, k, q: new Score(t, k === 1, SR) }); }
@@ -79,6 +79,8 @@ export class Audio {
   shot(d: number, pan: number) { if (this.c) this.count("tiro", this.play("tiros", this.shots, 0.62 / (1 + (d / 42) ** 1.15), pan, 16000 / (1 + (d / 55) ** 1.5), 0.18 + (0.9 * d) / (d + 130), { delay: Math.min(0.9, d / 340) })); }
   cannon(d: number, pan: number, burst = false) { if (this.c) this.count(burst ? "granada" : "canhão", this.play("canhoes", burst ? this.bursts : this.guns, (burst ? 1.35 : 1.6) / (1 + (d / 120) ** 1.1), pan, 15000 / (1 + (d / 90) ** 1.4), 0.25 + (0.9 * d) / (d + 160), { delay: Math.min(1.6, d / 340), big: true, rate: 0.94 + Math.random() * 0.1 })); }
   clash(d: number, pan: number) { if (Math.random() < 0.7) this.steelAt(d, pan); }
+  /** Peça de madeira que se quebra; `f`: força do golpe. */
+  crack(d: number, pan: number, f: number) { if (this.c && this.timber.length) this.count("madeira", this.play("canhoes", this.timber, (0.3 + 0.5 * f) / (1 + (d / 30) ** 1.2), pan, 13000 / (1 + d / 80), 0.12, { delay: Math.min(0.5, d / 340) })); }
   private steelAt(d: number, pan: number) { if (this.c) this.count("aço", this.play("aco", this.steel, 0.2 / (1 + d / 22), pan, 12000 / (1 + d / 60), 0.15)); }
   /** Voz de um soldado; `seed` dá a cada homem o seu timbre. */
   voice(k: Voice, side: number, d: number, pan: number, seed: number): boolean {

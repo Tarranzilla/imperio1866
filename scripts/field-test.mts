@@ -34,7 +34,7 @@ const inside = (s: Sim, m: { x: number; z: number }) => s.ter.dig[s.ter.idx(m.x,
 }
 { // entregadores
   const s = calm(), c = s.cos[5], t = vala(s, 250, 285, 24); s.occupy(c, t); const sp = s.supply[0]; const b = sp.place({ x: 250, z: 286.95, face: Math.PI, trench: t, ok: true } as never)!; run(s, 25); b.n = 600; for (const m of c.men) m.ammo = 5; let walk = 0; const t0 = s.t; let full = 0;
-  run(s, 120, () => { for (const m of c.men) if (m.act === "take" || m.box) walk++; if (!full && c.men.every((m) => m.ammo >= 15)) full = s.t - t0; });
+  run(s, 120, () => { for (const m of c.men) if ((m.act === "take" && !m.off) || m.box) walk++; if (!full && c.men.every((m) => m.ammo >= 15)) full = s.t - t0; });
   say(sp.given > 200 && walk < 200, `entregadores: ${sp.given} cartuchos na mão de ${c.men.filter((m) => m.ammo >= 15).length}/${c.men.length} homens em ${full.toFixed(0)} s; passos de soldado indo à caixa: ${walk}`);
   for (const r of sp.runners) r.s.st = "dead"; for (const m of c.men) m.ammo = 0; run(s, 60); say(c.men.filter((m) => m.ammo > 10).length > 12, `sem entregador: ${c.men.filter((m) => m.ammo === AMMO).length} foram buscar sozinhos`);
 }

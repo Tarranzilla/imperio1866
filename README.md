@@ -10,7 +10,7 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
 - `lib/sim/`: simulação pura, sem Three.js, roda também no Node
   - `terrain.ts`: relevo, mata, estero, linha de visada (`vis`), rotas (`flow`), trincheiras, fumaça
   - `sim.ts`: ordens, companhias, soldados, tiro, baioneta, moral. `ARMS` concentra o equilíbrio das armas
-  - `medics.ts`: padioleiros, hospital e recuperação dos feridos
+  - `medics.ts`: padioleiros, hospital e recuperação dos feridos. São atingidos como qualquer um; `risk` mede o perigo de um lugar, `wary` decide seguir, abrigar-se ou desistir, e `RESERVE` é quantos padioleiros mortos cada lado repõe
   - `plan.ts`: traçado de trincheiras e caixas (engate, junção, frente). Serve ao desenho azul e à ordem
   - `supply.ts`: paiol, caixas de munição e carregadores e entregadores. `AMMO`, `LOAD` e `CAP` regulam a munição
   - `artillery.ts`: canhões, trajetória, explosões, guarnição. `GUN` e `CHARGES` regulam carga, alcance e velocidade
@@ -22,6 +22,7 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
   - `commander.ts`: comandante inimigo (planos e reações)
   - comando (em `sim.ts`): `LEAD` regula quando um sargento assume e a chamada do capitão; `mood` explica a moral; `after` guarda ordens na fila
 - `lib/render/`: terreno, vegetação, esqueleto dos soldados, efeitos, som, câmera e comandos
+  - `firelight.ts`: luz do fogo. Junta tudo o que arde em grupos e reparte as luzes da cena entre os que mais aparecem; `FIRES` é quantas luzes há em cada nível gráfico
   - `layers.ts`: trajetórias dos tiros, sangue, escudos de proteção, padiolas
   - `tracks.ts`: chão pisado, pegadas e sangue permanente
   - `fallen.ts`: corpos no campo (detalhados perto, simplificados longe) e o limite
@@ -54,6 +55,10 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
     node scripts/cavalry-test.mts # carga, apear, canhão tomado e recrutado, faixas de quem volta do hospital
     node scripts/modes-test.mts   # fim sem reforços, Batalha Infinita, tiro em quem rasteja, cavalaria longe das valas
     node scripts/life-test.mts    # um dia inteiro de sono e comida, barracas, noite, área de tiro e canhão tomado
+    node scripts/ragdoll-test.mts # queda, limites das juntas, pilha de corpos, valas e custo por quadro
+    node scripts/homes-test.mts   # trincheira que se mobilia, convívio e lugares de dormir
+    node scripts/medic-test.mts   # médicos sob fogo, recusas e abrigo, e a construção numa partida real
+    node scripts/ruin-test.mts    # peças sob canhão e fogo, e o voo dos destroços
     node scripts/band-test.mts    # quantos fogem com e sem música, alcance, músicos caídos, banda que não combate
 
 ## Ordens, sons e posições
@@ -82,3 +87,20 @@ O nível fica em `lib/render/detail.ts` (`LOD`, com `hi` para médio ou alto e `
   - viram a cabeça para o perigo ou para o inimigo, e olham em volta quando parados;
   - tremem sob fogo, ofegam cansados e se inclinam na ladeira;
   - erguem o fuzil na água e protegem o rosto do calor do fogo.
+
+### Mortos e pilhas de corpos
+
+- `lib/render/ragdoll.ts`: cada corpo são 18 pontos ligados por distâncias (Verlet), sem motor de física externo. As juntas são ângulos: cones no ombro, no quadril, no pescoço e na cintura, dobradiças no joelho e no cotovelo. Perto do limite, um freio cresce aos poucos (`LIMIT`, `BRAKE`), e uma tensão leve puxa para a postura neutra (`TONE`). Os músculos seguram a pose por um instante depois do golpe e cedem (`HOLD`, `grip`). O corpo parte da pose em que o soldado estava e cai para o lado do golpe.
+- O corpo colide consigo mesmo (`CAPS`, `PAIRS`): tronco, cabeça, braços e pernas são cápsulas com a grossura do modelo. Uma vez por passo se escolhem os pares próximos, e só eles são resolvidos.
+- Parado, o corpo congela, deixa de custar conta e vira relevo (`Pile`). Os próximos caem sobre ele, e quem está vivo sobe ao passar por cima. Explosão ou chão que cede acordam o corpo.
+- É só visual: a simulação continua igual com ou sem os ragdolls.
+
+## Vida na trincheira
+
+- `lib/sim/homes.ts`: cada vala conta o tempo de sossego com gente dentro. De tempos em tempos, um soldado de folga faz mais uma peça, no máximo de 3 a 10 conforme o comprimento. O plano é sorteado por vala.
+- A alcova é cavada de verdade: vira parte da vala e protege. As outras peças são desmanchadas por explosões, fogo ou escavação por cima.
+- `nook` e `level` escolhem onde dormir: cama feita pela tropa, deitado ao comprido se o fundo for plano e estiver livre, ou sentado contra a parede.
+- `lib/render/homes.ts` desenha as peças, uma malha por tipo.
+- Cada peça tem resistência (`hp`), fogo (`fire`), carvão (`char`) e ruína (`rot`). Granada que acerta despedaça a peça (`struck`, `smash`); estouro ao lado e metralha a avariam (`hurt`). Tiro amigo passa por cima.
+- Pano e madeira pegam fogo por estouro, por brasa ou pelo mato (`light`, `blaze`). O pano se solta primeiro, a armação vira carvão, fica de pé por 45 a 135 segundos e desaba. Quem está dentro sai, e a tropa refaz a peça depois.
+- `lib/render/shards.ts` quebra a peça nas suas próprias partes: tábuas e estacas lascadas, trapos, pedras. São no máximo 800 pedaços de cada forma; os mais antigos dão lugar aos novos.

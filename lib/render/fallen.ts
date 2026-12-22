@@ -5,26 +5,28 @@ type Src = { im: THREE.InstancedMesh; a: Float32Array };
 /** Peças por homem, na ordem de `Soldiers.body()`: só as sete primeiras são da farda. */
 export const MUL = [1, 1, 1, 2, 2, 2, 2, 1, 2, 1, 1, 1, 5, 1, 4];
 const OFF = MUL.map((_, k) => MUL.slice(0, k).reduce((a, b) => a + b, 0)), N = MUL.reduce((a, b) => a + b, 0), NEAR = 48, DETAIL = 320;
-interface Body { k: number; u: number; m: Float32Array; c: Float32Array; tile: number; out: boolean }
+interface Body { k: number; u: number; m: Float32Array; c: Float32Array; tile: number; out: boolean; tag: number; g: number }
 export interface Cloth { coat: number; trim: number; leg: number; belt: number; boot: number }
 
 /** Corpos que ficam no campo depois que a vaga do morto foi ocupada. Perto da câmera, o modelo inteiro; longe, uma figura simples fundida por quadra. */
 export class Fallen {
-  group = new THREE.Group(); limit = 1000; private all: Body[] = []; private head = 0; private tiles: Body[][] = Array.from({ length: TILES }, () => []); private baked: (THREE.Mesh | null)[] = new Array(TILES).fill(null); private stale = new Set<number>(); private pools = new Map<number, { im: THREE.InstancedMesh[]; cap: number }>(); private near = new Set<number>();
+  group = new THREE.Group(); limit = 1000; /** O corpo saiu do campo: a pilha perde o relevo dele. */ off: (tag: number) => void = () => {}; private all: Body[] = []; private head = 0; private tiles: Body[][] = Array.from({ length: TILES }, () => []); private baked: (THREE.Mesh | null)[] = new Array(TILES).fill(null); private stale = new Set<number>(); private pools = new Map<number, { im: THREE.InstancedMesh[]; cap: number }>(); private near = new Set<number>();
   private at = new THREE.Vector3(1e9, 0, 0); private dirty = false; private clock = 0; private mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); private low = new Map<number, THREE.BufferGeometry[]>(); private src: (u: number) => Src[]; private cloth: readonly Cloth[];
   constructor(src: (u: number) => Src[], cloth: readonly Cloth[]) { this.src = src; this.cloth = cloth; }
   get count() { return this.all.length - this.head; }
   /** O nível gráfico mudou: os corpos perto da câmera passam a usar as malhas novas dos soldados. */
   regeo() { for (const [u, p] of this.pools) this.src(u).forEach((s, k) => { p.im[k].geometry = s.im.geometry; }); }
 
-  add(u: number, j: number, i: number, tone = 1) {
+  add(u: number, j: number, i: number, tone: number, tag: number, at: (x: number, z: number) => number) {
     const from = this.src(u), m = new Float32Array(N * 16), c = new Float32Array(9).fill(1); from.forEach((p, k) => { const s = (k < 7 ? j : i) * MUL[k]; m.set(p.a.subarray(s * 16, (s + MUL[k]) * 16), OFF[k] * 16); });
     const hc = from[7].im.instanceColor, dc = from[8].im.instanceColor; if (hc && dc) { c.set((hc.array as Float32Array).subarray(i * 3, i * 3 + 3), 0); c.set((dc.array as Float32Array).subarray(i * 6, i * 6 + 6), 3); }
-    const b: Body = { k: tone, u, m, c, tile: tileOf(m[12], m[14]), out: false }; this.all.push(b); this.tiles[b.tile].push(b); this.stale.add(b.tile); this.dirty = true;
+    const b: Body = { k: tone, u, m, c, tile: tileOf(m[12], m[14]), out: false, tag, g: at(m[12], m[14]) }; this.all.push(b); this.tiles[b.tile].push(b); this.stale.add(b.tile); this.dirty = true;
   }
+  /** O chão cedeu ou subiu embaixo deles. */
+  refit(tiles: Set<number>, at: (x: number, z: number) => number) { for (const i of tiles) for (const b of this.tiles[i] ?? []) { const g = at(b.m[12], b.m[14]), d = g - b.g; if (Math.abs(d) < 0.02) continue; b.g = g; for (let k = 13; k < N * 16; k += 16) b.m[k] += d; this.stale.add(i); this.dirty = true; } }
   /** `others`: mortos ainda desenhados como soldados; também contam no limite. */
   private trim(others: number) {
-    while (this.limit && this.count > Math.max(0, this.limit - others)) { const b = this.all[this.head++], L = this.tiles[b.tile]; L.splice(L.indexOf(b), 1); this.stale.add(b.tile); this.dirty = true; }
+    while (this.limit && this.count > Math.max(0, this.limit - others)) { const b = this.all[this.head++], L = this.tiles[b.tile]; L.splice(L.indexOf(b), 1); this.stale.add(b.tile); this.dirty = true; this.off(b.tag); }
     if (this.head > 500) { this.all.splice(0, this.head); this.head = 0; }
   }
   update(cam: THREE.Vector3, dt: number, others: number) {
