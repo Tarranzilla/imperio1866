@@ -16,7 +16,7 @@ const run = (s: Sim, t: number, f?: () => void) => { const e = s.t + t; while (s
   const s = empty(2), g = s.art.guns[0], P = { x: 244, z: 150 }, at: number[] = []; let booms = 0, duds = 0, skips = 0; s.art.bombard(g, P.x, P.z); s.art.cease(s.art.guns[1]);
   run(s, 300, () => { for (const e of s.events) if (e.k === "boom") { booms++; at.push(Math.hypot(e.x - P.x, e.z - P.z)); } else if (e.k === "dud") duds++; else if (e.k === "skip") skips++; });
   at.sort((a, b) => a - b); console.log(`      ${g.fired} tiros em 5 min, ${booms} explosões, ${skips} ricochetes, ${duds} falhas; metade cai a menos de ${at[at.length >> 1]?.toFixed(1)} m`);
-  ok(g.fired >= 9 && g.fired <= 15, "cadência de dois a três tiros por minuto"); ok(at[at.length >> 1] < 14, "metade dos tiros a menos de 14 m do alvo");
+  ok(g.fired >= 6 && g.fired <= 9, "cadência de um tiro e meio por minuto, com sinal do chefe"); ok(at[at.length >> 1] < 14, "metade dos tiros a menos de 14 m do alvo");
   ok(s.ter.scar.some((v) => v > 0.8), "o chão fica revolvido");
 }
 { // cratera e trincheira

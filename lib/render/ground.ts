@@ -1,9 +1,12 @@
+import { LOD } from "./detail";
+import { Relevo } from "./relevo";
+import { Agua, REFLEXO } from "./agua";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { Sky } from "three/addons/objects/Sky.js";
 import { D, GD, GW, W, esteroZ, woodDensity, type Terrain } from "../sim/terrain";
-import { clamp, fbm, smooth, Rng } from "../sim/rng";
+import { clamp, fbm, noise as ruido, smooth, Rng } from "../sim/rng";
 import type { Wear } from "./tracks";
+import { FD, FW } from "../sim/wild";
 
 /** Terra batida do acampamento: mancha irregular, gasta no meio e rala nas bordas. Some antes do limite do mapa. */
 function camp(x: number, z: number) {
@@ -31,17 +34,50 @@ export function noiseTexture(n = 256) {
   return t;
 }
 
+/** Miudezas do chão, 2,6 m por repetição: R palha e capim deitado, G torrões, B seixos, A gretas de barro seco. */
+export function soloTex(n = 512) {
+  const out = new Uint8Array(n * n * 4), r = new Rng(91), c = document.createElement("canvas"); c.width = c.height = n; const g = c.getContext("2d", { willReadFrequently: true })!, pega = (ch: number) => { const d = g.getImageData(0, 0, n, n).data; for (let i = 0; i < n * n; i++) out[i * 4 + ch] = d[i * 4]; }, volta = (x: number, y: number, m: number, f: (x: number, y: number) => void) => { for (const a of [0, -n, n]) for (const b of [0, -n, n]) if (x + a > -m && x + a < n + m && y + b > -m && y + b < n + m) f(x + a, y + b); };
+  g.fillStyle = "#565656"; g.fillRect(0, 0, n, n); g.lineCap = "round";
+  for (let i = 0; i < 5200; i++) { const a = r.range(0, 6.283), l = r.range(9, 34), v = Math.round(clamp(60 + (i / 5200) * 90 + r.range(-55, 75), 0, 255)), k = r.range(-6, 6); g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = r.range(0.8, 2.4); volta(r.range(0, n), r.range(0, n), 40, (x, y) => { g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 - Math.sin(a) * k, y + Math.sin(a) * l * 0.5 + Math.cos(a) * k, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }); } pega(0);
+  g.fillStyle = "#000"; g.fillRect(0, 0, n, n); for (let i = 0; i < 300; i++) { const q = 1.6 + r.next() ** 3 * 9, e = r.range(0.65, 1), a = r.range(0, 3.14), v = Math.round(r.range(150, 255)); volta(r.range(0, n), r.range(0, n), 14, (x, y) => { const s = g.createRadialGradient(x - q * 0.25, y - q * 0.3, 0, x, y, q); s.addColorStop(0, `rgb(${v},${v},${v})`); s.addColorStop(0.8, `rgb(${(v * 0.7) | 0},0,0)`); s.addColorStop(1, "rgb(0,0,0)"); g.fillStyle = s; g.beginPath(); g.ellipse(x, y, q, q * e, a, 0, 6.3); g.fill(); }); } pega(2);
+  // torrões e gretas: distância aos pontos mais próximos, em três tamanhos
+  const cel = (m: number) => { const P = Float32Array.from({ length: m * m * 2 }, () => r.next()); return (x: number, y: number) => { const X = (x / n) * m, Y = (y / n) * m, xi = X | 0, yi = Y | 0; let a = 9, b = 9; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const k = (((yi + q + m) % m) * m + ((xi + p + m) % m)) * 2, d = Math.hypot(xi + p + P[k] - X, yi + q + P[k + 1] - Y); if (d < a) { b = a; a = d; } else if (d < b) b = d; } return [a, b]; }; }, A = cel(9), B = cel(22), E = cel(52), F = cel(7);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const [a] = A(x, y), [b] = B(x, y), [e] = E(x, y), [p, q] = F(x, y), i = (y * n + x) * 4; out[i + 1] = clamp((1 - a) * 0.42 + (1 - b) * 0.36 + (1 - e) * 0.3 - 0.06, 0, 1) * 255; out[i + 3] = smooth(0, 0.09, q - p) * 255; }
+  const t = new THREE.DataTexture(out, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+}
+
+let mapa: THREE.DataTexture | null = null;
+/** Manchas do campo: um desenho único do tamanho do mundo, sem ladrilho. R relva e palha, G touceiras secas, B areia, A regiões de cor. */
+export function manchas(n = 640) {
+  if (mapa) return mapa; const d = new Uint8Array(n * n * 4), e = 2040 / n, c = (v: number, k: number) => clamp((v - 0.5) * k + 0.5, 0, 1) * 255;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = i * e, z = j * e, u = x + (ruido(x / 47 + 9, z / 47) - 0.5) * 34, v = z + (ruido(x / 47, z / 47 + 31) - 0.5) * 34, o = (j * n + i) * 4; // as manchas são torcidas, para não sair tudo redondo
+    d[o] = c(fbm(u / 58 + 3, v / 44 + 7, 4), 1.9); d[o + 1] = c(fbm(u / 17 + 80, v / 23 + 11, 3), 1.8); d[o + 2] = c(fbm(u / 34 + 150, v / 27 + 60, 4), 1.9); d[o + 3] = c(fbm(x / 170 + 21, z / 140 + 90, 3), 2.1);
+  }
+  mapa = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); mapa.magFilter = THREE.LinearFilter; mapa.minFilter = THREE.LinearMipmapLinearFilter; mapa.generateMipmaps = true; mapa.anisotropy = 4; mapa.needsUpdate = true; return mapa;
+}
+/** `n` é o mapa de `manchas()`. */
 export const GRASS_GLSL = /* glsl */ `
+vec2 mundo(vec2 w){ return (w+760.)/2040.; }
 vec3 grassTint(vec2 w, sampler2D n){
-  float a = texture2D(n, vec2(.8*w.x-.6*w.y,.6*w.x+.8*w.y)*.0041).r, b = texture2D(n, vec2(.3*w.x+.95*w.y,-.95*w.x+.3*w.y)*.013).g;
-  vec3 c = mix(vec3(.125,.155,.05), vec3(.29,.265,.1), smoothstep(.25,.75,a));
-  return mix(c, vec3(.38,.32,.15), smoothstep(.5,.9,b)*.5);
+  vec4 m = texture2D(n, mundo(w));
+  vec3 c = mix(vec3(.125,.155,.05), vec3(.29,.265,.1), smoothstep(.2,.8,m.r+(m.a-.5)*.45));
+  c *= mix(vec3(.86,1.04,.92), vec3(1.12,.97,.95), m.a);
+  return mix(c, vec3(.38,.32,.15), smoothstep(.5,.95,m.g)*.5);
 }`;
+/** Textura embaralhada: cada trecho de uma malha de triângulos lê outro pedaço da figura, com outro giro e outro tamanho. Assim ela nunca se repete. */
+const SOLTA = /* glsl */ `
+vec3 sorte(vec2 c){ uvec2 q=uvec2(ivec2(c)+32768); uint h=q.x*374761393u+q.y*668265263u; h=(h^(h>>13u))*1274126177u; h^=h>>16u; return vec3(float(h&1023u),float((h>>10u)&1023u),float((h>>20u)&1023u))/1023.; }
+vec4 peca(sampler2D t, vec2 uv, vec2 c, vec2 dx, vec2 dy){ vec3 r=sorte(c); float a=r.z*6.2832, k=.82+.4*fract(r.x*7.3+r.y*3.1); mat2 M=mat2(cos(a),sin(a),-sin(a),cos(a))*k; return textureGrad(t, M*uv+r.xy, M*dx, M*dy); }
+vec4 solta(sampler2D t, vec2 uv, float n){
+  vec2 s=mat2(1.,0.,-.57735,1.1547)*uv*n, b=floor(s), f=fract(s), dx=dFdx(uv), dy=dFdy(uv); float z=1.-f.x-f.y, q=step(z,0.);
+  vec3 w=mix(vec3(z,f.y,f.x), vec3(-z,1.-f.y,1.-f.x), q); w*=w; w*=w; w/=w.x+w.y+w.z; vec4 o=vec4(0.); float p=0.;
+  if(w.x>.03){ o+=w.x*peca(t,uv,b+q,dx,dy); p+=w.x; } if(w.y>.03){ o+=w.y*peca(t,uv,b+vec2(q,1.-q),dx,dy); p+=w.y; } if(w.z>.03){ o+=w.z*peca(t,uv,b+vec2(1.-q,q),dx,dy); p+=w.z; }
+  return o/p; }`;
 
 export class Ground {
-  mesh: THREE.Mesh; group = new THREE.Group(); water: THREE.Mesh; private ter: Terrain; private pos: THREE.BufferAttribute; private nor: THREE.BufferAttribute; private spl: THREE.BufferAttribute;
-  private waterN: THREE.Texture;
-  private wear: Wear;
+  mesh: THREE.Mesh; group = new THREE.Group(); agua: Agua; private ter: Terrain; private pos: THREE.BufferAttribute; private nor: THREE.BufferAttribute; private spl: THREE.BufferAttribute;
+  private wear: Wear; private cav: THREE.BufferAttribute; private relevo: Relevo; /** Calor do fogo no chão: R arde agora, G brasa que esfria. */ calor: { value: THREE.Texture | null } = { value: null };
   constructor(ter: Terrain, noise: THREE.Texture, wear: Wear) {
     this.ter = ter; this.wear = wear;
     const n = GW * GD, p = new Float32Array(n * 3), nr = new Float32Array(n * 3), sp = new Float32Array(n * 4), idx = new Uint32Array(W * D * 6);
@@ -53,20 +89,16 @@ export class Ground {
     for (let z = 0, k = 0; z < D; z++) for (let x = 0; x < W; x++) { const i = z * GW + x; idx[k++] = i; idx[k++] = i + GW; idx[k++] = i + 1; idx[k++] = i + 1; idx[k++] = i + GW; idx[k++] = i + GW + 1; }
     const g = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(p, 3); this.nor = new THREE.BufferAttribute(nr, 3); this.spl = new THREE.BufferAttribute(sp, 4);
-    g.setAttribute("position", this.pos); g.setAttribute("normal", this.nor); g.setAttribute("splat", this.spl); g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.setAttribute("position", this.pos); g.setAttribute("normal", this.nor); g.setAttribute("splat", this.spl); const ib = new THREE.BufferAttribute(idx, 1); g.setIndex(ib); this.cav = new THREE.BufferAttribute(new Float32Array(n), 1); g.setAttribute("cav", this.cav);
     for (let i = 0; i < n; i++) this.normal(i);
-    const mat = groundMaterial(noise, wear.tex);
-    this.mesh = new THREE.Mesh(g, mat); this.mesh.receiveShadow = true; this.group.add(this.mesh);
-    this.group.add(this.outskirts(mat));
-
-    this.waterN = noise.clone(); this.waterN.needsUpdate = true; this.waterN.repeat.set(160, 160);
-    const wm = new THREE.MeshStandardMaterial({ color: 0x3d4327, roughness: 0.16, metalness: 0.1, transparent: true, opacity: 0.86, bumpMap: this.waterN, bumpScale: 0.6 });
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), wm); this.water.rotation.x = -Math.PI / 2; this.water.position.set(W / 2, -0.02, D / 2); this.water.receiveShadow = true;
-    this.group.add(this.water);
+    const mat = groundMaterial(noise, wear.tex, this.calor);
+    this.mesh = new THREE.Mesh(g, mat); this.mesh.castShadow = this.mesh.receiveShadow = true; this.group.add(this.mesh);
+    this.group.add(this.outskirts(mat)); this.relevo = new Relevo(ter, { spl: this.spl, cav: this.cav, idx: ib, group: this.group, mat });
+    this.agua = new Agua(ter, noise); this.group.add(this.agua.mesh); this.group.traverse((o) => { if (o !== this.agua.mesh) o.layers.enable(REFLEXO); });
   }
   private normal(i: number) {
     const H = this.ter.H, x = i % GW, z = (i / GW) | 0, l = H[x ? i - 1 : i], r = H[x < W ? i + 1 : i], u = H[z ? i - GW : i], d = H[z < D ? i + GW : i];
-    const nx = (l - r) / 2, nz = (u - d) / 2, L = Math.hypot(nx, 1, nz); this.nor.setXYZ(i, nx / L, 1 / L, nz / L);
+    const nx = (l - r) / 2, nz = (u - d) / 2, L = Math.hypot(nx, 1, nz); this.nor.setXYZ(i, nx / L, 1 / L, nz / L); this.cav.setX(i, (l + r + u + d) / 4 - H[i]); // fundo de buraco: positivo
   }
   private outskirts(mat: THREE.Material) {
     const xs: number[] = [], zs: number[] = []; const line = (a: number[], N: number) => { for (let v = -760; v < 0; v += 40) a.push(v); for (const v of [-24, -12, -4]) a.push(v); for (let v = 0; v <= N; v += 2) a.push(v); for (const v of [4, 12, 24]) a.push(N + v); for (let v = N + 40; v <= N + 760; v += 40) a.push(v); };
@@ -82,64 +114,78 @@ export class Ground {
     }
     const Q = xs.length;
     for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < Q - 1; i++) { if (xs[i] >= 0 && xs[i + 1] <= W && zs[j] >= 0 && zs[j + 1] <= D) continue; const a = j * Q + i; id.push(a, a + Q, a + 1, a + 1, a + Q, a + Q + 1); }
-    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("splat", new THREE.Float32BufferAttribute(s, 4)); g.setIndex(id); g.computeVertexNormals();
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("splat", new THREE.Float32BufferAttribute(s, 4)); g.setAttribute("cav", new THREE.Float32BufferAttribute(new Float32Array(p.length / 3), 1)); g.setIndex(id); g.computeVertexNormals();
     const gn = g.attributes.normal; for (let i = 0; i < p.length / 3; i++) { const x = p[i * 3], z = p[i * 3 + 2]; if (x >= 0 && x <= W && z >= 0 && z <= D) { const b = z * GW + x; gn.setXYZ(i, this.nor.getX(b), this.nor.getY(b), this.nor.getZ(b)); } } // mesma luz dos dois lados da emenda
-    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m;
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; return m;
   }
-  update(t: number) {
-    this.waterN.offset.set(t * 0.012, t * 0.007);
-    const q = this.ter.dirty; if (!q.length) return;
+  private lume: Uint8Array | null = null; private bra = new Map<number, number>(); private lumeT = 0;
+  /** Leva o fogo do capim para o chão: o que arde agora e a brasa que demora a apagar. */
+  fogo(w: { burning: number[]; fresh: number[]; heat: Float32Array }, dt: number) {
+    for (const i of w.fresh) this.bra.set(i, 1); if (!w.burning.length && !this.bra.size) return; if ((this.lumeT += dt) < 0.25) return; const e = this.lumeT; this.lumeT = 0;
+    if (!this.lume) { this.lume = new Uint8Array(FW * FD * 4); const t = new THREE.DataTexture(this.lume, FW, FD); t.magFilter = t.minFilter = THREE.LinearFilter; this.calor.value = t; }
+    const L = this.lume; for (const i of w.burning) { L[i * 4] = Math.min(1, w.heat[i] / 5) * 255; L[i * 4 + 1] = Math.min(255, L[i * 4 + 1] + e * 40); } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
+  }
+  get finos() { return this.relevo.count; }
+  update(t: number, dt: number, fx: number, fz: number) {
+    this.muda(); this.relevo.update(dt, fx, fz);
+    this.agua.update(t, dt);
+  }
+  private muda() {
+    const q = this.ter.dirty; if (!q.length) return; for (const i of q) { this.relevo.mudou(i); this.agua.mudou(i); }
     const near = new Set<number>(); let lo = 1e9, hi = 0;
     for (const i of q) { this.pos.setY(i, this.ter.H[i]); this.spl.setZ(i, Math.min(1, Math.max(Math.abs(this.ter.dig[i]) * 2.5, this.ter.scar[i]))); this.wear.soil(this.ter, i); for (const j of [i, i - 1, i + 1, i - GW, i + GW]) near.add(j); lo = Math.min(lo, i); hi = Math.max(hi, i); }
     for (const i of near) if (i >= 0 && i < GW * GD) this.normal(i);
     q.length = 0; lo = Math.max(0, lo - GW); hi = Math.min(GW * GD - 1, hi + GW);
-    for (const a of [this.pos, this.nor, this.spl]) { a.clearUpdateRanges(); a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize); a.needsUpdate = true; }
+    for (const a of [this.pos, this.nor, this.spl, this.cav]) { a.clearUpdateRanges(); a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize); a.needsUpdate = true; }
   }
 }
 
-function groundMaterial(noise: THREE.Texture, wear: THREE.Texture) {
+function groundMaterial(noise: THREE.Texture, wear: THREE.Texture, calor: { value: THREE.Texture | null }) {
+  const solo = soloTex();
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uN = { value: noise }; s.uniforms.uW = { value: wear };
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 splat; varying vec4 vS; varying vec3 vW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvS=splat; vW=position;");
+    s.uniforms.uN = { value: noise }; s.uniforms.uW = { value: wear }; s.uniforms.uD = { value: solo }; s.uniforms.uQ = calor; s.uniforms.uM = { value: manchas() };
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 splat; attribute float cav; varying vec4 vS; varying vec3 vW; varying float vC;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvS=splat; vW=position; vC=cav;");
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform sampler2D uN, uW; varying vec4 vS; varying vec3 vW;${GRASS_GLSL}`)
+      .replace("#include <common>", `#include <common>\nuniform sampler2D uN, uW, uD, uQ, uM; varying vec4 vS; varying vec3 vW; varying float vC;${GRASS_GLSL}${SOLTA}`)
       .replace("#include <map_fragment>", /* glsl */ `
         vec2 w = vW.xz; mat2 R1 = mat2(.82,.57,-.57,.82), R2 = mat2(.34,-.94,.94,.34);
-        vec4 f = mix(texture2D(uN, R1*w*.093), texture2D(uN, R2*w*.041), .42), mF = mix(texture2D(uN, R2*w*.019), texture2D(uN, R1*w*.0071), .5), g2 = texture2D(uN, R2*w*.61);
+        vec4 mF = texture2D(uM, mundo(w)), mG = texture2D(uM, 1.-mundo(w).yx); mF = vec4(mG.g*.5+mG.r*.5, mG.b, mF.b, mF.a);
+        vec4 f0 = ${LOD.hi ? "solta(uN, w*.093, 2.)" : "texture2D(uN, R1*w*.093+mG.rg*.3)"}, f = mix(f0, vec4(mG.g, mG.a, mG.b, mG.r), .25), g2 = ${LOD.hi ? "solta(uN, w*.61, 1.5)" : "texture2D(uN, R2*w*.61+mG.rg*.9)"};
         f = clamp((f-.5)*1.45+.5, 0., 1.);
-        vec3 col = grassTint(w, uN) * (.5 + .7*f.r + .3*g2.b);
+        vec4 dt = solta(uD, w*.385, 2.2);
+        float terra = 0.; // quanto do chão está sem relva
+        vec3 col = grassTint(w, uM) * (.5 + .7*f.r + .3*g2.b) * (.62 + .8*dt.r);
         // baixadas verdes, altos de palha: o relevo se lê de cima
         col *= mix(vec3(.72,.86,.66), vec3(1.22,1.12,1.02), smoothstep(.6, 5.5, vW.y));
         vec3 sand = vec3(.43,.335,.205)*(.72+.5*f.g);
-        col = mix(col, sand, smoothstep(.6,.78, mF.b*.7 + f.g*.3) * .7);
-        col = mix(col, vec3(.105,.085,.045)*(.55+.9*g2.r), smoothstep(.15,.7, vS.y + (mF.r-.5)*.35));
-        col = mix(col, sand*.9, smoothstep(.22,.85, vS.w + (mF.g-.5)*.4*step(.01,vS.w) + (f.r-.5)*.35*step(.01,vS.w)));
-        col = mix(col, vec3(.135,.105,.065)*(.6+.8*f.b), smoothstep(.25,.8, vS.x + (f.r-.5)*.35));
-        col = mix(col, vec3(.265,.165,.095)*(.55+.9*g2.g), smoothstep(.1,.6, vS.z + (g2.b-.5)*.3));
-        vec2 wuv = w/vec2(520.,400.); if(wuv.x>0.&&wuv.y>0.&&wuv.x<1.&&wuv.y<1.){ vec4 wr=texture2D(uW,wuv);
-          float tr=smoothstep(.1,.85,wr.r+(f.g-.5)*.25*step(.02,wr.r)); col=mix(col, mix(vec3(.25,.18,.105),vec3(.12,.09,.055),clamp(vS.x*1.4,0.,1.))*(.6+.7*g2.r), tr*.72);
-          float bu=smoothstep(.12,.55,wr.g+(f.r-.5)*.5*step(.02,wr.g)+(g2.b-.5)*.2*step(.02,wr.g)); col=mix(col, mix(vec3(.02,.017,.015),vec3(.085,.08,.075),smoothstep(.4,.85,f.b*.75+mF.r*.25))*(.8+.4*g2.g), bu*.92);
+        sand *= .72+.55*dt.g; float ka = smoothstep(.64,.82, mF.b*.7 + f.g*.3 + (dt.g-.5)*.16) * .7; col = mix(col, sand, ka); terra = max(terra, ka);
+        col = mix(col, vec3(.105,.085,.045)*(.55+.9*g2.r), smoothstep(.15,.7, vS.y + (mF.r-.5)*.35 + (dt.r-.4)*.25)); // folhiço da mata
+        float kc = smoothstep(.22,.85, vS.w + (mF.g-.5)*.4*step(.01,vS.w) + (f.r-.5)*.35*step(.01,vS.w)); col = mix(col, sand*.9, kc); terra = max(terra, kc);
+        float km = smoothstep(.25,.8, vS.x + (f.r-.5)*.35 + (dt.g-.5)*.25); vec3 barro = vec3(.135,.105,.065)*(.6+.8*f.b)*(.65+.6*dt.g); barro *= mix(1., .45+.55*dt.a, smoothstep(.25,.7,vW.y)*.8); col = mix(col, barro, km); terra = max(terra, km); // longe da água, o barro greta
+        // terra aberta: camada escura em cima, subsolo avermelhado, argila clara no fundo
+        float kz = smoothstep(.1,.6, vS.z + (g2.b-.5)*.3 + (dt.g-.5)*.4*step(.02,vS.z)); vec3 aberta = mix(vec3(.265,.165,.095), vec3(.36,.26,.17), smoothstep(.0,.12,vC + (g2.r-.5)*.12)); aberta = mix(aberta, vec3(.15,.1,.06), smoothstep(-.01,-.07,vC)*.7);
+        aberta *= (.42+1.05*dt.g)*(.75+.5*g2.g); aberta = mix(aberta, vec3(.4,.35,.28)*(.6+.6*dt.b), smoothstep(.42,.7,dt.b)*.4); col = mix(col, aberta, kz); terra = max(terra, kz);
+        float queima = 0.; vec2 wuv = w/vec2(520.,400.); if(wuv.x>0.&&wuv.y>0.&&wuv.x<1.&&wuv.y<1.){ vec4 wr=texture2D(uW,wuv);
+          float tr=smoothstep(.1,.85,wr.r+(f.g-.5)*.25*step(.02,wr.r)); col=mix(col, mix(vec3(.25,.18,.105),vec3(.12,.09,.055),clamp(vS.x*1.4,0.,1.))*(.6+.7*g2.r)*(.6+.8*dt.g), tr*.72); terra = max(terra, tr*.8);
+          float bu=smoothstep(.12,.55,wr.g+(f.r-.5)*.5*step(.02,wr.g)+(g2.b-.5)*.2*step(.02,wr.g)); col=mix(col, mix(vec3(.02,.017,.015),vec3(.085,.08,.075),smoothstep(.4,.85,f.b*.75+mF.r*.25))*(.8+.4*g2.g)*(.55+.9*dt.r), bu*.92); queima = bu;
           col*=1.-.75*smoothstep(.05,.8,wr.a+(g2.r-.5)*.3*step(.02,wr.a)); }
         col *= mix(1., .45, smoothstep(0., -.9, vW.y - .05) * step(.2, vS.x)) ;
+        col *= 1. - clamp(vC*2.4, 0., .5)*step(.02,vS.z) + clamp(-vC*1.4, 0., .22);
+        float molhado = smoothstep(.34, .03, vW.y + (f.r-.5)*.12) * max(terra, .35); col *= mix(1., .5, molhado); // faixa úmida junto da água
         diffuseColor.rgb = col;`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, .45, smoothstep(.5,1.,vS.x)*.8);")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(roughness, .45, smoothstep(.5,1.,vS.x)*.8), .66, molhado);")
+      .replace("#include <emissivemap_fragment>", LUME)
       .replace("#include <normal_fragment_maps>", /* glsl */ `
-        { vec2 q=vec2(.82*vW.x-.57*vW.z,.57*vW.x+.82*vW.z)*.093; float h0=texture2D(uN,q).r, hx=texture2D(uN,q+vec2(.82,.57)*.03).r, hz=texture2D(uN,q+vec2(-.57,.82)*.03).r;
-          normal = normalize(normal + (viewMatrix*vec4(h0-hx,0.,h0-hz,0.)).xyz*.85); }`);
+        { // relevo miúdo: palha, torrões e seixos pegam a luz
+          float dist = length(vViewPosition), alt = mix(dt.r*.005, dt.g*.055 + dt.b*.014, terra)*smoothstep(75.,20.,dist) + f0.r*.27*smoothstep(320.,120.,dist); vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1); vec2 dh=vec2(dFdx(alt),dFdy(alt)); normal=normalize(abs(det)*normal - sign(det)*(dh.x*r1+dh.y*r2)); }`);
   };
-  return m;
+  m.shadowSide = THREE.BackSide; // o chão faz sombra só com as encostas viradas para longe do sol: assim nunca mancha a si mesmo
+  m.customProgramCacheKey = () => "chao" + LOD.hi; return m;
 }
-
-export function makeSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sun: THREE.Vector3) {
-  const sky = new Sky(); sky.scale.setScalar(4000); sky.userData.solid = true; // não grava profundidade, mas vai no passe dos sólidos
-  // o disco do sol passa de 100 na luz linear: no nível alto o brilho o espalhava pela tela toda. Limitado, continua o mais claro do céu.
-  sky.material.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(2.4));\n#include <tonemapping_fragment>"); };
-  const u = sky.material.uniforms; u.turbidity.value = 5.5; u.rayleigh.value = 1.3; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(sun);
-  const env = new THREE.Scene(); env.add(sky);
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(env, 0, 1, 5000).texture; scene.environmentIntensity = 0.1;
-  scene.add(sky); pm.dispose(); return sky;
-}
+/** Brasas do capim que acabou de arder, e o clarão da chama no chão. */
+const LUME = /* glsl */ `#include <emissivemap_fragment>
+        { vec2 huv=vW.xz/vec2(520.,400.); if(huv.x>0.&&huv.y>0.&&huv.x<1.&&huv.y<1.){ vec4 q=texture2D(uQ,huv); if(q.r+q.g>.01){ float gr=smoothstep(.66,.95,dt.r*.6+g2.g*.38+f0.g*.22+q.g*.12-.08); totalEmissiveRadiance += vec3(1.7,.3,.03)*gr*q.g*q.g*(1.-q.r) + vec3(.22,.05,.006)*q.r*(.3+dt.r); } } }`;
 
 const paint = (g: THREE.BufferGeometry, c: number, j = 0) => {
   const col = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3);

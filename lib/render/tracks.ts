@@ -16,6 +16,8 @@ export class Wear {
   add(x: number, z: number, ch: 0 | 1 | 2 | 3, v: number) { const X = Math.min(TW - 1, Math.max(0, (x * 2) | 0)), Z = Math.min(TD - 1, Math.max(0, (z * 2) | 0)), k = (Z * TW + X) * 4 + ch; this.d[k] = Math.min(255, this.d[k] + v); this.mark(X, Z); }
   private mark(X: number, Z: number) { if (X < this.a[Z]) this.a[Z] = X; if (X > this.b[Z]) this.b[Z] = X; this.ch = true; }
   spot(x: number, z: number, r: number, ch: 0 | 1 | 2 | 3, v: number) { for (let b = -r; b <= r; b += 0.5) for (let a = -r; a <= r; a += 0.5) { const d = Math.hypot(a, b) / r; if (d < 1 && x + a > 0 && z + b > 0 && x + a < W && z + b < D) this.add(x + a, z + b, ch, v * (1 - d * d)); } }
+  /** Terra lançada em raios em volta da cratera. */
+  raios(x: number, z: number) { const n = 13 + ((Math.random() * 6) | 0); for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, L = 3 + Math.random() ** 1.6 * 6; for (let d = 1.8; d < L; d += 0.4) { const f = 1 - d / L, s = (Math.random() - 0.5) * 0.7; const X = x + Math.sin(a) * d + Math.cos(a) * s, Z = z + Math.cos(a) * d - Math.sin(a) * s; if (X > 1 && Z > 1 && X < W - 1 && Z < D - 1) { this.add(X, Z, 0, 170 * f); if (d < L * 0.5) this.add(X, Z, 3, 60 * f); } } } }
   /** Cava e cratera: some a relva. */
   soil(ter: Terrain, i: number) { const x = i % GW, z = (i / GW) | 0, v = Math.max(Math.abs(ter.dig[i]) > 0.08 ? 1 : 0, ter.scar[i]) * 255; for (let b = -1; b < 1; b++) for (let a = -1; a < 1; a++) { const X = x * 2 + a, Z = z * 2 + b; if (X < 0 || Z < 0 || X >= TW || Z >= TD) continue; const k = (Z * TW + X) * 4 + 2; this.d[k] = Math.max(this.d[k], v); this.mark(X, Z); } }
   flush(dt: number) { this.clock -= dt; if (this.clock > 0 || !this.ch) return; this.clock = 0.4; this.tex.clearUpdateRanges(); for (let z = 0; z < TD; z++) if (this.b[z] >= 0) this.tex.addUpdateRange((z * TW + this.a[z]) * 4, (this.b[z] - this.a[z] + 1) * 4); this.tex.needsUpdate = true; this.a.fill(TW); this.b.fill(-1); this.ch = false; }
@@ -50,7 +52,7 @@ export class Tracks {
       // aP: x, y, z, rumo; aN: inclinação x e z, tipo + fundura, sangue. Tipos: 0/1 bota, 2/3 pé descalço, 4 roda, 6 casco
       vertexShader: /* glsl */ `attribute vec4 aP,aN; varying vec2 vQ; varying vec4 vK;
         void main(){ float kind=floor(aN.z+.0005); vK=vec4(kind,fract(aN.z+.0005),aN.w,aP.x+aP.z); vec2 h=kind>5.5?vec2(.1,.11):kind>3.5?vec2(.06,.3):vec2(.085,.185); if(vK.y<.01){ gl_Position=vec4(2.,2.,2.,1.); return; }
-          vQ=position.xy*h; float c=cos(aP.w), s=sin(aP.w); vec2 q=vec2(c*vQ.x+s*vQ.y,-s*vQ.x+c*vQ.y); vec4 p=viewMatrix*vec4(aP.xyz+vec3(q.x,.022-(aN.x*q.x+aN.y*q.y),q.y),1.); vK.y*=1.-smoothstep(45.,95.,-p.z); gl_Position=projectionMatrix*p; }`,
+          vQ=position.xy*h; float c=cos(aP.w), s=sin(aP.w); vec2 q=vec2(c*vQ.x+s*vQ.y,-s*vQ.x+c*vQ.y); vec4 p=viewMatrix*vec4(aP.xyz+vec3(q.x,.022-(aN.x*q.x+aN.y*q.y),q.y),1.); vK.y*=1.-smoothstep(45.,95.,-p.z); p.xyz*=1.-.06/max(1.,length(p.xyz)); gl_Position=projectionMatrix*p; }`,
       fragmentShader: /* glsl */ `uniform sampler2D uN; varying vec2 vQ; varying vec4 vK;
         float el(vec2 p, vec2 c, vec2 r){ return (length((p-c)/r)-1.)*min(r.x,r.y); }
         float foot(vec2 p){ if(vK.x>5.5){ float r=length(p*vec2(1.06,.96)); return max(r-.072,-min(r-.047,p.y+.02)*.6-.004); } if(vK.x>3.5) return max(abs(p.x)-.042,abs(p.y)-.3); p.x*=mod(vK.x,2.)<.5?-1.:1.;
@@ -89,7 +91,7 @@ export class Stains {
         void main(){ float age=uT-aG.x; if(age<0.){ gl_Position=vec4(2.,2.,2.,1.); return; }
           float s=aP.w*(aG.y>0.? .22+.78*(1.-exp(-age/aG.y)) : 1.), r=aN.z*6.28, w=aS.z; mat2 R=mat2(cos(r),-sin(r),sin(r),cos(r)); vec2 q=R*position.xy*s*vec2(1.,aN.w); vec2 dir=aS.xy;
           q+=dir*dot(q,dir)*w*1.1; q*=1.+.25*w; vQ=position.xy*(1.+.12*w); vD=dir*R; vS=vec4(aN.z,w,smoothstep(40.,260.,age),0.);
-          vec3 p=aP.xyz+vec3(q.x,.035-(aN.x*q.x+aN.y*q.y),q.y); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+          vec3 p=aP.xyz+vec3(q.x,.035-(aN.x*q.x+aN.y*q.y),q.y); vec4 q4=viewMatrix*vec4(p,1.); q4.xyz*=1.-.06/max(1.,length(q4.xyz)); gl_Position=projectionMatrix*q4; }`,
       fragmentShader: /* glsl */ `uniform sampler2D uN; varying vec2 vQ; varying vec4 vS; varying vec2 vD;
         void main(){ float w=vS.y, n=texture2D(uN,vQ*.16+vS.x*9.).r*.6+texture2D(uN,vQ*.5+vS.x*5.).g*.4; vec2 k=vec2(dot(vQ,vD),dot(vQ,vec2(-vD.y,vD.x))); float st=texture2D(uN,vec2(k.x*.07,k.y*.75)+vS.x*3.).b;
           float d=length(vQ)+(n-.5)*1.15+(st-.5)*w*1.5, a=smoothstep(.84,.7-.25*w,d)*smoothstep(1.,.92,length(vQ)/(1.+.12*w)); a*=mix(1.,.28+.75*smoothstep(.3,.7,st),w); if(a<.02) discard;

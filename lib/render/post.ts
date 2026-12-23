@@ -2,6 +2,7 @@
 // e depois põe por cima fumaça, fogo, marcas e rastros. Assim o sombreado nunca atravessa a fumaça.
 import * as THREE from "three";
 import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
+import { OSSOS } from "./corpos";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 
 /** Camada dos objetos transparentes: desenhados depois do sombreado. */
@@ -16,12 +17,20 @@ export class ScenePass extends Pass {
   constructor(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number) {
     super(); this.scene = scene; this.cam = cam; this.needsSwap = false;
     const ao = (this.ao = new GTAOPass(scene, cam, w, h)); ao.output = GTAOPass.OUTPUT.Off; this.quad = new FullScreenQuad(ao.blendMaterial);
-    const A = ao as unknown as { _visibilityCache: THREE.Object3D[]; _overrideVisibility: () => void };
-    A._overrideVisibility = () => scene.traverse((o) => { if (o.visible && ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || soft(o) || cut(o))) { o.visible = false; A._visibilityCache.push(o); } });
+    const A = ao as unknown as { _visibilityCache: THREE.Object3D[]; _overrideVisibility: () => void; _renderOverride: (r: THREE.WebGLRenderer, m: THREE.Material, t: THREE.WebGLRenderTarget, c: number, a: number) => void };
+    A._overrideVisibility = () => scene.traverse((o) => { if (o.visible && ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || soft(o) || cut(o) || o.userData.normal)) { o.visible = false; A._visibilityCache.push(o); if (o.userData.normal) gente.push(o as THREE.Mesh); } });
+    // os corpos com ossos dobram na placa de vídeo: o material comum de normais os desenharia de braços abertos, então entram logo depois, com o deles
+    const gente: THREE.Mesh[] = [], base = A._renderOverride.bind(ao);
+    A._renderOverride = (r, m, t, c, a) => {
+      base(r, m, t, c, a); if (!gente.length) return; const cor = gente.map((o) => o.material), ac = r.autoClear, bg = scene.background, mask = cam.layers.mask;
+      for (const o of gente) { o.visible = true; o.material = o.userData.normal as THREE.Material; } cam.layers.set(OSSOS); r.autoClear = false; scene.background = null; r.setRenderTarget(t); r.render(scene, cam);
+      cam.layers.mask = mask; r.autoClear = ac; scene.background = bg; gente.forEach((o, k) => { o.material = cor[k]; }); gente.length = 0;
+    };
   }
   /** Põe cada objeto transparente na camada SEE; refeito de tempos em tempos, porque o jogo cria malhas novas. */
   sort() { this.scene.traverse((o) => { if (soft(o)) o.layers.set(SEE); }); }
-  setSize(w: number, h: number) { this.ao.setSize(w, h); }
+  /** O sombreado de cantos sai borrado de qualquer jeito: metade da resolução dá quase a mesma imagem por um quarto das contas. */
+  setSize(w: number, h: number) { this.ao.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
   render(r: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     if ((this.clock = (this.clock + 1) % 30) === 1) this.sort();
     const mask = this.cam.layers.mask, ac = r.autoClear, sm = r.shadowMap.autoUpdate, bg = this.scene.background;

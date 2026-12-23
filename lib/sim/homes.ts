@@ -10,7 +10,7 @@ export const PIECES = ["fogueira", "esteira", "bau", "lenha", "banco", "poste", 
 export type Piece = (typeof PIECES)[number];
 const NAMES: Record<Piece, string> = { fogueira: "uma fogueira", esteira: "uma esteira", bau: "um baú", lenha: "uma pilha de lenha", banco: "um banco", poste: "um poste com lampião", toldo: "um toldo", alcova: "uma alcova coberta", cadeira: "uma cadeira", mesa: "uma mesa", varal: "um varal", barraca: "uma barraca" };
 /** `r`: espaço que ocupa; `solid`: raio que não se atravessa; `v`: metros atrás da linha da vala; `work`: segundos de um homem. */
-const SPEC: Record<Piece, { r: number; solid: number; v: number; work: number }> = {
+export const SPEC: Record<Piece, { r: number; solid: number; v: number; work: number }> = {
   fogueira: { r: 1.7, solid: 0.45, v: 5.2, work: 14 }, esteira: { r: 1, solid: 0, v: 1.25, work: 8 }, bau: { r: 0.6, solid: 0.42, v: 3, work: 10 }, lenha: { r: 0.8, solid: 0.55, v: 3.7, work: 12 }, banco: { r: 1, solid: 0.35, v: 3.7, work: 14 }, poste: { r: 0.4, solid: 0.14, v: 2.7, work: 14 },
   toldo: { r: 1.5, solid: 0, v: 1.7, work: 24 }, alcova: { r: 1.7, solid: 0, v: 2.9, work: 40 }, cadeira: { r: 0.7, solid: 0.3, v: 3.4, work: 16 }, mesa: { r: 1.6, solid: 0.55, v: 5.2, work: 26 }, varal: { r: 1.7, solid: 0, v: 6.6, work: 14 }, barraca: { r: 1.8, solid: 0, v: 6.6, work: 34 },
 };

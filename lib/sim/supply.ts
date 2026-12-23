@@ -1,11 +1,13 @@
 import { DEPOT, NC, ND, NW, W } from "./terrain.ts";
-import { clamp } from "./rng.ts";
+import { angDiff, clamp } from "./rng.ts";
 import type { Sim } from "./sim.ts";
 import type { BoxPlan } from "./plan.ts";
-import type { Box, Company, Porter, Runner, Side, Soldier } from "./types.ts";
+import type { Box, Chest, Company, Porter, Runner, Side, Soldier } from "./types.ts";
 
 /** Cartuchos: patrona do soldado, carga de um carregador e capacidade da caixa. SLOTS: carregadores vivos por lado. */
 export const AMMO = 20, LOAD = 200, CAP = 600, SLOTS = 60, BAG = 160, RUNNERS = 40;
+/** Granadas numa caixa de canhão cheia e quantas um carregador traz por viagem. */
+export const SHELLS = 24, SHELL_LOT = 8;
 
 /** Suprimentos: carregadores levam cartuchos do paiol, na base, até as caixas de munição. Podem ser atingidos. */
 export class Supply {
@@ -63,11 +65,17 @@ export class Supply {
     for (const r of this.runners) this.run(r, dt);
     this.crew.forEach((p, i) => {
       const s = p.s; if (s.st !== "ok") { p.st = "back"; p.box = null; return; } s.pose = 0;
-      if (p.st === "go" && (!p.box || this.danger(s.x, s.z, 14))) { p.st = "back"; p.box = null; }
-      if (p.st === "take") { s.v = 0; s.act = "take"; p.t -= dt; if (p.t <= 0) { p.st = p.box ? "go" : "wait"; p.t = 1.6; } }
+      if (p.st === "go" && (!p.box || p.box.side !== this.side || (p.box as Chest).st === "leva" || (p.box as Chest).by?.length || (p.box.cap && !this.sim.art.chests(this.side).includes(p.box as Chest)) || this.danger(s.x, s.z, 14))) { p.st = "back"; p.box = null; }
+      if (p.st === "take") { s.v = 0; s.act = "take"; p.t -= dt; if (p.t <= 0) { p.st = p.box ? "go" : "wait"; p.t = 1.6; p.chega = 0; } }
       else if (p.st === "go" && p.box) {
-        if (Supply.follow(this.sim, s, p.box) < 1.5) { const b = p.box; p.t -= dt; s.v = 0; s.act = "take"; s.face = Math.atan2(b.x - s.x, b.z - s.z); if (p.t <= 0) { this.carried += Math.min(LOAD, CAP - b.n); b.n = Math.min(CAP, b.n + LOAD); p.st = "back"; p.box = null; this.version++; } }
-        else { s.pace = 2.7; this.sim.walk(s, dt); s.act = "haul"; }
+        const longe = Supply.follow(this.sim, s, p.box); if ((p.box as Chest).st === "chao" && longe < 3.5) { // a caixa do canhão: chega pela ponta de fora, abre, põe as granadas e fecha
+          const b = p.box as Chest, S = this.sim, x = b.x + Math.cos(b.face) * 0.98, z = b.z - Math.sin(b.face) * 0.98; p.chega = (p.chega ?? 0) + dt; s.gx = x; s.gz = z; s.pace = 1.3; if (Math.hypot(x - s.x, z - s.z) > 0.2 && p.chega < 6 && p.t > 0 && S.walk(s, dt)) { s.act = "haul"; return; }
+          s.v = 0; const f = Math.atan2(b.x - s.x, b.z - s.z); s.face += clamp(angDiff(s.face, f) * 3.5, -2.8, 2.8) * dt; s.act = "idle";
+          if (p.t > 0) { if (!S.art.tampa(b, s, dt, true)) return; s.act = "take"; if ((p.t -= dt) <= 0) { b.n = Math.min(b.cap!, b.n + b.lot!); this.version++; } return; }
+          if (S.art.livre(b) && !S.art.tampa(b, s, dt, false)) return; p.chega = 0; p.st = "back"; p.box = null; return;
+        }
+        if (longe < 1.5) { const b = p.box; p.t -= dt; s.v = 0; s.act = "take"; s.face = Math.atan2(b.x - s.x, b.z - s.z); if (p.t <= 0) { const cap = b.cap ?? CAP, lot = b.lot ?? LOAD; if (!b.cap) this.carried += Math.min(lot, cap - b.n); b.n = Math.min(cap, b.n + lot); if ((b as Chest).st === "sem") (b as Chest).st = "chao"; p.st = "back"; p.box = null; this.version++; } }
+        else { s.pace = 2.1; this.sim.walk(s, dt); s.act = "haul"; }
       } else {
         const q = this.spot(i), d = Math.hypot(q.x - s.x, q.z - s.z); if (d < 1) p.st = "wait";
         if (d > 14) Supply.follow(this.sim, s, this.depot); else { s.gx = q.x; s.gz = q.z; } s.pace = 3.3; if (!this.sim.walk(s, dt)) { s.act = "idle"; s.face = this.depot.face; }
@@ -120,8 +128,8 @@ export class Supply {
     for (const p of this.crew) {
       if (p.s.st !== "ok" || p.st !== "wait") continue;
       let best: Box | null = null, bs = 0;
-      for (const b of this.boxes) {
-        const due = this.crew.filter((q) => q.box === b).length * LOAD, need = 1 - (b.n + due) / CAP; if (need < 0.3 || this.danger(b.x, b.z, 16)) continue;
+      for (const b of [...this.boxes, ...this.sim.art.chests(this.side)]) {
+        const due = this.crew.filter((q) => q.box === b).length * (b.lot ?? LOAD), need = 1 - (b.n + due) / (b.cap ?? CAP); if (need < 0.3 || this.danger(b.x, b.z, 16)) continue;
         const v = need / (60 + Math.hypot(b.x - this.depot.x, b.z - this.depot.z)); if (v > bs) { bs = v; best = b; }
       }
       if (best) { p.box = best; p.st = "take"; p.t = 1.5 + p.s.seed * 2; }

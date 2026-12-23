@@ -30,10 +30,12 @@ interface Ball { m: number; b: number; pelvis: boolean; mid: V; rest: V; max: nu
 /** Dobradiça (joelho, cotovelo): dobra num sentido só; `side` é quanto o plano dela pode girar para os lados. */
 interface Hinge { a: number; m: number; b: number; s: 1 | -1; lo: number; hi: number; soft: number; rest: number; side: number; len: number }
 // Postura neutra: a que o corpo toma sem peso, medida pela NASA: quadril dobrado 52°, joelho 47°, cotovelo 58°, braço 36° à frente e cabeça 24° inclinada.
+/** O ombro, para quem também usa estes limites nos vivos (`bracos.ts`): `mid` é do lado x positivo. */
+export const OMBRO = { mid: unit([0.6, -0.45, 0.66]), max: 98 * RADS, soft: 32 * RADS };
 const BALLS: Ball[] = [
   ...([0, 1] as const).flatMap((e): Ball[] => { const d = e ? 1 : -1; return [
     { m: J.hL + e, b: J.knL + e, pelvis: true, mid: unit([0.25 * d, -0.76, 0.6]), rest: unit([0.14 * d, -0.616, 0.788]), max: 66 * RADS, soft: 24 * RADS, len: 0.45 },
-    { m: J.shL + e, b: J.elL + e, pelvis: false, mid: unit([0.6 * d, -0.45, 0.66]), rest: unit([0.4 * d, -0.809, 0.588]), max: 98 * RADS, soft: 32 * RADS, len: 0.29 }]; }),
+    { m: J.shL + e, b: J.elL + e, pelvis: false, mid: unit([0.6 * d, -0.45, 0.66]), rest: unit([0.4 * d, -0.809, 0.588]), max: OMBRO.max, soft: OMBRO.soft, len: 0.29 }]; }),
   { m: J.neck, b: J.head, pelvis: false, mid: unit([0, 0.98, 0.2]), rest: unit([0, 0.914, 0.407]), max: 52 * RADS, soft: 26 * RADS, len: HEAD },
   { m: J.hL, b: J.hR, pelvis: false, mid: [1, 0, 0], rest: [1, 0, 0], max: 42 * RADS, soft: 24 * RADS, len: 0.19 },
 ];

@@ -3,7 +3,7 @@ import type { Gun } from "./artillery.ts";
 import type { Item } from "./homes.ts";
 export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
-export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build";
+export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid";
 /** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
 /** `obra`: ajeitando a trincheira; `roda`: convivendo. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
 export interface Off { k: "dormir" | "comer" | "obra" | "roda"; st: "go" | "on"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number }
@@ -46,8 +46,11 @@ export interface Soldier {
 export interface Horse { id: number; x: number; z: number; px: number; pz: number; face: number; pface: number; v: number; st: "up" | "tied" | "loose" | "dead" | "gone"; by: Soldier | null; hp: number; seed: number; gx: number; gz: number; t: number; hitT: number }
 export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Int32Array | null; t: number; still: boolean; fx: number; fz: number }
 /** Caixa de munição (ou o paiol da base, que nunca esvazia). */
-export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Int32Array; was: number }
-export interface Porter { s: Soldier; st: "wait" | "take" | "go" | "back"; box: Box | null; t: number }
+export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Int32Array; was: number; cap?: number; lot?: number }
+/** Caixa de granadas de um canhão. `chao`: assentada; `leva`: carregada por dois serventes; `sem`: perdida, à espera de outra. */
+/** `tampa`: 0 fechada, 1 aberta; `antes` e `agora` são os dois últimos passos, para o desenho interpolar; `quem` está com as mãos nela, há `pega` s. */
+export interface Chest extends Box { st: "chao" | "leva" | "sem"; t: number; by: Soldier[]; tampa: number; antes: number; agora: number; quem: Soldier | null; pega: number; toque: number }
+export interface Porter { s: Soldier; st: "wait" | "take" | "go" | "back"; box: Box | null; t: number; chega?: number }
 /** Entregador: enche a bolsa numa caixa e reparte cartuchos homem a homem. */
 export interface Runner { s: Soldier; st: "wait" | "fill" | "take" | "go" | "give"; box: Box | null; c: Company | null; w: Soldier | null; bag: number; t: number }
 export type Surface = "terra" | "agua" | "madeira" | "corpo";

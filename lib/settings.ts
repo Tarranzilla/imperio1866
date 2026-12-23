@@ -14,15 +14,39 @@ export type Track = (typeof TRACKS)[number][0];
 export type Mix = Record<Track, number>;
 /** Opções do jogador, guardadas no navegador. `bodies`: 0 é sem limite. `day`: minutos que dura um dia inteiro; 0 deixa o sol parado. `mix`: volume de cada faixa, 1 é o normal e 2 o máximo; `off`: faixas caladas, que guardam o volume. */
 /** `gfx`: nível gráfico, baixo (o modelo simples) ou médio (malhas detalhadas, sombra suave e oclusão de ambiente) ou alto (barba e cabelo, capim denso, brilho do fogo, sombra mais nítida). */
-export interface Options { gfx: "baixo" | "medio" | "alto"; bodies: number; prints: boolean; shake: boolean; day: number; volume: number; mix: Mix; off: Track[] }
+/** `men`: quem aparece no campo, os soldados originais ou os personagens novos. Independe de `gfx`. */
+export interface Options { gfx: "baixo" | "medio" | "alto"; men: "originais" | "novos"; bodies: number; prints: boolean; shake: boolean; day: number; volume: number; mix: Mix; off: Track[] }
 const flat = () => Object.fromEntries(TRACKS.map(([k]) => [k, 1])) as Mix;
-export const DEFAULTS: Options = { gfx: "medio", bodies: 1000, prints: true, shake: true, day: 24, volume: 0.5, mix: flat(), off: [] };
+export const DEFAULTS: Options = { gfx: "medio", men: "originais", bodies: 1000, prints: true, shake: true, day: 24, volume: 0.5, mix: flat(), off: [] };
+/** Conjuntos prontos da página inicial. Só mexem no que pesa no computador; som, dia e tremor ficam como estão. */
+export type Preset = "leve" | "equilibrado" | "completo";
+export const PRESETS: Record<Preset, { name: string; note: string; set: Pick<Options, "gfx" | "men" | "bodies"> }> = {
+  leve: { name: "Leve", note: "Gráfico baixo e soldados originais. Para computadores simples ou sem placa de vídeo.", set: { gfx: "baixo", men: "originais", bodies: 1000 } },
+  equilibrado: { name: "Equilibrado", note: "Gráfico médio e soldados originais. Roda bem na maioria dos computadores.", set: { gfx: "medio", men: "originais", bodies: 1000 } },
+  completo: { name: "Completo", note: "Gráfico alto e personagens novos. Pede placa de vídeo dedicada e baixa até 18 MB na primeira vez.", set: { gfx: "alto", men: "novos", bodies: 2000 } },
+};
+export const presetOf = (o: Options) => (Object.keys(PRESETS) as Preset[]).find((k) => { const s = PRESETS[k].set; return s.gfx === o.gfx && s.men === o.men && s.bodies === o.bodies; }) ?? null;
+export interface Suggestion { preset: Preset; card: string }
+/** Conjunto que combina com uma placa, pelo nome que o navegador informa. Na dúvida, o do meio. */
+export function presetFor(card: string, touch = false): Preset {
+  if (touch || /swiftshader|llvmpipe|basic render|software|mali|adreno|powervr|intel.*(hd|uhd) graphics|geforce (gt |\d+mx|[2-9]\d0m?\b|mx)|radeon (hd|r[2-7]\b)/i.test(card)) return "leve";
+  if (/rtx|gtx 1[06][6-8]0|quadro rtx|radeon( rx| pro)?\s*(rx )?(5[67]|6[6-9]|7[6-9]|90)\d0|arc.* [ab][57]\d0|apple m\d+ (pro|max|ultra)/i.test(card)) return "completo";
+  return "equilibrado";
+}
+let seen: Suggestion | null = null;
+export function suggest(): Suggestion {
+  if (seen) return seen; let raw = "";
+  try { const gl = document.createElement("canvas").getContext("webgl2"), x = gl?.getExtension("WEBGL_debug_renderer_info"); if (gl) raw = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ""); gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch { /* sem WebGL: o jogo avisa ao abrir */ }
+  const card = (/ANGLE \([^,]*,\s*(.+?)(?:\s*\(0x| Direct3D|, | OpenGL|\))/i.exec(raw)?.[1] ?? raw).replace(/^ANGLE Metal Renderer: |^NVIDIA (?=GeForce)/i, "").trim();
+  return (seen = { preset: presetFor(raw, matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches), card: /webkit|mozilla|masked/i.test(card) ? "" : card });
+}
 const KEY = "tuiuti-opcoes", num = (v: unknown, max: number, d: number) => (typeof v === "number" && v >= 0 ? Math.min(max, v) : d);
 export function load(): Options {
   try {
-    const o = JSON.parse(localStorage.getItem(KEY) ?? "{}"), mix = flat(); for (const [k] of TRACKS) mix[k] = num(o.mix?.[k], 2, 1);
+    const raw = localStorage.getItem(KEY); if (raw === null) return { ...DEFAULTS, mix: flat(), ...PRESETS[suggest().preset].set }; // primeira visita: parte do que combina com o computador
+    const o = JSON.parse(raw), mix = flat(); for (const [k] of TRACKS) mix[k] = num(o.mix?.[k], 2, 1);
     if (!o.mix && typeof o.voices === "number") mix.vozes = num(o.voices / 0.8, 2, 1); // opção antiga, quando só as vozes tinham volume
-    return { gfx: ["baixo", "medio", "alto"].includes(o.gfx) ? o.gfx : DEFAULTS.gfx, bodies: num(o.bodies, Infinity, DEFAULTS.bodies), prints: o.prints !== false, shake: o.shake !== false, day: num(o.day, 48, DEFAULTS.day), volume: num(o.volume, 1, DEFAULTS.volume), mix, off: TRACKS.map(([k]) => k).filter((k) => Array.isArray(o.off) && o.off.includes(k)) };
+    return { gfx: ["baixo", "medio", "alto"].includes(o.gfx) ? o.gfx : DEFAULTS.gfx, men: o.men === "novos" ? "novos" : "originais", bodies: num(o.bodies, Infinity, DEFAULTS.bodies), prints: o.prints !== false, shake: o.shake !== false, day: num(o.day, 48, DEFAULTS.day), volume: num(o.volume, 1, DEFAULTS.volume), mix, off: TRACKS.map(([k]) => k).filter((k) => Array.isArray(o.off) && o.off.includes(k)) };
   } catch { return { ...DEFAULTS }; }
 }
 export function save(o: Options) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* navegação privada: vale só para esta partida */ } }

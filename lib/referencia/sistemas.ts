@@ -1,0 +1,76 @@
+// Como cada sistema do jogo funciona. Quase todos os números são lidos das constantes da simulação: mudou lá, muda aqui. Os escritos entre aspas (feridas, moral, leito) precisam ser revistos à mão.
+import { CHARGES, CREW, FIX, GUN } from "../sim/artillery.ts";
+import { PLAYS, SOUND, TUNES } from "../sim/band.ts";
+import { BEARERS, COOKS, LIFE, POT, TRAY } from "../sim/camp.ts";
+import { CAV, RIDE } from "../sim/cavalry.ts";
+import { PIECES, due } from "../sim/homes.ts";
+import { RESERVE, TEAMS } from "../sim/medics.ts";
+import { YARD } from "../sim/prison.ts";
+import { ARMS, DT, LEAD } from "../sim/sim.ts";
+import { AMMO, BAG, CAP, LOAD, RUNNERS, SLOTS } from "../sim/supply.ts";
+import { D, LABOR, NC, W, WORKS } from "../sim/terrain.ts";
+import { TRACKS } from "../settings.ts";
+
+export interface Sistema { id: string; nome: string; grupo: string; texto: string[]; dados?: [string, string][]; tabela?: { cab: string[]; lin: string[][] }; arquivos: string[]; teste?: string }
+const f = (v: number, d = 0) => v.toLocaleString("pt-BR", { maximumFractionDigits: d }), pc = (v: number) => `${f(v * 100)}%`, h = (v: number) => `${f(1 / v, 1)} h`;
+const acerta = (p0: number, fall: number, d: number, alc: number) => (d > alc ? "fora do alcance" : pc(p0 * Math.exp(-d / fall)));
+const LONGE = [25, 50, 100, 200];
+
+export const SISTEMAS: Sistema[] = [
+  { id: "simulacao", nome: "A simulação", grupo: "Base", arquivos: ["lib/sim/sim.ts", "lib/sim/terrain.ts"], teste: "npm run sim -- 20",
+    texto: ["O jogo tem duas metades. A simulação decide tudo: quem anda, atira, cai ou foge. O desenho só mostra o que ela decidiu. Por isso uma batalha inteira pode rodar sem imagem, e é assim que os testes funcionam.", "O campo é o de Tuiuti, comprimido. O caminho das companhias é calculado numa malha de casas largas, com custo por lama, mata, ladeira e fogo."],
+    dados: [["Passos por segundo", f(1 / DT)], ["Campo", `${W} × ${D} m`], ["Casa da malha de caminhos", `${NC} m`]] },
+  { id: "ordens", nome: "Ordens e companhias", grupo: "Base", arquivos: ["lib/sim/sim.ts", "lib/sim/plan.ts"], teste: "node scripts/command-test.mts",
+    texto: ["Você manda na companhia, e cada soldado decide como cumprir. Uma guia invisível anda pelo caminho, e cada homem tem uma vaga em relação a ela.", "Para perto e sem brejo no meio, cada um vai direto do seu lugar para a sua vaga. Para longe, a companhia forma coluna. Se há trincheira no rumo, ela pode ir por dentro.", "Quando o capitão cai, um sargento assume depois de um tempo. O capitão de pé pode chamar de volta quem fugiu."],
+    dados: [["Sargento assume em", `${LEAD.wait} s`], ["Chamada do capitão dura", `${LEAD.call} s`], ["Espera entre chamadas", `${LEAD.rest} s`], ["Inimigo não pode estar a menos de", `${LEAD.near} m`]] },
+  { id: "tiro", nome: "Tiro e abrigo", grupo: "Combate", arquivos: ["lib/sim/sim.ts"], teste: "node scripts/trench-test.mts",
+    texto: ["A chance de acertar cai com a distância e depende do quanto do alvo está à vista, da pontaria do soldado, do medo, do cansaço, da luz e de o alvo estar correndo.", "O tiro que erra continua voando. Ele bate no parapeito, num tronco, na água ou no chão, e atinge quem estiver de fato no caminho.", "O fuzil raiado do Brasil alcança mais longe. O mosquete liso do Paraguai é pior de longe e melhor de perto, e a tropa paraguaia é mais forte na baioneta.", "A tabela traz a chance de partida de um único tiro, antes de todos os outros fatores."],
+    tabela: { cab: ["Arma", "Alcance", "Recarga", ...LONGE.map((d) => `Acerto a ${d} m`)], lin: [["Fuzil raiado (Brasil)", ARMS[0]] as const, ["Mosquete liso (Paraguai)", ARMS[1]] as const, ["Clavina (cavalaria)", CAV] as const].map(([k, a]) => [k, `${a.range} m`, `${f(a.reload, 1)} s`, ...LONGE.map((d) => acerta(a.p0, a.fall, d, a.range))]) } },
+  { id: "feridas", nome: "Ferimentos", grupo: "Combate", arquivos: ["lib/sim/sim.ts"], teste: "node scripts/rules-test.mts",
+    texto: ["Um tiro na cabeça derruba sempre; no tronco, quase sempre. Braço ou perna pedem mais tiros. Ninguém aguenta mais de quatro.", "Quem cai pode morrer na hora ou ficar ferido. Parte dos feridos rasteja de barriga para baixo rumo ao hospital, e esses resistem mais tempo. Sem socorro, o ferido morre.", "O canhão arranca partes do corpo. Quem sobrevive perde no máximo um membro."],
+    dados: [["Ferido parado resiste", "85 a 160 s"], ["Ferido que rasteja resiste", "240 a 420 s"]] },
+  { id: "moral", nome: "Moral", grupo: "Combate", arquivos: ["lib/sim/sim.ts"], teste: "node scripts/command-test.mts",
+    texto: ["A moral desce com baixas, fogo, cerco, falta de capitão, fome e sono. Sobe na trincheira, em carga e com música. O painel do jogo mostra os mesmos pesos que movem cada soldado.", "Quem perde a coragem larga a linha e foge. Longe do perigo, ou perto de um capitão que chama, volta a lutar. Cercado e sem ajuda, pode se render; o paraguaio se rende menos."],
+    dados: [["Moral de partida, Brasil", String(ARMS[0].mor)], ["Moral de partida, Paraguai", String(ARMS[1].mor)], ["Foge abaixo de", "13"], ["Volta a lutar acima de", "42"]] },
+  { id: "trincheiras", nome: "Trincheiras e obras", grupo: "Terreno", arquivos: ["lib/sim/terrain.ts", "lib/sim/plan.ts", "lib/sim/sim.ts"], teste: "node scripts/works-test.mts",
+    texto: ["O traço azul mostra onde a obra vai ficar e gruda nas pontas de outras valas. Cada vaga pede um tempo de trabalho; os engenheiros cavam três vezes mais depressa.", "Dentro da vala, quem passa anda por trás de quem atira. Sacos de areia deixam a borda mais alta."],
+    tabela: { cab: ["Obra", "Trabalho de um homem por vaga"], lin: WORKS.map((w, i) => [w, `${LABOR[i]} s`]) } },
+  { id: "vida", nome: "Vida na trincheira", grupo: "Terreno", arquivos: ["lib/sim/homes.ts", "lib/render/homes.ts", "lib/render/shards.ts"], teste: "node scripts/homes-test.mts",
+    texto: ["Com sossego, a tropa enfeita a vala sozinha: fogueira, esteiras, mesa, toldo. As primeiras peças vêm logo, as outras demoram cada vez mais. Nas folgas os homens se juntam em volta delas para comer, conversar e jogar.", "Tiros lascam as peças e canhões as despedaçam nas próprias tábuas e panos. Elas pegam fogo, viram carvão e desabam."],
+    dados: [["Tipos de peça", String(PIECES.length)], ["Primeira peça", `depois de ${due(0)} s de calma`], ["Quinta peça", `depois de ${f(due(4))} s`]] },
+  { id: "vegetacao", nome: "Fogo e vegetação", grupo: "Terreno", arquivos: ["lib/sim/wild.ts", "lib/render/firelight.ts"], teste: "node scripts/artillery-test.mts",
+    texto: ["Granadas quebram árvores e às vezes acendem o capim. O fogo corre pelo mato com o vento, salta de copa em copa e queima quem alcança. Soldados fogem do calor.", "À noite, cada foco ilumina o campo em volta. Troncos caídos servem de abrigo."] },
+  { id: "saude", nome: "Corpo de Saúde", grupo: "Apoio", arquivos: ["lib/sim/medics.ts"], teste: "node scripts/medic-test.mts",
+    texto: ["Duplas de padioleiros escolhem o ferido que ainda dá tempo de salvar e o levam ao hospital. Lá ele se recupera e volta à companhia, com faixas.", "Os médicos podem ser atingidos. Antes de sair, a dupla mede o perigo: quantos inimigos enxergam o lugar e a que distância. Com perigo demais, não vai. Surpreendida no caminho, se abriga e espera ou desiste."],
+    dados: [["Duplas por lado", String(TEAMS)], ["Reservas por lado", String(RESERVE)], ["Tempo no leito", "40 a 80 s"]] },
+  { id: "municao", nome: "Munição", grupo: "Apoio", arquivos: ["lib/sim/supply.ts"], teste: "node scripts/supply-test.mts",
+    texto: ["Sem cartucho, só resta a baioneta. Carregadores levam caixotes do paiol até as caixas de munição que você põe no campo. Entregadores levam dali até a mão de cada soldado.", "Quem fica sem munição também vai buscar, mas no máximo um quarto da companhia por vez."],
+    dados: [["Patrona do soldado", `${AMMO} cartuchos`], ["Carga de um carregador", f(LOAD)], ["Bolsa de um entregador", f(BAG)], ["Capacidade da caixa", f(CAP)], ["Carregadores por lado, no máximo", String(SLOTS)], ["Entregadores por lado, no máximo", String(RUNNERS)]] },
+  { id: "artilharia", nome: "Artilharia", grupo: "Combate", arquivos: ["lib/sim/artillery.ts", "lib/sim/drill.ts", "lib/render/guns.ts"], teste: "node scripts/drill-test.mts",
+    texto: ["Cinco homens recarregam por etapas. Um limpa o cano com a esponja, outro tapa o ouvido da peça com o polegar, o terceiro busca o cartucho e depois a granada na caixa, o quarto põe na boca e o primeiro soca. Por fim furam o cartucho e o chefe aponta, uma vez só por tiro. Ele então ergue o braço, os outros tapam os ouvidos, e quando acha o momento certo ele o abaixa: é o sinal do tiro. Depois do recuo, três homens rolam o canhão de volta ao lugar. Para levá-lo a outro ponto também são precisos três.", "O soquete, a vara de limpar e socar, está sempre em algum lugar: na mão de quem soca, pendurado no reparo quando a peça anda, ou no chão, se o homem cai. Aí outro o apanha.", "A caixa guarda 24 granadas. Quem busca a munição ergue a tampa, tira a carga e a fecha, e depois volta a olhar para a frente. Quando o canhão muda de lugar, dois serventes a levam pelas alças e a assentam ao lado dele. Os carregadores trazem oito por viagem; sem granadas, o canhão para. Um estouro perto pode mandar a caixa pelos ares.", "A granada voa passo a passo, com gravidade e ar. A guarnição procura a maior carga de pólvora cuja curva chega ao alvo sem bater no terreno antes.", "A explosão abre cratera, desfaz obras e espalha estilhaços. Quem está abrigado sofre menos. Canhão abandonado pode ser tomado, encravado ou virado contra o antigo dono."],
+    dados: [["Guarnição", `${CREW} homens`], ["Alcance", `${GUN.range} m`], ["Metralha até", `${Math.round(GUN.canister * 0.8)} m sozinha, ${Math.floor(GUN.canister * 0.13) * 10} m por ordem`], ["Recarga", `${GUN.load} s`], ["Cargas, em velocidade na boca", `${CHARGES.join(", ")} m/s`], ["Trocar roda / limpar ouvido", `${FIX.wheel} s / ${FIX.spike} s`]] },
+  { id: "cavalaria", nome: "Cavalaria", grupo: "Combate", arquivos: ["lib/sim/cavalry.ts", "lib/render/horses.ts"], teste: "node scripts/cavalry-test.mts",
+    texto: ["A carga vale pelo susto: quem está disperso ou abalado foge antes do choque. Diante de uma linha firme de baionetas, o cavalo recusa. Depois da carga, o esquadrão recua para se recompor.", "A pé, luta com a clavina e deixa os cavalos presos atrás. Os cavalos evitam valas e estacas, e os soltos podem ser apanhados."],
+    dados: [["Carga começa a", `${RIDE.charge} m`], ["Dura no máximo", `${RIDE.last} s`], ["Recua para se recompor", `${RIDE.back} m`], ["Alcance da clavina", `${CAV.range} m`]] },
+  { id: "banda", nome: "Banda de música", grupo: "Apoio", arquivos: ["lib/sim/band.ts", "lib/render/music.ts"], teste: "node scripts/band-test.mts",
+    texto: ["A banda do Brasil não combate. Enquanto toca, a tropa em volta tem menos medo e se recupera mais depressa. O efeito diminui com a distância e com os músicos que caem.", "As melodias foram compostas para o jogo e são tocadas em código."],
+    dados: [["Músicos", String(PLAYS.length)], ["Efeito inteiro até", `${SOUND.full} m`], ["Some a", `${SOUND.end} m`], ["Mínimo para tocar", `${SOUND.min} músicos`]],
+    tabela: { cab: ["Toque", "Moral", "Menos susto ao ver alguém cair", "Medo do fogo passa mais depressa"], lin: Object.values(TUNES).map((t) => [t.name, `+${t.mor}`, pc(t.nerve), pc(t.calm)]) } },
+  { id: "acampamento", nome: "Sono, comida e noite", grupo: "Apoio", arquivos: ["lib/sim/camp.ts", "lib/render/day.ts", "lib/render/ceu.ts"], teste: "node scripts/life-test.mts",
+    texto: ["Cada soldado tem sono e fome. Com menos de 40% de energia, perde vigor aos poucos. As companhias dormem em turnos, nas barracas, na vala ou no chão.", "O sol cruza o céu e as sombras giram com ele: nasce às 6h44, passa ao norte e se põe às 17h16, como em Tuiuti em maio. À noite há lua, estrelas e o Cruzeiro do Sul no lugar certo.", "Cozinheiros mantêm a panela, e rancheiros levam a comida até a linha. À noite todos enxergam cerca de um terço da distância normal, mas o clarão de um tiro se vê de longe."],
+    dados: [["Do descanso à exaustão", h(LIFE.awake)], ["De alimentado à fome total", h(LIFE.hunger)], ["Recupera na barraca em", h(LIFE.tent)], ["Recupera na vala em", h(LIFE.trench)], ["Panela", `${POT} porções`], ["Bandeja", `${TRAY} porções`], ["Cozinheiros e rancheiros por lado", `até ${COOKS} e ${BEARERS}`]] },
+  { id: "prisioneiros", nome: "Prisioneiros", grupo: "Apoio", arquivos: ["lib/sim/prison.ts"], teste: "node scripts/life-test.mts",
+    texto: ["Quem se rende larga a arma e o cavalo, põe as mãos na cabeça e marcha até o cercado do inimigo, onde se senta."],
+    dados: [["Cercado", `${YARD.w} × ${YARD.d} m`]] },
+  { id: "comandante", nome: "Comandante inimigo", grupo: "Combate", arquivos: ["lib/sim/commander.ts"], teste: "npm run sim -- 1 v",
+    texto: ["O comandante inimigo segue um plano, como a dupla pinça ou o golpe pela mata, e o revê a cada quatro segundos. Ele só age sobre o que as próprias tropas enxergaram.", "Aproveita brechas: carrega contra quem vacila, socorre companhia cercada, manda a cavalaria nos canhões sem guarda e põe os engenheiros para trabalhar. No Paraguai, o ataque parte ao sinal de um foguete, como em 1866."] },
+  { id: "fim", nome: "Modos e fim da batalha", grupo: "Base", arquivos: ["lib/sim/sim.ts", "lib/tutorial.ts"], teste: "node scripts/modes-test.mts",
+    texto: ["A Batalha termina quando um lado fica com menos de 20% da força ou quando o outro soma 1.000 pontos segurando posições. Depois dá para continuar até não sobrar ninguém.", "Na Batalha Infinita chegam reforços pela retaguarda dos dois lados, mais para quem está pior. O tutorial usa o mesmo campo, sem comandante inimigo."] },
+  { id: "desenho", nome: "Desenho e níveis gráficos", grupo: "Imagem e som", arquivos: ["lib/render/detail.ts", "lib/render/soldiers.ts", "lib/render/post.ts", "lib/render/game.ts"],
+    texto: ["Nenhum modelo vem de arquivo: todos são construídos em código quando o jogo abre. Peças iguais são desenhadas juntas, e é isso que permite tantos soldados.", "O nível gráfico troca as malhas na hora. O Baixo usa formas simples. O Médio dobra as faces e suaviza a sombra conforme a altura de quem tapa a luz. O Alto soma barba e cabelo variados, mais capim e brilho no fogo."] },
+  { id: "corpos", nome: "Queda dos corpos", grupo: "Imagem e som", arquivos: ["lib/render/ragdoll.ts", "lib/render/fallen.ts", "lib/render/gibs.ts"], teste: "node scripts/ragdoll-test.mts",
+    texto: ["Quem morre deixa de ser animado e passa a cair por física, com limites em cada junta. As partes não atravessam o próprio corpo, e os mortos se empilham.", "Parado, o corpo deixa de gastar conta. O limite de corpos no campo fica em Opções."] },
+  { id: "som", nome: "Som e música", grupo: "Imagem e som", arquivos: ["lib/render/audio.ts", "lib/render/synth.ts", "lib/render/music.ts"],
+    texto: ["Tiros, canhões, cavalos e música são criados em código. As vozes vêm de um arquivo gravado; sem ele, o jogo usa vozes sintetizadas. Distância e eco mudam o que se ouve."],
+    tabela: { cab: ["Faixa", "O que toca"], lin: TRACKS.map(([, a, b]) => [a, b]) } },
+];

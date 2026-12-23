@@ -12,6 +12,8 @@ export class Gibs {
   constructor(ter: Terrain, make: Shapes) { this.ter = ter; this.make = make; }
   get count() { return this.all.length; }
 
+  /** Troca as formas de todos os pedaços, inclusive dos que já estão no campo. */
+  refaz(make: Shapes) { this.make = make; this.shapes.clear(); for (const [key, p] of this.pools) { const u = key >> 3; let G = this.shapes.get(u); if (!G) this.shapes.set(u, (G = make(u))); p.im.geometry = G[key & 7]; } }
   private slot(uni: number, kind: number) {
     const key = uni * 8 + kind; let G = this.shapes.get(uni); if (!G) this.shapes.set(uni, (G = this.make(uni))); let p = this.pools.get(key);
     if (p && !p.free.length && p.n === p.im.instanceMatrix.count) { // cheio: dobra a lotação

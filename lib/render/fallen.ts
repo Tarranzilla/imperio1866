@@ -4,8 +4,8 @@ import { TILES, tileAt, tileOf } from "./tracks";
 type Src = { im: THREE.InstancedMesh; a: Float32Array };
 /** Peças por homem, na ordem de `Soldiers.body()`: só as sete primeiras são da farda. */
 export const MUL = [1, 1, 1, 2, 2, 2, 2, 1, 2, 1, 1, 1, 5, 1, 4];
-const OFF = MUL.map((_, k) => MUL.slice(0, k).reduce((a, b) => a + b, 0)), N = MUL.reduce((a, b) => a + b, 0), NEAR = 48, DETAIL = 320;
-interface Body { k: number; u: number; m: Float32Array; c: Float32Array; tile: number; out: boolean; tag: number; g: number }
+export const OFF = MUL.map((_, k) => MUL.slice(0, k).reduce((a, b) => a + b, 0)), N = MUL.reduce((a, b) => a + b, 0), NEAR = 48, DETAIL = 320;
+export interface Body { i: number; k: number; u: number; m: Float32Array; c: Float32Array; tile: number; out: boolean; tag: number; g: number }
 export interface Cloth { coat: number; trim: number; leg: number; belt: number; boot: number }
 
 /** Corpos que ficam no campo depois que a vaga do morto foi ocupada. Perto da câmera, o modelo inteiro; longe, uma figura simples fundida por quadra. */
@@ -20,11 +20,14 @@ export class Fallen {
   add(u: number, j: number, i: number, tone: number, tag: number, at: (x: number, z: number) => number) {
     const from = this.src(u), m = new Float32Array(N * 16), c = new Float32Array(9).fill(1); from.forEach((p, k) => { const s = (k < 7 ? j : i) * MUL[k]; m.set(p.a.subarray(s * 16, (s + MUL[k]) * 16), OFF[k] * 16); });
     const hc = from[7].im.instanceColor, dc = from[8].im.instanceColor; if (hc && dc) { c.set((hc.array as Float32Array).subarray(i * 3, i * 3 + 3), 0); c.set((dc.array as Float32Array).subarray(i * 6, i * 6 + 6), 3); }
-    const b: Body = { k: tone, u, m, c, tile: tileOf(m[12], m[14]), out: false, tag, g: at(m[12], m[14]) }; this.all.push(b); this.tiles[b.tile].push(b); this.stale.add(b.tile); this.dirty = true;
+    const b: Body = { i, k: tone, u, m, c, tile: tileOf(m[12], m[14]), out: false, tag, g: at(m[12], m[14]) }; this.all.push(b); this.tiles[b.tile].push(b); this.stale.add(b.tile); this.dirty = true;
   }
   /** O chão cedeu ou subiu embaixo deles. */
   refit(tiles: Set<number>, at: (x: number, z: number) => number) { for (const i of tiles) for (const b of this.tiles[i] ?? []) { const g = at(b.m[12], b.m[14]), d = g - b.g; if (Math.abs(d) < 0.02) continue; b.g = g; for (let k = 13; k < N * 16; k += 16) b.m[k] += d; this.stale.add(i); this.dirty = true; } }
   /** `others`: mortos ainda desenhados como soldados; também contam no limite. */
+  /** Personagens novos: os corpos perto da câmera são desenhados com ossos por `Soldiers.vestir`; aqui ficam só sangue, cortes e faixas. */
+  perto: Body[] = []; private semPecas = false;
+  set novo(v: boolean) { this.semPecas = v; this.dirty = true; this.clock = 0; }
   private trim(others: number) {
     while (this.limit && this.count > Math.max(0, this.limit - others)) { const b = this.all[this.head++], L = this.tiles[b.tile]; L.splice(L.indexOf(b), 1); this.stale.add(b.tile); this.dirty = true; this.off(b.tag); }
     if (this.head > 500) { this.all.splice(0, this.head); this.head = 0; }
@@ -40,11 +43,11 @@ export class Fallen {
     for (let i = 0; i < TILES; i++) { const b = this.baked[i]; if (b) b.visible = !this.near.has(i); }
   }
   private detail() {
-    const by = new Map<number, Body[]>(); for (const i of this.near) for (const b of this.tiles[i]) { const L = by.get(b.u); if (L) L.push(b); else by.set(b.u, [b]); }
+    const by = new Map<number, Body[]>(); this.perto = []; for (const i of this.near) for (const b of this.tiles[i]) { this.perto.push(b); const L = by.get(b.u); if (L) L.push(b); else by.set(b.u, [b]); }
     for (const [u, p] of this.pools) if (!by.has(u)) for (const m of p.im) m.count = 0;
     for (const [u, L] of by) {
       let p = this.pools.get(u); if (!p || p.cap < L.length) { if (p) for (const m of p.im) { this.group.remove(m); m.dispose(); } const cap = Math.max(32, L.length * 2); p = { cap, im: this.src(u).map((s, k) => { const m = new THREE.InstancedMesh(s.im.geometry, s.im.material, cap * MUL[k]); m.frustumCulled = false; m.receiveShadow = true; if (k < 9) m.setColorAt(0, new THREE.Color()); this.group.add(m); return m; }) }; this.pools.set(u, p); }
-      p.im.forEach((m, k) => { const a = m.instanceMatrix.array as Float32Array, q = MUL[k]; L.forEach((b, i) => { a.set(b.m.subarray(OFF[k] * 16, (OFF[k] + q) * 16), i * q * 16); if (m.instanceColor && k < 7) (m.instanceColor.array as Float32Array).fill(b.k, i * q * 3, (i + 1) * q * 3); else if (m.instanceColor) (m.instanceColor.array as Float32Array).set(k === 7 ? b.c.subarray(0, 3) : b.c.subarray(3, 9), i * q * 3); }); m.count = L.length * q; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+      p.im.forEach((m, k) => { const a = m.instanceMatrix.array as Float32Array, q = MUL[k]; L.forEach((b, i) => { a.set(b.m.subarray(OFF[k] * 16, (OFF[k] + q) * 16), i * q * 16); if (m.instanceColor && k < 7) (m.instanceColor.array as Float32Array).fill(b.k, i * q * 3, (i + 1) * q * 3); else if (m.instanceColor) (m.instanceColor.array as Float32Array).set(k === 7 ? b.c.subarray(0, 3) : b.c.subarray(3, 9), i * q * 3); }); m.count = L.length * q; m.visible = !this.semPecas || k > 10; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
     }
   }
   private parts(u: number) {

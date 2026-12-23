@@ -465,7 +465,7 @@ export class Sim {
       this.objectives(0.5);
     }
     if (this.ter.navDirty && !this.jobs.length) { // obra pronta muda os caminhos: refaz um mapa por passo, para não engasgar
-      this.ter.navDirty = false; this.ter.buildNav(); for (const m of this.med) this.jobs.push(() => m.refresh()); for (const p of this.supply) for (const b of [p.depot, ...p.boxes]) this.jobs.push(() => p.refresh(b)); for (const p of this.camp) for (const k of p.kitchens) this.jobs.push(() => p.refresh(k)); for (const p of this.prison) this.jobs.push(() => p.refresh());
+      this.ter.navDirty = false; this.ter.buildNav(); for (const m of this.med) this.jobs.push(() => m.refresh()); for (const p of this.supply) for (const b of [p.depot, ...p.boxes, ...this.art.chests(p.side)]) this.jobs.push(() => p.refresh(b)); for (const p of this.camp) for (const k of p.kitchens) this.jobs.push(() => p.refresh(k)); for (const p of this.prison) this.jobs.push(() => p.refresh());
     }
     this.jobs.shift()?.();
     const q = this.cos.find((c) => c.flowReq);
@@ -893,7 +893,8 @@ export class Sim {
       let sp = s.pose === 2 ? 0.75 : (s.up ? gait(s.pace) : s.pace) * vigor(s) * (1 - s.fat * 0.35) * (0.7 + 0.3 * s.hp) * (s.low && s.pose === 1 ? 0.85 : 1);
       sp *= T.speedAt(s.x, s.z) * clamp(1 - Math.max(0, up) * 0.8, 0.36, 1);
       if (s.up && T.dig[T.idx(s.x, s.z)] < -0.4) sp *= 0.3; // o cavalo refuga na vala
-      s.v += (sp - s.v) * Math.min(1, dt * (s.up ? (sp > s.v ? 1.1 : 2.5) : 5));
+      if (s.gun) sp = Math.min(sp, 0.35 + d * 1.2); // o servente freia ao chegar
+      s.v += (sp - s.v) * Math.min(1, dt * (s.up ? (sp > s.v ? 1.1 : 2.5) : s.gun ? 3 : 5));
       let sx = 0, sz = 0;
       const room = s.up ? 1.7 : 1; this.near(s.x, s.z, room, (o, q) => { if (o !== s && q > 0.01 && o.st === "ok" && o.side === s.side) { const k = (room - q) * 0.9; sx += ((s.x - o.x) / q) * k; sz += ((s.z - o.z) / q) * k; } });
       const st = Math.min(d, s.v * dt), nx = s.x + ux * st + sx * dt, nz = s.z + uz * st + sz * dt;
@@ -902,9 +903,9 @@ export class Sim {
         const a = s.seed < 0.5 ? 1 : -1, tx = s.x - uz * a * st * 1.2, tz = s.z + ux * a * st * 1.2;
         if (!solid(tx, tz)) { s.x = tx; s.z = tz; } else { s.x = nx; s.z = nz; }
       } else { s.x = nx; s.z = nz; }
-      if (!s.off) [s.x, s.z] = this.homes.dodge(s.x, s.z);
+      if (!s.off && !(s.gun && d < 1.2)) [s.x, s.z] = this.homes.dodge(s.x, s.z); // o servente, no último passo, chega ao lugar mesmo rente a um móvel
       s.x = clamp(s.x, 1, W - 1); s.z = clamp(s.z, 1, D - 1);
-      s.face += clamp(angDiff(s.face, Math.atan2(ux, uz) + (s.act === "drag" ? Math.PI : 0)), -(s.up ? 3.6 : 7) * dt, (s.up ? 3.6 : 7) * dt);
+      { const w = s.up || s.gun ? 3.6 : 7; s.face += clamp(angDiff(s.face, Math.atan2(ux, uz) + (s.act === "drag" ? Math.PI : 0)), -w * dt, w * dt); }
       if (s.act === "drag" && s.help) { s.help.x = s.x - ux * 0.9; s.help.z = s.z - uz * 0.9; s.help.face = s.help.crawl ? s.face + Math.PI : s.face; } // puxado pela gola: a cabeça vai na frente, de bruços ou de costas
       return true;
     }

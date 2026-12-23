@@ -1,0 +1,23 @@
+// Uso: node estudos/inteligencia/medir.mts <sombra|jogo|alvo|capitao|...|tudo> <semente> [segundos]. Uma linha JSON por partida.
+import { Sim, DT } from "../../lib/sim/sim.ts";
+import { Mentes, NOVA, TUDO, VIDA, selo, type Liga } from "./mentes.mts";
+const modo = process.argv[2] ?? "sombra", semente = Number(process.argv[3] ?? 100), fim = Number(process.argv[4] ?? 900);
+const s = new Sim(-1, semente), liga: Liga = modo === "tudo" ? TUDO : Object.fromEntries(modo.split("+").map((k) => [k, true])), M = modo === "jogo" ? null : new Mentes(s, liga);
+interface Caso { t: number; c: number; cap: number; n: number; q: number[]; bat: number; ger: number; bocas: number; ouv: number; viu: number; capB: number; quem: Set<number>; max: number }
+const abertos = new Map<number, Caso>(), casos: Caso[] = [], ultimo = new Map<number, number>();
+let pares = 0, justos = 0, perto = 0, pertoJ = 0, velha = 0, meio: number[] | null = null, fuga = 0, tot = 0, passos = 0, duplas = 0, vazias = 0, capAtraso: number[] = []; const rout = new Set<number>();
+M?.ouvintes.push((f, m, bocas) => {
+  if (f.k !== "inimigo") return; const key = f.de * 2 + f.lado; let k = abertos.get(key);
+  if (s.t - (ultimo.get(key) ?? -999) > NOVA && !bocas) { k = { t: s.t, c: m.c.id, cap: -1, n: m.c.active, q: [], bat: -1, ger: -1, bocas: 0, ouv: 0, viu: 0, capB: -1, quem: new Set(), max: 0 }; abertos.set(key, k); casos.push(k); } ultimo.set(key, s.t);
+  if (!k) return; if (m.c.id === k.c) { if (s.t - k.t < 40 && !k.quem.has(m.id)) { k.quem.add(m.id); if (!bocas) k.viu++; else k.ouv++; k.max = Math.max(k.max, bocas); } if (k.q.length < k.quem.size && k.q.length < k.n) k.q.push(s.t - k.t); if (m === m.c.cap && k.cap < 0) { k.cap = s.t - k.t; k.capB = bocas; } } else if (m === m.c.cap && m.c.b === s.cos[k.c].b && k.bat < 0) k.bat = s.t - k.t;
+});
+const T0 = performance.now(); while (s.winner < 0 && s.t < fim) {
+  s.step(); s.events.length = 0; passos++;
+  if (passos % 100 === 0) { for (const m of s.men) { if (m.medic || !m.c) continue; if (m.st === "rout") rout.add(m.id); if (m.st !== "ok") continue; tot++;
+      if (M) { for (const c of s.cos) if (c.side !== m.side) { const e = s.known[m.side].find((q) => q.c === c); if (!e) continue; const j = M.viu(m, e, 6) || M.crê(m, e), d = Math.hypot(c.cx - m.x, c.cz - m.z) < 240; pares++; if (j) justos++; if (d) { perto++; if (j) pertoJ++; else if (M.soube(m, c.id)) velha++; } } const p = M.par(m); if (p && m.id < p.id && m.c.cd < 200) { duplas++; if (m.load < 1 && p.load < 1) vazias++; } } } }
+  if (!meio && s.t >= 220) meio = [C(0), C(1)]; if (M && passos % 10 === 0) for (const [key, k] of abertos) if (k.ger < 0) { const f = M.geral[(key & 1) as 0 | 1].get(key >> 1); if (f && f.t >= k.t - 0.01) k.ger = s.t - k.t; }
+}
+const real = performance.now() - T0, med = (L: number[], p = 0.5) => { const q = L.filter((v) => v >= 0).sort((a, b) => a - b); return q.length ? +q[Math.floor((q.length - 1) * p)].toFixed(1) : null; }, frac = (k: Caso, f: number) => k.q[Math.ceil(k.n * f) - 1] ?? -1;
+function C(l: 0 | 1) { return s.men.filter((m) => m.side === l && !m.medic && (m.st === "dead" || m.st === "down" || m.st === "evac")).length; }
+console.log(JSON.stringify({ modo, semente, t: Math.round(s.t), venceu: s.winner, pontos: s.score.map(Math.round), baixas: [C(0), C(1)], aos220: meio, fugiram: rout.size, msPasso: +(real / passos).toFixed(3), msMente: M ? +(M.ms / passos).toFixed(3) : 0, selo: selo(s),
+  ...(M && { tiros: M.tiros, tirosCegos: +(M.tirosCegos / Math.max(1, M.tiros)).toFixed(3), justos: +(justos / Math.max(1, pares)).toFixed(3), perto: +(pertoJ / Math.max(1, perto)).toFixed(3), velha: +(velha / Math.max(1, perto)).toFixed(3), novas: M.novas.length, qg: [med(M.demoras), med(M.demoras, 0.9)], falas: M.falas, ouvidas: M.ouvidas, mensageiros: M.mensagens, casos: casos.length, cap: [med(casos.map((k) => k.cap)), med(casos.map((k) => k.cap), 0.9), +(casos.filter((k) => k.cap >= 0).length / Math.max(1, casos.length)).toFixed(2)], cia50: [med(casos.map((k) => frac(k, 0.5))), +(casos.filter((k) => frac(k, 0.5) >= 0).length / Math.max(1, casos.length)).toFixed(2)], cia90: [med(casos.map((k) => frac(k, 0.9))), +(casos.filter((k) => frac(k, 0.9) >= 0).length / Math.max(1, casos.length)).toFixed(2)], bat: [med(casos.map((k) => k.bat)), med(casos.map((k) => k.bat), 0.9)], ger: [med(casos.map((k) => k.ger)), med(casos.map((k) => k.ger), 0.9)], lista: casos.map((k) => [+k.t.toFixed(1), k.n, k.viu, k.ouv, +k.cap.toFixed(1), k.capB, +frac(k, 0.5).toFixed(1), k.max, +k.ger.toFixed(1)]), vazias: +(vazias / Math.max(1, duplas)).toFixed(3), cartuchos: M.cartuchos, socorros: M.socorros, luto: M.luto }) }));

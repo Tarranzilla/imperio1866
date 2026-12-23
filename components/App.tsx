@@ -8,6 +8,7 @@ import { LESSONS, type Tutorial } from "@/lib/tutorial";
 import { LEAD } from "@/lib/sim/sim";
 import { nameOf, stateOf, statusOf, story } from "@/lib/names";
 import { DEFAULTS, TRACKS, load, save, type Options, type Track } from "@/lib/settings";
+import Inicio from "@/components/Inicio";
 import type { Company, FireMode, Form, OrderKind, Side } from "@/lib/sim/types";
 
 const ORDERS: { k: OrderKind; key: string; name: string; tip: string }[] = [
@@ -29,7 +30,7 @@ export default function App() {
   const [side, setSide] = useState<Side | null>(null), [mode, setMode] = useState<Mode>("normal"), [run, setRun] = useState(0), [opt, setOpt] = useState<Options>(DEFAULTS);
   useEffect(() => setOpt(load()), []); const change = (o: Options) => { setOpt(o); save(o); };
   const begin = (s: Side, m: Mode) => { setMode(m); setSide(s); setRun((r) => r + 1); };
-  if (side === null) return <Start onPick={begin} opt={opt} change={change} />;
+  if (side === null) return <Inicio onPick={begin} opt={opt} change={change} opcoes={<Settings opt={opt} change={change} />} />;
   return <Battle key={run} side={side} mode={mode} begin={begin} opt={opt} change={change} again={() => setRun((r) => r + 1)} quit={() => setSide(null)} />;
 }
 
@@ -39,6 +40,7 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
   return (
     <div className="opts">
       {pick("Gráficos", [["baixo", "Baixo"], ["medio", "Médio"], ["alto", "Alto"]] as [Options["gfx"], string][], opt.gfx, (gfx) => ({ ...opt, gfx }), opt.gfx === "alto" ? "Tudo do médio, mais barba e cabelo variados, o dobro de capim, brilho no fogo e nos clarões, sombra mais nítida e imagem mais fina. Pede uma boa placa de vídeo." : opt.gfx === "medio" ? "Soldados, canhões e cavalos detalhados, sombra suave e sombreado nos cantos. Pede mais da placa de vídeo." : "Modelos simples e sombra dura. Para computadores mais fracos.")}
+      {pick("Personagens", [["originais", "Originais"], ["novos", "Novos"]] as [Options["men"], string][], opt.men, (men) => ({ ...opt, men }), opt.men === "novos" ? "Em teste. Corpo inteiro, com rosto, mãos e farda modelados. Baixa uns 7 MB na primeira vez; no gráfico Alto, até 18 MB." : "Os bonecos do jogo desde o começo. Nada a baixar.")}
       {pick("Corpos no campo", [[1000, "1000"], [2000, "2000"], [0, "Ilimitado"]], opt.bodies, (bodies) => ({ ...opt, bodies }), opt.bodies ? `Passando de ${opt.bodies}, os mais antigos somem.` : "Nenhum corpo some. Em combates muito longos pode pesar no computador.")}
       {pick("Pegadas", [[true, "Mostrar"], [false, "Esconder"]], opt.prints, (prints) => ({ ...opt, prints }), "As trilhas de chão pisado aparecem sempre.")}
       {pick("Duração do dia", [[12, "12 min"], [24, "24 min"], [48, "48 min"], [0, "Sol parado"]], opt.day, (day) => ({ ...opt, day }), opt.day ? `Um dia inteiro passa em ${opt.day} minutos. À noite, todos enxergam e acertam menos.` : "A hora não passa. Os soldados continuam a ter fome e sono.")}
@@ -57,51 +59,6 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
         <div className="mixfoot"><small>{muted ? "O som do jogo está desligado no botão Sem som, no alto da tela." : "100% é o volume normal de cada faixa."}</small><button onClick={() => change({ ...opt, volume: DEFAULTS.volume, mix: { ...DEFAULTS.mix }, off: [] })}>Restaurar áudio</button></div>
       </section>
     </div>
-  );
-}
-
-function Start({ onPick, opt, change }: { onPick: (s: Side, m: Mode) => void; opt: Options; change: (o: Options) => void }) {
-  const [mode, setMode] = useState<"normal" | "infinita">("normal");
-  return (
-    <main className="start">
-      <section className="sheet">
-        <header>
-          <h1>Tuiuti</h1>
-          <p className="date">24 de maio de 1866</p>
-        </header>
-        <p className="lead">Três batalhões de cada lado, entre o estero e a lombada. Você dá as ordens; cada soldado decide como cumpri-las: onde se abrigar, em quem atirar, quando arrastar um camarada ferido para fora do fogo. Padioleiros levam os caídos ao hospital, e quem se recupera volta à luta.</p>
-        <button className="learn" onClick={() => onPick(0, "treino")}><strong>Tutorial</strong><span>Primeira vez? Aprenda tudo em {LESSONS.length} lições curtas, no próprio campo, antes de escolher o exército.</span></button>
-        <div className="modes" role="group" aria-label="Modo de jogo">
-          <button aria-pressed={mode === "normal"} onClick={() => setMode("normal")}><strong>Batalha</strong><span>Sem reforços. Vence quem desfaz o inimigo ou domina o campo.</span></button>
-          <button aria-pressed={mode === "infinita"} onClick={() => setMode("infinita")}><strong>Batalha Infinita</strong><span>Chegam tropas novas dos dois lados, sem parar, até você encerrar.</span></button>
-        </div>
-        <div className="sides">
-          <button className="side br" onClick={() => onPick(0, mode)}>
-            <strong>Comandar o Brasil</strong>
-            <span>4º e 6º de Infantaria, 11º de Voluntários da Pátria, um regimento de cavalaria e uma banda de música. Carabinas Minié raiadas: acertam de longe. Segure a lombada e o fosso, e faça o inimigo atravessar o campo.</span>
-          </button>
-          <button className="side py" onClick={() => onPick(1, mode)}>
-            <strong>Comandar o Paraguai</strong>
-            <span>Batalhões 6, 7 e 40. Mais homens e mais ímpeto, com mosquetes de alma lisa. Use a mata, as sangas e a fumaça para chegar perto e decidir na baioneta.</span>
-          </button>
-        </div>
-        <details className="startopts"><summary>Opções</summary><Settings opt={opt} change={change} /></details>
-        <dl className="keys">
-          <div><dt>Escolher tropa</dt><dd>Clique numa companhia, dois cliques pegam o batalhão. Teclas 1, 2, 3; 4 pega todos.</dd></div>
-          <div><dt>Ordenar</dt><dd>Botão direito no chão marcha, no inimigo ataca. Arraste com o direito para traçar a linha. Com Shift, a ordem entra na fila e começa quando a anterior terminar.</dd></div>
-          <div><dt>Moral</dt><dd>O quadro da companhia diz como está a tropa e por quê. Y faz o capitão reunir quem foge por perto, até de outras companhias. Se ele cai, um sargento assume em {LEAD.wait} s.</dd></div>
-          <div><dt>Grupos</dt><dd>Alt com 7, 8 ou 9 guarda as companhias escolhidas; a tecla sozinha chama o grupo de volta.</dd></div>
-          <div><dt>Munição</dt><dd>Cada soldado leva 20 cartuchos. M põe uma caixa de munição, K cria um carregador que a abastece, L um entregador que leva cartuchos até a linha.</dd></div>
-          <div><dt>Trincheira</dt><dd>V e arraste: o azul mostra a obra, R inverte a frente, pontas próximas se unem. U põe sacos de areia. Clique numa obra para entregá-la a uma companhia (H) ou desmanchá-la (Del).</dd></div>
-          <div><dt>Banda de música</dt><dd>Só no Brasil, tecla vírgula. Não combate: quem está a até 95 m dela tem menos medo. O batuque segura a moral, a marcha poupa o fôlego, os tambores ajudam sob fogo. Deixe-a logo atrás da linha. Para ouvi-la, aproxime a câmera.</dd></div>
-          <div><dt>Engenheiros</dt><dd>Tecla 6. Atiram pouco, mas cavam três vezes mais depressa e fazem barricadas, estacas e pontes.</dd></div>
-          <div><dt>Canhões</dt><dd>Três de cada lado, e atiram sozinhos. O pega os seus; botão direito marca o alvo. Sem guarnição, o canhão fica abandonado: I recruta serventes, ou mande uma companhia até ele com o botão direito. Os do inimigo também podem ser tomados.</dd></div>
-          <div><dt>Cavalaria</dt><dd>Só no Brasil, tecla 0. Carrega de lança quando você manda atacar e depois volta para se recompor. Arrasa tropa dispersa, por trás ou em fuga; contra linha firme, trincheira e estacas, perde. R apeia e monta.</dd></div>
-          <div><dt>Câmera</dt><dd>WASD anda, Q e E giram, roda aproxima, botão do meio inclina. Espaço pausa, e dá para ordenar em pausa.</dd></div>
-          <div><dt>Vencer</dt><dd>Desfaça as tropas inimigas ou chegue a 1000 pontos mantendo posições. No fim, você pode continuar sem reforços até destruir o inimigo, ou ligar a Batalha Infinita.</dd></div>
-        </dl>
-      </section>
-    </main>
   );
 }
 
@@ -223,7 +180,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
 
           {g.menu && <div className="end"><section className="sheet menu" role="dialog" aria-modal="true" aria-label="Menu">
             <h2>Menu</h2><Settings opt={opt} change={change} hear={(k) => g.audio.sample(k)} muted={g.audio.muted} /><p>{g.bodies} {g.bodies === 1 ? "corpo" : "corpos"} no campo agora.</p>
-            <div className="acts"><button className="primary" autoFocus onClick={click(() => { g.menu = false; })}>{g.drill ? "Voltar ao tutorial" : "Voltar ao combate"}</button><button onClick={again}>Recomeçar</button>{!g.drill && <button aria-pressed={S.endless} onClick={click(() => { S.goOn(!S.endless); g.menu = false; })}>{S.endless ? "Desligar reforços" : "Ligar Batalha Infinita"}</button>}{!g.drill && <button onClick={() => begin(0, "treino")}>Sair e abrir o tutorial</button>}<button onClick={quit}>{g.drill ? "Sair do tutorial" : "Sair para o início"}</button></div>
+            <div className="acts"><button className="primary" autoFocus onClick={click(() => { g.menu = false; })}>{g.drill ? "Voltar ao tutorial" : "Voltar ao combate"}</button><button onClick={again}>Recomeçar</button>{!g.drill && <button aria-pressed={S.endless} onClick={click(() => { S.goOn(!S.endless); g.menu = false; })}>{S.endless ? "Desligar reforços" : "Ligar Batalha Infinita"}</button>}{!g.drill && <button onClick={() => begin(0, "treino")}>Sair e abrir o tutorial</button>}<button onClick={click(() => { window.open("/referencia", "_blank"); })}>Abrir a referência</button><button onClick={quit}>{g.drill ? "Sair do tutorial" : "Sair para o início"}</button></div>
           </section></div>}
           {S.winner >= 0 && !hidden && <End g={g} side={side} again={again} quit={quit} see={() => setHidden(true)} on={(more) => { S.goOn(more); setHidden(false); tick((n) => n + 1); }} />}
           {S.winner >= 0 && hidden && <button className="reopen" onClick={() => setHidden(false)}>Ver relatório</button>}
@@ -270,7 +227,7 @@ function Battery({ g }: { g: Game }) {
   return (
     <aside className="troop" aria-label="Artilharia">
       <h3>{L.length > 1 ? `${L.length} canhões` : `Canhão ${one.no}`}<span>{L.reduce((a, q) => a + q.fired, 0)} tiros</span></h3>
-      {L.map((q) => { const n = A.alive(q); return <p key={q.id}><b>{q.no}.</b> {q.status}. {n} de {q.crew.length} serventes{q.ready ? ", carregado" : n > 1 ? ", carregando" : ""}. {q.hits} atingidos.</p>; })}
+      {L.map((q) => { const n = A.alive(q); return <p key={q.id}><b>{q.no}.</b> {q.status}. {n} de {q.crew.length} serventes{q.ready ? ", carregado" : n > 1 && !q.to && !(q.fix > 0) && (q.took || (q.box.n > 0 && q.box.st === "chao" && !q.box.by.length)) ? ", carregando" : ""}. {q.box.st === "sem" ? "Perdeu a caixa de granadas" : `${q.box.n} granadas na caixa`}. {q.hits} atingidos.</p>; })}
       <div className="do"><button data-on={L.every((q) => q.auto)} onClick={b(() => g.gunsDo("free"))} title="Escolhem sozinhos a tropa inimiga mais cheia e mais perto">À vontade <kbd>X</kbd></button><button onClick={b(() => g.gunsDo("cease"))}>Cessar <kbd>C</kbd></button><button data-on={g.gunMove} onClick={b(() => g.gunsDo("move"))} title="Os serventes empurram o canhão até o ponto que você clicar">Mover <kbd>Z</kbd></button><button data-on={g.gunAim || L.every((q) => !!q.zone)} onClick={b(() => g.gunsDo("aim"))} title="Marca um círculo no campo. Os canhões só atiram dentro dele">Marcar área <kbd>V</kbd></button></div>
       <div className="do">{([["auto", "Automática"], ["granada", "Granada"], ["metralha", "Metralha"]] as const).map(([k, n]) => <button key={k} data-on={L.every((q) => q.load === k)} onClick={b(() => g.gunsDo(k))} title={k === "metralha" ? "42 balas de uma vez, até 160 m" : k === "granada" ? "Explode ao bater no chão" : "Metralha até 100 m, granada dali em diante"}>{n}</button>)}</div>
       {(L.some((q) => A.hands(q) < q.crew.length) || L.some((q) => q.crew.some((s) => s.gun === q && !s.gunner))) && <div className="do">{L.some((q) => A.hands(q) < q.crew.length) && <button data-on={L.some((q) => !A.hands(q))} onClick={b(() => g.gunners())} title="Serventes de ofício vêm a pé da retaguarda e completam a guarnição">Recrutar serventes <kbd>I</kbd></button>}{L.some((q) => !A.hands(q)) && <button onClick={b(() => { const q = L.find((v) => !A.hands(v)); if (q) g.manGun(q); })} title="A companhia de infantaria mais próxima cede cinco homens">Usar infantaria</button>}{L.some((q) => q.crew.some((s) => s.gun === q && !s.gunner)) && <button onClick={b(() => g.release())} title="Os soldados que servem no canhão voltam para a companhia">Devolver infantes</button>}</div>}
@@ -287,7 +244,7 @@ function Prize({ g }: { g: Game }) {
       <h3>Canhão inimigo<span>{idle ? "vazio" : `${S.art.alive(q)} serventes`}</span></h3>
       <p>{!idle ? "Ainda tem guarnição. Só dá para tomar depois que os serventes caírem ou fugirem." : who ? `${who.name} do ${who.b.short} está a caminho.` : "Ninguém serve nele. Uma companhia que chegue até ele cede cinco homens, e o canhão passa a atirar por você."}</p>
       {idle && !who && <div className="do"><button onClick={b(() => g.manGun(q))}>Tomar com a companhia mais próxima</button></div>}
-      <p className="why">Depois de tomado, <kbd>I</kbd> recruta serventes de ofício e devolve os infantes.</p>
+      <p className="why">Canhão tomado: use Devolver infantes e depois <kbd>I</kbd> para chamar serventes de ofício.</p>
     </aside>
   );
 }

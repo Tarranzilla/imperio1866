@@ -13,8 +13,8 @@ export class Particles {
     g.setAttribute("pA", this.a); g.setAttribute("pB", this.b); g.setAttribute("pV", this.v);
     this.u = { uGlow: { value: 0 }, uL: { value: 1 }, uT: { value: 0 }, uN: { value: noise }, uHi: { value: 0 }, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.5, 0.5, 0.5) } };
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: this.u,
-      // tipos: 0 fumaça de pólvora, 1 clarão, 2 terra, 3 sangue, 4 água, 5 poeira, 6 lascas, 7 chama, 8 fumaça de incêndio, 10 brasa
+      transparent: true, depthWrite: false, uniforms: this.u, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      // tipos: 0 fumaça de pólvora, 1 clarão, 2 terra, 3 sangue, 4 água, 5 poeira, 6 lascas, 7 chama, 8 fumaça de incêndio, 10 brasa, 11 cinza, 12 folha, 13 coluna de terra, 14 coluna d'água
       vertexShader: /* glsl */ `attribute vec4 pA,pB,pV; uniform float uT; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR;
         void main(){ float age=uT-pB.x, k=age/pB.y; vK=pV.w; vU=uv; vS=pA.w; vA=k;
           if(k<0.||k>=1.){ gl_Position=vec4(2.,2.,2.,1.); return; }
@@ -24,13 +24,15 @@ export class Particles {
           else if(vK>6.5&&vK<7.5){ p+=pV.xyz*age; p.x-=age*age*.5; s*=(.55+.6*k)*(1.-k*.55); vC=vec4(1.,1.,1.,(1.-k)*smoothstep(0.,.12,k)); vK=9.; }
           else if(vK>7.5&&vK<8.5){ p+=pV.xyz*(1.-exp(-age*.7))*1.4; p.x-=age*1.1; p.y+=age*.75; s*=.45+2.6*k; vC=vec4(mix(vec3(.1,.09,.08),vec3(.3,.29,.28),k),.6*smoothstep(0.,.08,k)*pow(1.-k,1.5)); vK=.25; }
           else if(vK>9.5&&vK<10.5){ p+=pV.xyz*age+vec3(sin(age*3.1+pA.w*20.),0.,cos(age*2.3+pA.w*13.))*.35*age; p.x-=age*.6; p.y+=age*.5; float f=.55+.45*sin(age*31.+pA.w*40.); vC=vec4(mix(vec3(5.,2.2,.5),vec3(1.6,.25,.04),k),(1.-k)*f); near=0.; }
+          else if(vK>12.5){ p+=pV.xyz*(1.-exp(-age*1.1))/1.1; p.y-=3.4*age*age; s*=.35+1.9*sqrt(k); vC=vec4(vK<13.5?mix(vec3(.15,.1,.06),vec3(.36,.27,.18),k):vec3(.86,.93,.95),(vK<13.5?.95:.7)*pow(1.-k,1.3)); vK=.05; }
+          else if(vK>10.5){ p+=pV.xyz*(1.-exp(-age*1.4))/1.4+vec3(sin(age*2.3+pA.w*20.),0.,cos(age*1.9+pA.w*13.))*.3; if(vK<11.5){ p.y+=age*.55; p.x-=age*.9; vC=vec4(mix(vec3(.05),vec3(.42),pA.w),1.-k); } else { p.y-=age*1.05; p.x-=age*.45; vC=vec4(mix(vec3(.13,.17,.04),vec3(.34,.28,.08),pA.w),smoothstep(1.,.9,k)); } near=0.; }
           else { p+=pV.xyz*age; p.y-=4.9*age*age; vC=vec4(vK<2.5?vec3(.24,.17,.1):vK<3.5?vec3(.34,.015,.01):vK<4.5?vec3(.8,.88,.9):vec3(.62,.45,.26),(1.-k*k)*.95); near=0.; }
           vec4 mv=viewMatrix*vec4(p,1.); float r=pA.w*6.28+age*.12; vR=r;
           // a câmera dentro da nuvem: a fumaça some antes de encher a tela
           if(near>.5) vC.a*=smoothstep(s*.22+.2, s*1.05+1.4, -mv.z);
-          vec2 c=vK>8.5&&vK<9.5?vec2(position.x*.8+sin(age*9.+pA.w*20.)*.12*uv.y,position.y*1.7+.35):mat2(cos(r),-sin(r),sin(r),cos(r))*position.xy; mv.xy+=c*s; gl_Position=projectionMatrix*mv; }`,
+          vec2 c=vK>8.5&&vK<9.5?vec2(position.x*.8+sin(age*9.+pA.w*20.)*.12*uv.y,position.y*1.7+.35):mat2(cos(r),-sin(r),sin(r),cos(r))*position.xy; if(pV.w>10.5&&pV.w<12.5) c=mat2(cos(r),-sin(r),sin(r),cos(r))*(position.xy*vec2(1.,.5*abs(sin(age*5.+pA.w*30.))+.08)); mv.xy+=c*s; gl_Position=projectionMatrix*mv; }`,
       fragmentShader: /* glsl */ `uniform sampler2D uN; uniform float uL, uT, uHi, uGlow; uniform vec3 uSunV, uSunC, uAmb; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR;
-        void main(){ vec2 q=vU-.5; float d=length(q)*2.; vec4 o;
+        void main(){ vec2 q=vU-.5; float d=length(q)*2., tapa=1.; vec4 o;
           if(vK<.5){
             // fumaça: nuvem que se revolve, iluminada pelo sol do lado de fora e escura no miolo
             vec2 w=vec2(vA*.11,-vA*.07); float n=texture2D(uN,q*.42+vS*7.+w).r*.55+texture2D(uN,q*1.1+vS*3.-w*1.7).g*.3;
@@ -39,21 +41,22 @@ export class Particles {
             vec2 qv=mat2(cos(vR),-sin(vR),sin(vR),cos(vR))*q; vec3 nv=normalize(vec3(qv*2.4+(n-.5)*.9,sqrt(max(.08,1.-d*d))));
             float lit=max(dot(nv,uSunV),0.), thick=(1.-d)*(.55+.45*n), rim=pow(1.-clamp(nv.z,0.,1.),2.)*max(dot(normalize(qv+1e-4),uSunV.xy),0.);
             vec3 L=uAmb*(.75+.25*n)+uSunC*(.25+.75*lit)*(1.-.45*thick)+uSunC*rim*.35*(1.-vA);
-            o=vec4(vC.rgb*L,vC.a*a); if(vK>.1) o.rgb+=vec3(.55,.17,.035)*uGlow*exp(-vA*6.)*(.4+.6*q.y+.5); // à noite, o fogo acende a fumaça por baixo
+            o=vec4(vC.rgb*L,vC.a*a); if(vK>.1) o.rgb+=vec3(.55,.17,.035)*uGlow*exp(-vA*6.)*(.4+.6*q.y+.5); if(vK>.1) o.rgb+=vec3(.6,.15,.02)*exp(-vA*13.)*.5; // à noite, o fogo acende a fumaça por baixo
           } else if(vK>8.5&&vK<9.5){
-            // chama: línguas que sobem, núcleo branco-amarelo, beira vermelha
-            float n1=texture2D(uN,vec2(vU.x*.55+vS*3.,vU.y*.45-uT*1.25)).r, n2=texture2D(uN,vec2(vU.x*1.3+vS*5.,vU.y*1.05-uT*2.3)).g, n=n1*.62+n2*.38;
-            if(uHi>1.5) n=n*.8+texture2D(uN,vec2(vU.x*2.9+vS*7.,vU.y*2.2-uT*3.6)).b*.2;
-            n=clamp((n-.5)*2.3+.5,0.,1.); float y=vU.y, x=abs(q.x*2.+(n-.5)*.7*y), edge=x*(1.25+y*1.1)+y*.5+(n-.5)*(.6+1.3*y); // o ruído entorta e rasga a silhueta
-            float body=1.-smoothstep(.15,.85,edge), tongue=smoothstep(.25,.6,n+.35-y*.45); // a ponta se rasga em línguas
-            float heat=body*tongue*(1.-y*.75)*vC.a*(.6+.8*n);
-            vec3 col=mix(vec3(.55,.06,.01),vec3(1.9,.55,.07),smoothstep(.05,.35,heat)); col=mix(col,uHi>1.5?vec3(3.4,2.,.7):vec3(2.6,1.6,.55),smoothstep(.45,.85,heat));
-            o=vec4(col,smoothstep(.02,.22,heat)*(.55+.4*(1.-y)));
-          } else if(vK>9.5){ o=vec4(vC.rgb,vC.a*smoothstep(1.,.15,d)); }
+            // chama: o ar quente entorta a língua, o ruído sobe por ela e a rasga; a cor vem do calor
+            float y=vU.y, lado=vS>.5?1.:-1.; vec2 u=vec2(q.x*lado,y);
+            float g1=texture2D(uN,vec2(u.x*.35+vS*3.,y*.32-uT*.85)).r-.5, g2=texture2D(uN,vec2(u.x*.9+vS*5.,y*.7-uT*1.5)).g-.5; u.x+=(g1*.75+g2*.28)*y*1.25;
+            float n=texture2D(uN,vec2(u.x*1.5+vS*7.,y*.62-uT*1.9)).b*.6+texture2D(uN,vec2(u.x*3.1+vS*2.,y*1.25-uT*3.1)).r*.4; if(uHi>1.5) n=n*.8+texture2D(uN,vec2(u.x*6.3+vS*9.,y*2.6-uT*4.6)).g*.2; n=clamp((n-.5)*2.2+.5,0.,1.);
+            float larg=.44*pow(1.-y,.75)*smoothstep(-.06,.16,y)+.012, miolo=1.-abs(u.x)/larg;
+            float heat=clamp(miolo*(1.25-.35*y)+(n-.62)*(.7+1.9*y)-y*.12,0.,1.)*smoothstep(1.,.8,y)*smoothstep(0.,.13,y-u.x*u.x*.35)*smoothstep(.5,.42,abs(q.x)); heat*=min(1.,vC.a*1.5);
+            vec3 col=mix(vec3(.75,.07,.008),vec3(2.1,.5,.05),smoothstep(.04,.4,heat)); col=mix(col,vec3(2.7,1.05,.17),smoothstep(.4,.85,heat)); col=mix(col,uHi>1.5?vec3(3.5,2.1,.65):vec3(2.9,1.8,.6),smoothstep(.85,1.,heat));
+            o=vec4(col,smoothstep(.01,.3,heat)*.85); tapa=.5; // metade luz somada, metade cobertura: onde as chamas se cruzam, clareia
+          } else if(vK>9.5){ o=vK>10.5?vec4(vC.rgb*(uAmb+uSunC*.6),vC.a*smoothstep(1.,.75,d)):vec4(vC.rgb,vC.a*smoothstep(1.,.15,d)); }
           else { float n=texture2D(uN,q*.42+vS*7.).r*.65+texture2D(uN,q*1.1+vS*3.).g*.35; o=vec4(vC.rgb*(vK>1.5?uL:1.),vC.a*smoothstep(1.,.2,d+(n-.5)*.7)); }
           gl_FragColor=o; if(gl_FragColor.a<.004) discard;
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor.rgb*=gl_FragColor.a; gl_FragColor.a*=tapa;
         }`,
     });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
@@ -70,9 +73,12 @@ export class Particles {
 /** Pontos rentes ao chão: seleção, rota, vagas da formação, limites dos objetivos. */
 export class Marks {
   im: THREE.InstancedMesh; n = 0; private m = new THREE.Matrix4(); private c = new THREE.Color();
+  /** De longe, um ponto cheio; de perto, um anel fino: parte do raio que fica vazia. */
+  furo = { value: 0 };
   constructor() {
-    const g = new THREE.CircleGeometry(1, 14); g.rotateX(-Math.PI / 2);
+    const g = new THREE.CircleGeometry(1, 28); g.rotateX(-Math.PI / 2);
     this.im = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthTest: true, depthWrite: false, toneMapped: false }), 5000); this.im.frustumCulled = false; this.im.renderOrder = 3; this.im.setColorAt(0, this.c);
+    (this.im.material as THREE.Material).onBeforeCompile = (s) => { s.uniforms.uFuro = this.furo; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvP=position.xz;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uFuro; varying vec2 vP;").replace("#include <color_fragment>", "#include <color_fragment>\nif(length(vP)<uFuro)discard;"); };
   }
   begin() { this.n = 0; }
   dot(x: number, y: number, z: number, r: number, color: number) { if (this.n >= 5000) return; this.m.makeScale(r, 1, r).setPosition(x, y + 0.14, z); this.im.setMatrixAt(this.n, this.m); this.im.setColorAt(this.n++, this.c.set(color)); }

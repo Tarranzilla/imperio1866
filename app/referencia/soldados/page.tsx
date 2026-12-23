@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ARMAS, COMPARAR, CORRIGIR, FONTES, NIVEIS, PASSOS, ROSTOS, SELOS, TEMPOS, TROPAS, type Selo } from "@/lib/referencia/soldados";
+export const metadata: Metadata = { title: "Soldados" };
+
+const I = "/referencia/img/", Marca = ({ s }: { s: Selo }) => <span className={"selo s" + s}>{SELOS[s]}</span>;
+const REFINO: [string, string, string][] = [["rosto", "Sobrancelhas quebradas e barba em placas, por cima do rosto", "Rosto em proporção; pelos que nascem da própria pele"], ["mao", "Dedos sem nós nem tendões e pulso saindo da manga", "Falanges, nós e tendões; pulso dentro do punho"], ["pe", "Dedos fundidos e um degrau no tornozelo", "Cinco dedos com unhas, arco e calcanhar"]];
+const SECOES = [["refino", "Rosto, mãos e pés"], ["comparar", "Jogo e protótipo"], ["corrigir", "Fardas a corrigir"], ["tropas", "As tropas"], ["rostos", "Coberturas"], ["armas", "Armas e itens"], ["metodo", "Como o corpo é feito"], ["fontes", "Fontes"]];
+const Duas = ({ L }: { L: [string, number, number, string, string][] }) => <div className="duas">{L.flatMap(([k, w, h, a, b]) => [[`${k.startsWith("refino") ? "refino-antes-" + k.slice(7) : "antes-" + k}`, a], [k.startsWith("refino") ? k : "depois-" + k, b]].map(([f, t]) => <figure key={f}><img src={I + f + ".webp"} width={w} height={h} loading="lazy" alt={t} /><figcaption>{t}</figcaption></figure>))}</div>;
+const id = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]+/g, "-");
+
+export default function Page() {
+  return (
+    <main className="folha"><header className="topo"><h1>Soldados de 1866</h1><p>O que cada homem vestia e levava, de onde vem essa informação e como o corpo novo é construído. As figuras são do protótipo; no jogo, elas aparecem com a opção Personagens em Novos. Os bonecos originais continuam disponíveis.</p></header>
+      <nav className="saltos" aria-label="Seções">{SECOES.map(([a, b]) => <a key={a} href={"#" + a}>{b}</a>)}</nav>
+      <section id="refino"><h2>Rosto, mãos e pés</h2><p>Segunda passada do protótipo. À esquerda, a primeira versão; à direita, a atual.</p><Duas L={REFINO.map(([k, a, b]) => ["refino-" + k, 800, 560, a, b])} /></section>
+      <section id="comparar"><h2>Jogo e protótipo, na mesma luz</h2><p>À esquerda, um fuzileiro copiado do jogo no gráfico Alto. À direita, o corpo novo.</p><Duas L={COMPARAR} /></section>
+      <section id="corrigir"><h2>O que a pesquisa manda corrigir nas fardas</h2><dl className="fatos emduas">{CORRIGIR.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl></section>
+      <section id="tropas"><h2>As tropas, função por função</h2><p>Cada texto traz um selo. <Marca s={1} /> foi escrito por quem esteve lá. <Marca s={2} /> é pesquisa com documentos. <Marca s={3} /> é uma escolha plausível, sem fonte encontrada.</p>
+        {TROPAS.map((t) => <article className="tropa" key={t.nome} id={id(t.nome)}><div className="figs">{([[t.br, "b"], [t.py, "p"]] as const).map(([f, c]) => f && <figure key={f[0]} className={c}><Link href={"/referencia/modelos#novo-" + f[0]}><img src={`${I}fig-${f[0]}.webp`} width={652} height={f[0].endsWith("cavalaria") ? 1584 : 1104} loading="lazy" alt={f[1]} /><figcaption>{f[1]}<span>Ver em 3D</span></figcaption></Link></figure>)}</div>
+          <div><h3>{t.nome}</h3>{t.textos.map((x) => <div className="lado" key={x.titulo}><h4>{x.titulo}</h4><Marca s={x.selo} /><p>{x.texto}</p>{x.leva && <p><strong>Leva:</strong> {x.leva}</p>}{x.cores.length > 0 && <ul className="cores">{x.cores.map(([c, n]) => <li key={n}><i style={{ background: c }} />{n}</li>)}</ul>}</div>)}</div></article>)}</section>
+      <section id="rostos"><h2>Coberturas</h2><div className="quatro">{ROSTOS.map(([k, c, a, b]) => <figure key={k} className={c}><img src={`${I}rosto-${k}.webp`} width={520} height={600} loading="lazy" alt={a} /><figcaption><strong>{a}</strong>{b}</figcaption></figure>)}</div>
+        <p>O Exército brasileiro não separava brancos e negros, com exceção de companhias como as dos Zuavos. Homens negros eram numerosos nas fileiras, e a maior parte deles devia ser de homens livres. Masterman descreve os paraguaios com cabelo preto, liso e espesso e pouca barba. A variedade de rostos segue isso.</p></section>
+      <section id="armas"><h2>Armas e itens</h2><p>As armas compridas não estão na mesma escala entre si.</p><div className="armas">{ARMAS.map(([k, t, s, p]) => <article key={k}><div><img src={`${I}arma-${k}.webp`} loading="lazy" alt="" /></div><h3>{t}</h3><p>{p}</p><Marca s={s} /></article>)}</div></section>
+      <section id="metodo"><h2>Como o corpo novo é feito</h2><div className="quatro liso">{PASSOS.map(([k, a, b]) => <figure key={k}><img src={`${I}passo-${k}.webp`} width={652} height={1104} loading="lazy" alt="" /><figcaption><strong>{a}</strong>{b}</figcaption></figure>)}</div>
+        <h3>Detalhe conforme a distância</h3><div className="quatro liso">{NIVEIS.map(([k, a, b]) => <figure key={k}><img src={`${I}nivel-${k}.webp`} width={652} height={1104} loading="lazy" alt="" /><figcaption><strong>{a}</strong>{b}</figcaption></figure>)}</div>
+        <h3>Tempo para desenhar 1.242 homens</h3><dl className="barras">{TEMPOS.map(([n, v], i) => <div key={n} className={i === 3 ? "novo" : ""}><dt>{n}</dt><dd style={{ ["--w" as string]: `${(v / 5.3) * 100}%` }}>{v.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} ms</dd></div>)}</dl><p className="nota">Medido fora do jogo, em 1920 × 1080, com sombras, numa RTX 5060 Ti, com a tropa parada. Entre uma medição e outra os números variaram até 0,4 ms. A medida definitiva só vem com o corpo dentro do jogo.</p></section>
+      <section id="fontes"><h2>Fontes</h2><ul className="fontes">{FONTES.map(([s, [u, t], d]) => <li key={t}><Marca s={s} /><a href={u}>{t}</a><span>{d}</span></li>)}</ul>
+        <h3>O que não foi confirmado</h3><dl className="fatos emduas"><div><dt>Brasil</dt><dd>Farda de artilheiros, cavalarianos, engenheiros, padioleiros e músicos em 1866, e a mochila usada em Tuiuti.</dd></div><div><dt>Paraguai</dt><dd>Que arma usava gola preta e qual usava azul; cantil, bornal e manta; roupa de médicos, sapadores e músicos.</dd></div><div><dt>Desgaste</dt><dd>Nenhuma fonte descreve as roupas no próprio 24 de maio.</dd></div><div><dt>Onde procurar</dt><dd>As pranchas de Barroso e Washt Rodrigues, o livro de Gabriele Esposito, as Memórias de Centurión e os quadros de Cándido López.</dd></div></dl></section>
+    </main>
+  );
+}

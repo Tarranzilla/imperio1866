@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import { Day } from "./day";
+import { Torroes } from "./torroes";
+import { REFLEXO } from "./agua";
 import { LOD, type Gfx } from "./detail";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
+import { Sombras } from "./sombras";
 import { SEE, ScenePass } from "./post";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
@@ -13,15 +16,17 @@ import { FIRES, FireLight, type Flame } from "./firelight";
 import { PEN } from "../sim/terrain";
 import { BEARERS, COOKS, type Watch } from "../sim/camp";
 import { Tutorial, prepare } from "../tutorial";
+import { Filme } from "../cena";
 import { SOUND, TUNES, type Tune } from "../sim/band";
 import { BPM } from "./music";
 import { DT, Sim } from "../sim/sim";
 import { D, HOSPITAL, NC, NW, W, LABOR, WORKS, woodDensity, type Kind, type Trench } from "../sim/terrain";
 import { clamp } from "../sim/rng";
 import type { Box, Company, FireMode, Form, OrderKind, Side, Soldier } from "../sim/types";
-import { Ground, makeSky, noiseTexture } from "./ground";
+import { Ground, noiseTexture } from "./ground";
 import { Flora } from "./flora";
-import { Soldiers, half, shapes, uni } from "./soldiers";
+import { mergeGeometries } from "./ground";
+import { Soldiers, corte, half, shapes, uni } from "./soldiers";
 import { Gibs } from "./gibs";
 import { Flags, Marks, Particles } from "./fx";
 import { Audio, type Voice } from "./audio";
@@ -39,7 +44,10 @@ import { crateGeo, gabionGeo, plankGeo, sackGeo, stakeGeo, stretcherGeo } from "
 export interface Sent { id: number; h: number; text: string; x: number; z: number }
 const VERB: Record<OrderKind, string> = { move: "marchar", attack: "atacar", charge: "carregar à baioneta", retreat: "recuar", hold: "parar e firmar", entrench: "cavar" };
 export interface Msg { id: number; t: number; text: string; tone: "own" | "foe" | "all"; x: number; z: number }
-export const SUN = new THREE.Vector3(0.5, 0.5, -0.62).normalize(); // meio-dia de maio no Paraguai: sol baixo, ao norte
+/** Até onde o botão do meio levanta a vista: o bastante para ver o sol do meio-dia e a lua alta. */
+const OLHA = -0.8;
+/** O mais perto que a câmera chega; daqui até `RENTE` ela baixa à altura do rosto. */
+const PERTO = 4, RENTE = 10;
 const PAPER = 0xf3e6bf, RED = 0xd5452f, BLUE = 0x7fb0e8;
 
 export class Game {
@@ -55,38 +63,47 @@ export class Game {
   private bags: Bags; private trEl = new Map<number, HTMLButtonElement>(); private dustT = 0;
   private tracers = new Tracers(); private blood: Blood; private shields: Shields; private field: Field; private hospEl!: HTMLDivElement; private penEl!: HTMLDivElement; private depotEl!: HTMLDivElement; private safe: { x: number; z: number; s: number }[] = []; private safeT = 0;
   sim: Sim; side: Side; speed = 1; paused = false; sel = new Set<Company>(); armed: OrderKind | null = null; form: Form = "linha"; msgs: Msg[] = []; audio = new Audio(); version = 0;
-  private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(42, 1, 0.5, 5000); private sun: THREE.DirectionalLight;
+  private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(42, 1, 0.5, 5000); private sun: THREE.DirectionalLight; private sombras: Sombras;
   private ground: Ground; private flora: Flora; private men: Soldiers; private fx: Particles; private marks = new Marks(); private flags: Flags;
   private day: Day; drill: Tutorial | null = null; gunAim = false; prize: Gun | null = null;
   focus = new THREE.Vector3(); yaw: number; dist = 95; pitch = 0.62; private gFocus = new THREE.Vector3(); private gYaw: number; private gDist = 95; private gPitch = 0.62;
   private keys = new Set<string>(); private last = 0; private acc = 0; private raf = 0; private el: HTMLElement; private overlay: HTMLElement; private rect: HTMLDivElement; private chips: { c: Company; el: HTMLButtonElement; bar: HTMLElement; n: HTMLElement; st: HTMLElement }[] = []; private objEl: HTMLDivElement[] = [];
   private drag: { b: number; x: number; y: number; w: THREE.Vector3 | null; moved: boolean; shift: boolean } | null = null; private mouse = { x: 0, y: 0 }; private markT = 0; private ab = new AbortController(); private ro: ResizeObserver; fps = 60; private msgId = 0; private lastClick = 0; private dead = false;
 
-  constructor(el: HTMLElement, overlay: HTMLElement, side: Side, seed: number, kind: "normal" | "infinita" | "treino" = "normal") {
-    this.el = el; this.overlay = overlay; this.side = side; this.sim = new Sim(side, seed); if (kind === "treino") prepare(this.sim); else if (kind === "infinita") this.sim.goOn(true);
+  constructor(el: HTMLElement, overlay: HTMLElement, side: Side, seed: number, kind: "normal" | "infinita" | "treino" | "cena" = "normal") {
+    this.el = el; this.overlay = overlay; this.side = side; this.sim = new Sim(side, seed); if (kind === "cena") this.filme = new Filme(this.sim); else if (kind === "treino") prepare(this.sim); else if (kind === "infinita") this.sim.goOn(true);
     this.cam.layers.enable(SEE); // fumaça e marcas também aparecem no nível baixo, que desenha tudo de uma vez
     LOD.hi = LOD.top = false; // as malhas nascem no nível baixo; setOptions sobe para o médio
     const r = (this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }));
     r.setPixelRatio(Math.min(devicePixelRatio, 1.75)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.8; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; el.appendChild(r.domElement);
-    const noise = noiseTexture(), sky = makeSky(this.scene, r, SUN); this.scene.fog = new THREE.FogExp2(0xaab6b4, 0.0015);
-    this.sun = new THREE.DirectionalLight(0xffe0b4, 3.4); this.sun.castShadow = true; this.sun.shadow.mapSize.set(3072, 3072); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06; this.sun.shadow.camera.near = 10; this.sun.shadow.camera.far = 900; this.scene.add(this.sun, this.sun.target); const hemi = new THREE.HemisphereLight(0xa9bfdc, 0x4d4428, 0.75); this.scene.add(hemi);
-    this.wear = new Wear(this.sim.ter); this.ground = new Ground(this.sim.ter, noise, this.wear); this.flora = new Flora(this.sim.ter, noise, this.wear.tex); this.men = new Soldiers(this.sim); this.tracks = new Tracks(this.sim.ter, noise, this.wear); this.guns = new Guns(this.sim); this.flames = new Particles(noise, 7000); this.flames.mesh.renderOrder = 4; this.scene.add(this.tracks.group, this.guns.group, this.flames.mesh, this.men.fallen.group); this.gibs = new Gibs(this.sim.ter, shapes); this.scene.add(this.gibs.group); this.men.step = (s, x, z, f, left) => this.footfall(s, x, z, f, left); this.men.horses.step = (x, z, f, left) => { this.tracks.add(x, z, f, 6, true, 0); if (Math.random() < 0.3) this.fx.add(this.sim.t, 2, x, this.sim.ter.at(x, z) + 0.1, z, 0.1, 0.6, (Math.random() - 0.5) * 2, 1.4 + Math.random(), (Math.random() - 0.5) * 2); void left; }; this.fx = new Particles(noise, 9000); this.flags = new Flags(this.sim); this.blood = new Blood(this.sim.ter, noise); this.shields = new Shields(this.sim.men.length); this.field = new Field(this.sim, stretcherGeo()); this.bags = new Bags(this.sim.ter, sackGeo()); this.works = new Works(this.sim.ter, [gabionGeo(), stakeGeo(), plankGeo()]); this.scene.add(this.bags.im, this.works.group); this.boxes = new Boxes(this.sim, crateGeo()); this.ghost = new Ghost(this.sim.ter); this.scene.add(this.boxes.im, this.ghost.group);
-    this.day = new Day(this.sim, { scene: this.scene, sky, sun: this.sun, hemi, fx: [this.fx, this.flames] }); this.homes = new HomesView(this.sim); this.scene.add(this.day.group, pens(this.sim), this.homes.group, this.glow.group);
+    const noise = noiseTexture(); this.scene.fog = new THREE.FogExp2(0xaab6b4, 0.0015);
+    this.sun = new THREE.DirectionalLight(0xffe0b4, 3.4); this.sombras = new Sombras(this.scene, this.sun); this.sombras.nivel("baixo"); const hemi = new THREE.HemisphereLight(0xa9bfdc, 0x4d4428, 0.75); this.scene.add(hemi);
+    this.wear = new Wear(this.sim.ter); this.ground = new Ground(this.sim.ter, noise, this.wear); this.flora = new Flora(this.sim.ter, noise, this.wear.tex); this.men = new Soldiers(this.sim); this.tracks = new Tracks(this.sim.ter, noise, this.wear); this.guns = new Guns(this.sim); this.guns.vis = () => this.men.vis; this.guns.maos = (s, l, r) => this.men.maos(s, l, r); this.flames = new Particles(noise, 7000); this.flames.mesh.renderOrder = 4; this.scene.add(this.tracks.group, this.guns.group, this.flames.mesh, this.men.fallen.group); this.gibs = new Gibs(this.sim.ter, shapes); this.scene.add(this.gibs.group); this.men.step = (s, x, z, f, left) => this.footfall(s, x, z, f, left); this.men.horses.step = (x, z, f, left) => { this.tracks.add(x, z, f, 6, true, 0); if (Math.random() < 0.3) this.fx.add(this.sim.t, 2, x, this.sim.ter.at(x, z) + 0.1, z, 0.1, 0.6, (Math.random() - 0.5) * 2, 1.4 + Math.random(), (Math.random() - 0.5) * 2); void left; }; this.fx = new Particles(noise, 9000); this.flags = new Flags(this.sim); this.blood = new Blood(this.sim.ter, noise); this.shields = new Shields(this.sim.men.length); this.field = new Field(this.sim, stretcherGeo()); this.bags = new Bags(this.sim.ter, sackGeo()); this.works = new Works(this.sim.ter, [gabionGeo(), stakeGeo(), plankGeo()]); this.scene.add(this.bags.im, this.works.group); this.boxes = new Boxes(this.sim, crateGeo()); this.ghost = new Ghost(this.sim.ter); this.scene.add(this.boxes.im, this.ghost.group);
+    this.flora.cai = (t) => this.folhas(t, 34); this.torroes = new Torroes(this.sim.ter); this.scene.add(this.torroes.im); this.day = new Day(this.sim, { scene: this.scene, r, noise, sun: this.sun, hemi, fx: [this.fx, this.flames] }); this.day.ceu.agua = this.ground.agua.mat; this.homes = new HomesView(this.sim); const curral = pens(this.sim); this.sombras.fixa(curral); this.scene.add(this.day.group, curral, this.homes.group, this.glow.group);
     this.scene.add(this.tracers.mesh, this.blood.mesh, this.shields.mesh, this.field.group);
+    this.sombras.fixa(this.ground.group, this.day.group, this.homes.group, this.bags.im, this.works.group);
     this.scene.add(this.ground.group, this.flora.group, this.men.group, this.fx.mesh, this.marks.im, this.flags.group);
     const own = this.sim.bats.filter((b) => b.side === side)[1]; this.gFocus.set(own.tx, 0, own.tz + (side ? 16 : -16)); this.focus.copy(this.gFocus); this.yaw = this.gYaw = side ? Math.PI : 0;
     this.rect = document.createElement("div"); this.rect.className = "selbox"; overlay.appendChild(this.rect);
-    this.buildLabels(); this.bind(); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el); this.resize(); if (kind === "treino") this.drill = new Tutorial(this); this.last = performance.now(); this.raf = requestAnimationFrame(this.frame);
+    this.buildLabels(); if (this.filme) this.shields.mesh.visible = this.ghost.group.visible = this.marks.im.visible = false; else this.bind(); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el); this.resize(); if (kind === "treino") this.drill = new Tutorial(this); this.last = performance.now(); if (!this.filme) this.raf = requestAnimationFrame(this.frame);
   }
-  dispose() { this.post?.sc.dispose(); this.post?.c.dispose(); this.dead = true; cancelAnimationFrame(this.raf); this.ab.abort(); this.ro.disconnect(); this.audio.stop(); this.overlay.replaceChildren(); this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.r.dispose(); this.r.domElement.remove(); }
+  dispose() { this.post?.sc.dispose(); this.post?.c.dispose(); this.dead = true; this.men.corpos?.dispose(); this.day.ceu.dispose(); this.ground.agua.dispose(); cancelAnimationFrame(this.raf); this.ab.abort(); this.ro.disconnect(); this.audio.stop(); this.overlay.replaceChildren(); this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.r.dispose(); this.r.forceContextLoss(); this.r.domElement.remove(); }
+  /** Cena da página inicial: sem comandos, sem rótulos e sem som, com a câmera por conta do filme. */
+  private filme: Filme | null = null;
+  /** Monta os shaders sem travar a página; só depois `roda` faz a cena andar. */
+  async prepara() {
+    const c = this.cam, mask = c.layers.mask, alvo = this.r.getRenderTarget(); this.camera(0.001); this.day.update(0, 0);
+    for (const k of LOD.hi ? [0, SEE] : [0]) { c.layers.set(k); if (!LOD.hi) c.layers.enable(SEE); if (this.post) this.r.setRenderTarget(this.post.c.readBuffer); const p = this.r.compileAsync(this.scene, c); this.r.setRenderTarget(alvo); c.layers.mask = mask; await p; if (this.dead) return; }
+  }
+  /** Faz a cena andar ou parar; parada, não gasta nada. */
+  roda(on: boolean) { cancelAnimationFrame(this.raf); if (this.dead || !on) return; this.last = performance.now(); this.raf = requestAnimationFrame(this.frame); }
   /** Nível gráfico atual e o pós-processamento do médio: cena com MSAA, oclusão de ambiente e saída com tom de filme. */
-  private glow = new FireLight(); private homes: HomesView; gfx: Gfx = "baixo"; private post: { c: EffectComposer; ao: GTAOPass; glow: UnrealBloomPass; sc: ScenePass } | null = null;
+  private torroes!: Torroes; private glow = new FireLight(); private homes: HomesView; gfx: Gfx = "baixo"; private post: { c: EffectComposer; ao: GTAOPass; glow: UnrealBloomPass; sc: ScenePass } | null = null;
   setGfx(g: Gfx) {
     if (g === this.gfx) return; this.gfx = g; LOD.hi = g !== "baixo"; LOD.top = g === "alto"; this.glow.level(FIRES[g]); const t0 = performance.now();
-    this.men.regeo(); this.guns.regeo(); this.flora.top = LOD.top; for (const f of [this.fx, this.flames]) f.u.uHi.value = LOD.top ? 2 : LOD.hi ? 1 : 0;
-    const r = this.r, sh = this.sun.shadow, big = Math.min(6144, r.capabilities.maxTextureSize);
-    r.setPixelRatio(Math.min(devicePixelRatio, LOD.top ? 2 : 1.75)); r.shadowMap.type = LOD.hi ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    sh.mapSize.setScalar(LOD.top ? big : LOD.hi ? 4096 : 3072); sh.radius = LOD.hi ? 3 : 1; sh.map?.dispose(); sh.map = null; sh.camera.right = 0; // força refazer a caixa da sombra
+    this.day.ceu.nivel(g); this.men.regeo(); this.guns.regeo(); this.flora.top = LOD.top; for (const f of [this.fx, this.flames]) f.u.uHi.value = LOD.top ? 2 : LOD.hi ? 1 : 0;
+    const r = this.r;
+    r.setPixelRatio(Math.min(devicePixelRatio, this.filme ? 1.25 : LOD.top ? 2 : 1.75)); this.sombras.nivel(g);
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material; for (const q of Array.isArray(m) ? m : m ? [m] : []) q.needsUpdate = true; });
     if (LOD.hi && !this.post) {
       const w = Math.max(1, this.el.clientWidth), h = Math.max(1, this.el.clientHeight), c = new EffectComposer(r, new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType })), sc = new ScenePass(this.scene, this.cam, w, h);
@@ -98,13 +115,18 @@ export class Game {
       const { ao, glow } = this.post; glow.enabled = LOD.top; ao.blendIntensity = LOD.top ? 1.15 : 1;
       ao.updateGtaoMaterial({ radius: LOD.top ? 1.8 : 1.5, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: LOD.top ? 20 : 12 }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: LOD.top ? 8 : 6, rings: 2, samples: LOD.top ? 20 : 12 });
     }
+    this.scene.traverse((o) => { if ((o as THREE.Light).isLight) o.layers.enable(REFLEXO); });
     this.resize(); console.info(`gráficos: ${g} (${Math.round(performance.now() - t0)} ms para refazer)`);
   }
-  private resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.r.setSize(w, h); if (this.post) { this.post.c.setPixelRatio(this.r.getPixelRatio()); this.post.c.setSize(w, h); } this.cam.aspect = w / h; this.cam.setViewOffset(w, h, 0, w > 820 ? 78 : 0, w, h); this.cam.updateProjectionMatrix(); }
+  private resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.r.setSize(w, h); if (this.post) { this.post.c.setPixelRatio(this.r.getPixelRatio()); this.post.c.setSize(w, h); } this.cam.aspect = w / h; if (this.filme) { const largo = clamp(w / h - 1.7, 0, 0.8) / 0.8; this.cam.setViewOffset(w, h, w * 0.09 * largo, h * (0.09 + 0.08 * largo), w, h); } /* em tela larga e baixa os botões cobririam a peça */ else this.cam.setViewOffset(w, h, 0, w > 820 ? 78 : 0, w, h); this.cam.updateProjectionMatrix(); }
 
   // ---------- rótulos sobre o campo ----------
   toggle(k: "cover" | "shots" | "fog") { this.layers[k] = !this.layers[k]; this.safeT = 0; this.version++; }
-  setOptions(o: Options) { this.opt = { ...o }; this.setGfx(o.gfx); this.men.fallen.limit = o.bodies; this.gibs.limit = o.bodies * 2; this.gibs.trim(); this.tracks.on = o.prints; this.audio.volume(o.volume); this.audio.levels(o.mix, o.off); if (this.drill) return; this.sim.dayOn = o.day > 0; this.sim.hourLen = (o.day || 24) * 2.5; } // no tutorial, quem mexe no relógio é a lição
+  setOptions(o: Options) { this.opt = { ...o }; this.setGfx(o.gfx); this.trajar(o.men === "novos"); this.men.fallen.limit = o.bodies; this.gibs.limit = o.bodies * 2; this.gibs.trim(); this.tracks.on = o.prints; this.audio.volume(o.volume); this.audio.levels(o.mix, o.off); if (this.drill) return; this.sim.dayOn = o.day > 0; this.sim.hourLen = (o.day || 24) * 2.5; } // no tutorial, quem mexe no relógio é a lição
+  /** Personagens originais ou novos, no meio da batalha. Se os modelos não chegarem, seguem os originais. */
+  private trajar(on: boolean) {
+    this.men.trajar(on, () => { const C = this.men.corpos; this.gibs.refaz(this.men.novos && C ? (u) => C.pedacos(u, corte).map((g) => mergeGeometries(g)!) : shapes); console.info(`personagens: ${this.men.novos ? "novos" : "originais"}`); }).catch((e) => { console.warn("personagens novos:", e); this.deny("Não deu para carregar os personagens novos", this.focus.x, this.focus.z); });
+  }
   /** Quem pode descansar nas companhias escolhidas. */
   setWatch(w: Watch) { const L = [...this.sel].filter((c) => this.own(c)); if (!L.length) return; for (const c of L) c.watch = w; this.did(`${this.who(L)}: descanso ${w === "turnos" ? "por turnos" : w === "todos" ? "para todos" : "suspenso, vigília"}`, L[0].cx, L[0].cz); }
   get camp() { return this.sim.camp[this.side]; }
@@ -288,6 +310,16 @@ export class Game {
     for (let k = 0; k < 900; k++) { const g = Math.max(0, T.at(p.x, p.z)), q = p.y - g; if (q < 0.05) { return p.x > -5 && p.z > -5 && p.x < W + 5 && p.z < D + 5 ? new THREE.Vector3(clamp(p.x, 2, W - 2), g, clamp(p.z, 2, D - 2)) : null; } p.addScaledVector(d, Math.max(0.15, q * 0.5)); if (d.y > 0 && p.y > 60) return null; }
     return null;
   }
+  /** De perto, o homem sob o cursor: aproximação, escolha e ordem vão até ele, e não ao chão que se vê atrás. */
+  private sob(px: number, py: number, serve?: (s: Soldier) => boolean): Soldier | null {
+    if (this.gDist > 30) return null; const w = this.el.clientWidth, h = this.el.clientHeight, v = new THREE.Vector3(), c = this.cam.position; let b: Soldier | null = null, bd = 1e9;
+    for (const s of this.sim.men) { if (s.st === "gone" || this.men.vis[s.id] < 0.4 || (serve && !serve(s))) continue; const d = Math.hypot(s.x - c.x, s.z - c.z); if (d < 0.7 || d > 60 || d > bd) continue; const y = this.sim.ter.at(s.x, s.z), alto = s.st === "ok" && s.pose < 2 && s.act !== "sleep" ? (s.up ? 2.4 : 1.8) : 0.5; v.set(s.x, y, s.z).project(this.cam); if (v.z > 1) continue; const x0 = ((v.x + 1) * w) / 2, y0 = ((1 - v.y) * h) / 2; v.set(s.x, y + alto, s.z).project(this.cam); const y1 = ((1 - v.y) * h) / 2, m = Math.max(10, (y0 - y1) * 0.22); if (Math.abs(px - x0) < m && py < y0 + 6 && py > y1 - 6) { b = s; bd = d; } }
+    return b;
+  }
+  /** De perto, onde está o inimigo apontado: pelo rosto dele se vê o chão muitos metros atrás. */
+  private mira(px: number, py: number): THREE.Vector3 | null { const s = this.sob(px, py, (q) => q.side !== this.side && !q.medic && q.st === "ok"); return s && new THREE.Vector3(s.x, this.sim.ter.at(s.x, s.z), s.z); }
+  /** De que lado vem o som, de -1 a 1: o seno do ângulo até a fonte. */
+  private pan(x: number, z: number) { return ((x - this.focus.x) * Math.cos(this.yaw) - (z - this.focus.z) * Math.sin(this.yaw)) / Math.max(this.dist * 0.8, Math.hypot(x - this.cam.position.x, z - this.cam.position.z)); }
   private foeAt(p: THREE.Vector3): Company | null { let b: Company | null = null, bd = 7; for (const s of this.sim.men) if (s.side !== this.side && !s.medic && s.st === "ok" && this.men.vis[s.id] > 0.4) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; b = s.c; } } return b; }
   private bind() {
     const o = { signal: this.ab.signal }, e = this.r.domElement, xy = (ev: PointerEvent | WheelEvent) => { const r = this.el.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
@@ -295,7 +327,7 @@ export class Game {
     const sig = () => `${[...this.sel].map((c) => c.id).join()}|${this.trench?.id}|${this.box ? 1 : 0}|${[...this.gunSel].map((g) => g.id).join()}|${this.medSel}|${this.prize?.id}|${this.man?.s.id}`; let was = "";
     e.addEventListener("pointerdown", (ev) => { const [x, y] = xy(ev); was = sig(); this.audio.start(); e.setPointerCapture(ev.pointerId); this.drag = { b: ev.button, x, y, w: this.world(x, y), moved: false, shift: ev.shiftKey }; }, o);
     e.addEventListener("pointermove", (ev) => {
-      const [x, y] = xy(ev), d = this.drag; if (d) { if (Math.hypot(x - d.x, y - d.y) > 7) d.moved = true; if (d.b === 1) { this.gYaw -= (x - this.mouse.x) * 0.006; this.gPitch = clamp(this.gPitch + (y - this.mouse.y) * 0.004, 0.16, 1.45); } if (d.b === 0 && !this.armed && !this.placing && d.moved) Object.assign(this.rect.style, { display: "block", left: Math.min(x, d.x) + "px", top: Math.min(y, d.y) + "px", width: Math.abs(x - d.x) + "px", height: Math.abs(y - d.y) + "px" }); }
+      const [x, y] = xy(ev), d = this.drag; if (d) { if (Math.hypot(x - d.x, y - d.y) > 7) d.moved = true; if (d.b === 1) { this.gYaw -= (x - this.mouse.x) * 0.006; this.gPitch = clamp(this.gPitch + (y - this.mouse.y) * 0.004, OLHA, 1.45); } if (d.b === 0 && !this.armed && !this.placing && d.moved) Object.assign(this.rect.style, { display: "block", left: Math.min(x, d.x) + "px", top: Math.min(y, d.y) + "px", width: Math.abs(x - d.x) + "px", height: Math.abs(y - d.y) + "px" }); }
       this.mouse = { x, y };
     }, o);
     e.addEventListener("pointerup", (ev) => {
@@ -309,24 +341,24 @@ export class Game {
       }
       if (this.armed === "entrench" && this.sel.size) { if (!plan) this.deny(this.kind && !this.sappers ? "Só engenheiros fazem esta obra" : "Clique e arraste pelo menos 6 m para traçar a obra", this.focus.x, this.focus.z); if (plan) { this.sim.dig(plan); { const a = plan.segs[0].a, b = plan.segs[plan.segs.length - 1].b, L = [...this.sel]; this.did(`${this.who(L)}: ${WORKS[this.kind].toLowerCase()} de ${Math.round(plan.segs.reduce((s, q) => s + Math.hypot(q.b.x - q.a.x, q.b.z - q.a.z), 0))} m`, (a.x + b.x) / 2, (a.z + b.z) / 2); } this.flip = false; this.faceWas = undefined; this.version++; } return; }
       if (this.gunSel.size && this.gunAim) { if (d.b === 2) { if (!d.moved) { this.gunAim = false; this.version++; } return; } const e = this.world(x, y); if (d.w && e) { const r = this.reach(d.w, e, d.moved); for (const g of this.gunSel) this.sim.art.cover(g, d.w.x, d.w.z, r); this.did(`Artilharia: bater esta área, ${Math.round(r * 2)} m de largura`, d.w.x, d.w.z); this.gunAim = false; this.version++; } return; }
-      if (this.gunSel.size && (d.b === 2 || this.gunMove)) { if (d.w) this.gunOrder(d.w.x, d.w.z, d.w); return; }
+      if (this.gunSel.size && (d.b === 2 || this.gunMove)) { const w = (this.gunMove ? null : this.mira(d.x, d.y)) ?? d.w; if (w) this.gunOrder(w.x, w.z, w); return; }
       if (d.b === 2 && this.medSel) { if (d.w) { this.sim.med[this.side].setPost(d.w.x, d.w.z); this.did("Corpo de Saúde: posto avançado aqui", d.w.x, d.w.z); } return; }
       if (d.b === 2 || this.armed) {
-        const a = d.w, b = this.world(x, y); if (!a || !b || !this.sel.size) return; const gn = this.gunAt(a.x, a.z); if (gn && !d.moved && (!this.armed || this.armed === "attack" || this.armed === "move") && this.atGun(gn, ev.shiftKey)) { this.armed = null; return; } const foe = this.foeAt(a), k: OrderKind = this.armed ?? (foe ? "attack" : "move");
+        const alvo = d.moved || (this.armed && this.armed !== "attack") ? null : this.mira(d.x, d.y), a = alvo ?? d.w, b = alvo ?? this.world(x, y); if (!a || !b || !this.sel.size) return; const gn = alvo ? null : this.gunAt(a.x, a.z); if (gn && !d.moved && (!this.armed || this.armed === "attack" || this.armed === "move") && this.atGun(gn, ev.shiftKey)) { this.armed = null; return; } const foe = this.foeAt(a), k: OrderKind = this.armed ?? (foe ? "attack" : "move");
         if (d.moved && k !== "attack" && Math.hypot(b.x - a.x, b.z - a.z) > 6) { const rx = b.x - a.x, rz = b.z - a.z; this.issue(k, (a.x + b.x) / 2, (a.z + b.z) / 2, { face: Math.atan2(rz, -rx), width: Math.hypot(rx, rz) }, ev.shiftKey); }
         else if (k === "move" && !ev.shiftKey && this.trenchAt(a.x, a.z) && (this.sel.size === 1 || this.sim.ter.done(this.trenchAt(a.x, a.z)!) < 1) && !(this.trenchAt(a.x, a.z)!.kind > 1 && this.sim.ter.done(this.trenchAt(a.x, a.z)!) >= 1)) { this.assign(this.trenchAt(a.x, a.z)!, [...this.sel], true); this.armed = null; }
         else this.issue(k, a.x, a.z, { tc: k === "attack" ? foe ?? undefined : undefined }, ev.shiftKey);
         return;
       }
       const v = new THREE.Vector3(), w = this.el.clientWidth, h = this.el.clientHeight, give = this.giving && !d.moved; if (!give) { if (!d.shift) this.sel.clear(); this.medSel = false; this.trench = null; this.giving = false; this.box = null; }
-      const scr = (s: { x: number; z: number }) => { v.set(s.x, this.sim.ter.at(s.x, s.z) + 1, s.z).project(this.cam); return v.z < 1 ? [((v.x + 1) * w) / 2, ((1 - v.y) * h) / 2] : [-1e6, 0]; };
-      if (d.moved) { const x0 = Math.min(x, d.x), x1 = Math.max(x, d.x), y0 = Math.min(y, d.y), y1 = Math.max(y, d.y); for (const s of this.sim.men) if (s.side === this.side && s.st === "ok" && !s.medic) { const [a, b] = scr(s); if (a > x0 && a < x1 && b > y0 && b < y1) this.sel.add(s.c); } }
-      else { let best: Company | null = null, bd = 26, who: Soldier | null = null, wd = 26; for (const s of this.sim.men) if (s.side === this.side && s.st !== "gone" && (!s.porter || s.gunner)) { const [a, b] = scr(s), q = Math.hypot(a - x, b - y - (s.up ? 14 : 0)); if (q < wd && !s.medic) { wd = q; who = s; } if (s.st === "ok" && q < bd) { bd = q; best = s.c; } } this.man = who ? { s: who, name: (who as Soldier).name } : null; if (who && (who as Soldier).gun && best === (who as Soldier).c) { this.pickGuns([(who as Soldier).gun!], d.shift); return; } const eg = d.w && !give ? this.gunAt(d.w.x, d.w.z) : null; this.prize = null; if (eg && eg.side !== this.side && (!best || bd > 13)) { this.claim(eg); return; } const tr = d.w && this.trenchAt(d.w.x, d.w.z); if (best && bd > 13 && tr && !this.giving) best = null; if (best && (best as Company).id === -5 - this.side && this.ownGuns.length) this.pickGuns([...this.ownGuns].sort((a, b) => Math.hypot(a.x - d.w!.x, a.z - d.w!.z) - Math.hypot(b.x - d.w!.x, b.z - d.w!.z)).slice(0, 1), d.shift); else if (best && (best as Company).id < 0) this.selectMed(); else if (d.w && this.ownGuns.some((g) => Math.hypot(g.x - d.w!.x, g.z - d.w!.z) < 2)) this.pickGuns(this.ownGuns.filter((g) => Math.hypot(g.x - d.w!.x, g.z - d.w!.z) < 2), d.shift); else if (d.w && this.boxAt(d.w.x, d.w.z)) this.selectBox(this.boxAt(d.w.x, d.w.z)); else if (!best && d.w && this.trenchAt(d.w.x, d.w.z)) this.selectTrench(this.trenchAt(d.w.x, d.w.z)); else if (give && !best) this.giving = false; else if (best) this.pick(best, d.shift, ev.detail > 1 || performance.now() - this.lastClick < 320); this.lastClick = performance.now(); }
+      const scr = (s: { x: number; z: number }, alto = 1) => { v.set(s.x, this.sim.ter.at(s.x, s.z) + alto, s.z).project(this.cam); return v.z < 1 ? [((v.x + 1) * w) / 2, ((1 - v.y) * h) / 2] : [-1e6, 0]; };
+      if (d.moved) { const x0 = Math.min(x, d.x), x1 = Math.max(x, d.x), y0 = Math.min(y, d.y), y1 = Math.max(y, d.y); for (const s of this.sim.men) if (s.side === this.side && s.st === "ok" && !s.medic) { const [a, pe] = scr(s, 0), [, topo] = scr(s, 1.7); if (a > x0 && a < x1 && pe > y0 && topo < y1) this.sel.add(s.c); } }
+      else { const meu = (s: Soldier) => s.side === this.side && s.st !== "gone" && (!s.porter || s.gunner), perto = this.sob(x, y, meu); let best: Company | null = perto?.st === "ok" ? perto.c : null, bd = perto ? 0 : 26, who: Soldier | null = perto && !perto.medic ? perto : null, wd = perto ? 0 : 26; if (!perto) for (const s of this.sim.men) if (meu(s)) { const [a, b] = scr(s), q = Math.hypot(a - x, b - y - (s.up ? 14 : 0)); if (q < wd && !s.medic) { wd = q; who = s; } if (s.st === "ok" && q < bd) { bd = q; best = s.c; } } this.man = who ? { s: who, name: (who as Soldier).name } : null; if (who && (who as Soldier).gun && best === (who as Soldier).c) { this.pickGuns([(who as Soldier).gun!], d.shift); return; } const eg = d.w && !give ? this.gunAt(d.w.x, d.w.z) : null; this.prize = null; if (eg && eg.side !== this.side && (!best || bd > 13)) { this.claim(eg); return; } const tr = d.w && this.trenchAt(d.w.x, d.w.z); if (best && bd > 13 && tr && !this.giving) best = null; if (best && (best as Company).id === -5 - this.side && this.ownGuns.length) this.pickGuns([...this.ownGuns].sort((a, b) => Math.hypot(a.x - d.w!.x, a.z - d.w!.z) - Math.hypot(b.x - d.w!.x, b.z - d.w!.z)).slice(0, 1), d.shift); else if (best && (best as Company).id < 0) this.selectMed(); else if (d.w && this.ownGuns.some((g) => Math.hypot(g.x - d.w!.x, g.z - d.w!.z) < 2)) this.pickGuns(this.ownGuns.filter((g) => Math.hypot(g.x - d.w!.x, g.z - d.w!.z) < 2), d.shift); else if (d.w && this.boxAt(d.w.x, d.w.z)) this.selectBox(this.boxAt(d.w.x, d.w.z)); else if (!best && d.w && this.trenchAt(d.w.x, d.w.z)) this.selectTrench(this.trenchAt(d.w.x, d.w.z)); else if (give && !best) this.giving = false; else if (best) this.pick(best, d.shift, ev.detail > 1 || performance.now() - this.lastClick < 320); this.lastClick = performance.now(); }
       this.version++;
     }, o);
     e.addEventListener("pointerup", (ev) => { const now = sig(); if (ev.button === 0 && now !== was && (this.sel.size || this.trench || this.box || this.gunSel.size || this.medSel || this.prize || this.man)) this.audio.ui("tick"); }, o); // escolheu algo: estalo
     document.addEventListener("click", (ev) => { if ((ev.target as HTMLElement).closest?.("button, select, summary")) this.audio.ui("tick"); }, o); // botões da tela
-    e.addEventListener("wheel", (ev) => { ev.preventDefault(); const [x, y] = xy(ev), f = Math.exp(clamp(ev.deltaY, -160, 160) * 0.0014), nd = clamp(this.gDist * f, 9, 420); if (f < 1) { const p = this.world(x, y); if (p) { this.gFocus.x += (p.x - this.gFocus.x) * (1 - nd / this.gDist) * 0.9; this.gFocus.z += (p.z - this.gFocus.z) * (1 - nd / this.gDist) * 0.9; } } this.gDist = nd; }, { ...o, passive: false });
+    e.addEventListener("wheel", (ev) => { ev.preventDefault(); const [x, y] = xy(ev), f = Math.exp(clamp(ev.deltaY, -160, 160) * 0.0014), nd = clamp(this.gDist * f, PERTO, 420); if (f < 1) { const m = this.sob(x, y), p = m ? { x: m.x, z: m.z } : this.world(x, y); if (p) { const l = Math.hypot(p.x - this.gFocus.x, p.z - this.gFocus.z), m = this.gDist < 30 ? this.gDist : 1e9; if (l > m) { p.x = this.gFocus.x + ((p.x - this.gFocus.x) * m) / l; p.z = this.gFocus.z + ((p.z - this.gFocus.z) * m) / l; } /* de perto, o chão sob o cursor pode estar no horizonte: não salta para lá */ this.gFocus.x += (p.x - this.gFocus.x) * (1 - nd / this.gDist) * 0.9; this.gFocus.z += (p.z - this.gFocus.z) * (1 - nd / this.gDist) * 0.9; } } this.gDist = nd; }, { ...o, passive: false });
     window.addEventListener("keydown", (ev) => {
       if (this.menu) { if (ev.key === "Escape") { this.menu = false; this.version++; } return; } if ((ev.target as HTMLElement).tagName === "INPUT" || ev.ctrlKey || ev.metaKey) return; if (/^Digit[789]$/.test(ev.code)) { ev.preventDefault(); const i = Number(ev.code[5]) - 7; if (ev.altKey) this.saveGroup(i); else this.pickGroup(i, ev.shiftKey); return; } const k = ev.key.toLowerCase(); this.keys.add(k); this.free = ev.shiftKey; if (ev.repeat) return;
       const cmd: Record<string, OrderKind> = { z: "move", x: "attack", c: "hold", v: "entrench", b: "charge", n: "retreat" };
@@ -343,17 +375,18 @@ export class Game {
 
   menu = false;
   private camera(dt: number) {
-    const K = this.keys, has = (...k: string[]) => k.some((q) => K.has(q)), f = (has("w", "arrowup") ? 1 : 0) - (has("s", "arrowdown") ? 1 : 0), r = (has("d", "arrowright") ? 1 : 0) - (has("a", "arrowleft") ? 1 : 0), sp = (this.gDist * 0.75 + 14) * dt * (K.has("shift") ? 2 : 1);
+    if (this.filme) { const o = this.filme.olha(); this.gFocus.x = this.focus.x = o.x; this.gFocus.z = this.focus.z = o.z; this.focus.y = Math.max(0, this.sim.ter.at(o.x, o.z)) + 1.2; this.gDist = this.dist = o.d; this.gYaw = this.yaw = o.yaw; this.gPitch = this.pitch = o.pitch; }
+    const K = this.keys, has = (...k: string[]) => k.some((q) => K.has(q)), f = (has("w", "arrowup") ? 1 : 0) - (has("s", "arrowdown") ? 1 : 0), r = (has("d", "arrowright") ? 1 : 0) - (has("a", "arrowleft") ? 1 : 0), sp = (this.gDist * 0.75 + 14 * Math.min(1, this.gDist / 25)) * dt * (K.has("shift") ? 2 : 1);
     if (K.has("q")) this.gYaw += dt * 1.5; if (K.has("e")) this.gYaw -= dt * 1.5;
-    const s = Math.sin(this.gYaw), c = Math.cos(this.gYaw); this.gFocus.x = clamp(this.gFocus.x + (-s * f + c * r) * sp, 5, W - 5); this.gFocus.z = clamp(this.gFocus.z + (-c * f - s * r) * sp, 5, D - 5); this.gFocus.y = Math.max(0, this.sim.ter.at(this.gFocus.x, this.gFocus.z)) + 1.2;
+    const s = Math.sin(this.gYaw), c = Math.cos(this.gYaw); this.gFocus.x = clamp(this.gFocus.x + (-s * f + c * r) * sp, 5, W - 5); this.gFocus.z = clamp(this.gFocus.z + (-c * f - s * r) * sp, 5, D - 5); const rente = clamp((RENTE - this.gDist) / (RENTE - PERTO), 0, 1); this.gFocus.y = Math.max(0, this.sim.ter.at(this.gFocus.x, this.gFocus.z)) + 1.2 + 0.3 * rente;
     const k = 1 - Math.exp(-dt * 9); this.focus.lerp(this.gFocus, k); this.yaw += (this.gYaw - this.yaw) * k; this.dist += (this.gDist - this.dist) * k; this.pitch += (this.gPitch - this.pitch) * k;
-    const p = clamp(this.pitch + (this.dist - 95) * 0.0013, 0.12, 1.5), h = Math.cos(p) * this.dist; this.cam.position.set(this.focus.x + Math.sin(this.yaw) * h, this.focus.y + Math.sin(p) * this.dist, this.focus.z + Math.cos(this.yaw) * h);
-    this.cam.position.y = Math.max(this.cam.position.y, this.sim.ter.at(this.cam.position.x, this.cam.position.z) + 1.3); this.cam.lookAt(this.focus); if (this.shake > 0.002) { const q = this.shake * this.shake * 0.05, n = performance.now() * 0.03; this.cam.rotateX(Math.sin(n * 1.3) * q); this.cam.rotateZ(Math.sin(n * 1.7 + 2) * q); this.cam.position.y += Math.sin(n * 2.1) * q * 2; this.shake *= Math.exp(-dt * 4.5); } this.cam.updateMatrixWorld();
-    const R = clamp(this.dist * 0.95, 26, 270), q = (R * 2) / this.sun.shadow.mapSize.x, sc = this.sun.shadow.camera, fx = Math.round(this.focus.x / (q * 8)) * q * 8, fz = Math.round(this.focus.z / (q * 8)) * q * 8;
-    this.sun.target.position.set(fx, 0, fz); this.sun.position.set(fx, 0, fz).addScaledVector(this.day.dir, 420); if (Math.abs(sc.right - R) > R * 0.04) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
+    const longe = clamp(this.pitch + (this.dist - 95) * 0.0013, 0.12, 1.5), p = longe + (0.12 + 0.48 * Math.max(0, this.pitch - 0.16) ** 2 - longe) * clamp((RENTE - this.dist) / (RENTE - PERTO), 0, 1), h = Math.cos(p) * this.dist; this.cam.position.set(this.focus.x + Math.sin(this.yaw) * h, this.focus.y + Math.sin(p) * this.dist, this.focus.z + Math.cos(this.yaw) * h);
+    this.cam.position.y = Math.max(this.cam.position.y, this.sim.ter.at(this.cam.position.x, this.cam.position.z) + 1.3); this.cam.lookAt(this.focus); if (this.pitch < 0.16) this.cam.rotateX(0.16 - this.pitch); /* daqui para baixo a câmera não desce mais: levanta os olhos para o céu */ if (this.shake > 0.002) { const q = this.shake * this.shake * 0.05, n = performance.now() * 0.03; this.cam.rotateX(Math.sin(n * 1.3) * q); this.cam.rotateZ(Math.sin(n * 1.7 + 2) * q); this.cam.position.y += Math.sin(n * 2.1) * q * 2; this.shake *= Math.exp(-dt * 4.5); } this.cam.updateMatrixWorld();
+    if (this.post) { const u = this.post.ao.gtaoMaterial.uniforms, q = clamp((this.dist - 5) / 30, 0, 1); u.radius.value = 0.4 + ((LOD.top ? 1.8 : 1.5) - 0.4) * q; u.thickness.value = 0.22 + 1.28 * q; } // de perto, um raio de metros mancharia de preto o chão atrás das pernas
+    this.sombras.update(dt, this.focus.x, this.focus.z, this.dist, this.yaw, this.day.dir);
   }
   private effects() {
-    const S = this.sim, t = S.t, pan = (x: number, z: number) => ((x - this.focus.x) * Math.cos(this.yaw) - (z - this.focus.z) * Math.sin(this.yaw)) / (this.dist * 0.8), dist = (x: number, z: number) => Math.hypot(x - this.cam.position.x, z - this.cam.position.z, this.cam.position.y);
+    const S = this.sim, t = S.t, pan = (x: number, z: number) => this.pan(x, z), dist = (x: number, z: number) => Math.hypot(x - this.cam.position.x, z - this.cam.position.z, this.cam.position.y);
     for (const e of S.events) {
       if (e.k === "shot") {
         const f = e.s.face, sx = Math.sin(f), sz = Math.cos(f); this.fx.add(t, 1, e.x, e.y, e.z, 0.65, 0.09);
@@ -364,7 +397,7 @@ export class Game {
       } else if (e.k === "impact") {
         this.men.shock(e.x, e.z, 3.5, 0.5);
         const R = Math.random, go = (kind: number, n: number, size: number, up: number, life: number, push: number) => { for (let k = 0; k < n; k++) this.fx.add(t, kind, e.x, e.y + 0.03, e.z, size * (0.6 + R() * 0.8), life * (0.7 + R() * 0.6), e.dx * push * R() + (R() - 0.5) * 1.5, up * (0.4 + R()), e.dz * push * R() + (R() - 0.5) * 1.5); };
-        if (e.on === "terra") { go(2, 7, 0.12, 2.3, 0.6, -1); go(5, 2, 0.45, 0.5, 1.5, -0.4); } else if (e.on === "agua") go(4, 10, 0.12, 3, 0.65, 0.5); else if (e.on === "madeira") { go(6, 8, 0.09, 1.2, 0.5, -2); go(5, 1, 0.35, 0.3, 1, -0.4); }
+        if (e.on === "terra") { go(2, 7, 0.12, 2.3, 0.6, -1); go(5, 2, 0.45, 0.5, 1.5, -0.4); } else if (e.on === "agua") { go(4, 10, 0.12, 3, 0.65, 0.5); this.ground.agua.anel(e.x, e.z, 0.7); } else if (e.on === "madeira") { go(6, 8, 0.09, 1.2, 0.5, -2); go(5, 1, 0.35, 0.3, 1, -0.4); }
         else { go(3, 12, 0.11, 1.2, 0.55, 3); this.blood.splash(t, e.x, e.z, e.dx, e.dz); }
       } else if (e.k === "gun") {
         this.men.shock(e.x, e.z, 9, 0.5);
@@ -375,10 +408,10 @@ export class Game {
         this.men.shock(e.x, e.z, e.on === "ar" ? 30 : 24, 1); this.men.toss(e.x, e.z, e.on === "ar" ? 0 : 4.2); if (e.on !== "ar") this.homes.shards.toss(e.x, e.z, 3.6);
         const R = Math.random, d = dist(e.x, e.z), go = (kind: number, n: number, size: number, up: number, out: number, life: number) => { for (let k = 0; k < n; k++) { const a = R() * 6.28, q = Math.sqrt(R()) * out; this.fx.add(t + R() * 0.05, kind, e.x, e.y + 0.25, e.z, size * (0.5 + R()), life * (0.6 + R() * 0.8), Math.sin(a) * q, up * (0.35 + R()), Math.cos(a) * q); } };
         this.fx.add(t, 1, e.x, e.y + 0.6, e.z, 5.5, 0.14); this.fx.add(t, 1, e.x, e.y + 0.9, e.z, 3, 0.22); this.glow.burst(e.x, e.y + 1.6, e.z, 700, 0.3);
-        if (e.on === "terra") { go(2, 60, 0.3, 9, 5, 1.5); go(2, 34, 0.5, 13, 2.4, 1.9); go(5, 18, 2, 1.2, 8, 4); go(8, 12, 2.6, 2.6, 2.2, 7); go(0, 7, 2, 1.4, 3.5, 9); }
-        else if (e.on === "agua") { go(4, 70, 0.34, 11, 3, 1.7); go(2, 16, 0.3, 8, 3, 1.5); go(0, 8, 2, 1.5, 2, 7); } else { go(0, 14, 2.4, 0.6, 5, 9); go(8, 6, 1.8, 0.8, 3, 6); go(2, 12, 0.14, 1, 14, 1.2); }
-        if (e.on === "terra") { this.wear.spot(e.x, e.z, 3.4, 3, 190); this.wear.spot(e.x, e.z, 5, 0, 60); } this.audio.cannon(d, pan(e.x, e.z), true); this.kick(d, 1);
-      } else if (e.k === "skip" || e.k === "dud") { const R = Math.random, w = e.k === "dud" && e.wet, vx = e.k === "skip" ? e.dx : 0, vz = e.k === "skip" ? e.dz : 0; for (let k = 0; k < 24; k++) this.fx.add(t, w ? 4 : 2, e.x, e.y + 0.05, e.z, 0.12 + R() * 0.2, 0.9, vx * R() * 8 + (R() - 0.5) * 2.5, 1.5 + R() * 4, vz * R() * 8 + (R() - 0.5) * 2.5); this.fx.add(t, 5, e.x, e.y + 0.2, e.z, 1, 2.5, vx * 4, 0.4, vz * 4);
+        if (e.on === "terra") { go(13, 20, 1, 12, 1.6, 1.7); go(13, 16, 0.8, 7, 5, 1.4); go(2, 60, 0.12, 10, 5, 1.6); go(2, 40, 0.18, 14, 2.6, 2); go(5, 18, 2, 1.2, 8, 4); go(8, 12, 2.6, 2.6, 2.2, 7); go(0, 7, 2, 1.4, 3.5, 9); }
+        else if (e.on === "agua") { for (let k = 0; k < 4; k++) this.ground.agua.anel(e.x + (R() - 0.5) * k, e.z + (R() - 0.5) * k, 3 - k * 0.5); go(14, 20, 0.9, 13, 1.1, 1.8); go(14, 16, 0.8, 6, 4, 1.3); go(4, 90, 0.1, 14, 2.2, 2.1); go(4, 70, 0.16, 11, 4, 1.7); go(2, 16, 0.3, 8, 3, 1.5); go(0, 8, 2, 1.5, 2, 7); } else { go(0, 14, 2.4, 0.6, 5, 9); go(8, 6, 1.8, 0.8, 3, 6); go(2, 12, 0.14, 1, 14, 1.2); }
+        if (e.on === "terra") { this.wear.spot(e.x, e.z, 3.4, 3, 150); this.wear.spot(e.x, e.z, 4.5, 0, 50); this.wear.raios(e.x, e.z); this.torroes.estoura(e.x, e.z); } this.sim.wild.treesNear(e.x, e.z, 8, (q, w) => { if (q.t !== "palm" && q.st !== 2 && q.char < 0.5) this.folhas(q, Math.round(16 * (1 - w / 9))); }); this.audio.cannon(d, pan(e.x, e.z), true); this.kick(d, 1);
+      } else if (e.k === "skip" || e.k === "dud") { if (!(e.k === "dud" && e.wet)) this.torroes.estoura(e.x, e.z, 0.5); const R = Math.random, w = e.k === "dud" && e.wet, vx = e.k === "skip" ? e.dx : 0, vz = e.k === "skip" ? e.dz : 0; for (let k = 0; k < 24; k++) this.fx.add(t, w ? 4 : 2, e.x, e.y + 0.05, e.z, 0.12 + R() * 0.2, 0.9, vx * R() * 8 + (R() - 0.5) * 2.5, 1.5 + R() * 4, vz * R() * 8 + (R() - 0.5) * 2.5); this.fx.add(t, 5, e.x, e.y + 0.2, e.z, 1, 2.5, vx * 4, 0.4, vz * 4);
       } else if (e.k === "gib") {
         const s = S.men[e.id], R = Math.random, u = uni(s), K = 1.12 * (0.94 + s.seed * 0.1), low = s.pose ? 0.5 : 1; [1, 2, 4, 8, 16].forEach((b, n) => { if (!(e.mask & b)) return; const kind = !n ? 0 : n < 3 ? (half(s, n - 1) ? 2 : 1) : half(s, n - 1) ? 4 : 3, v = 1.5 + R() * 3 + e.force * 4.5; // joga para longe do estouro
           this.gibs.add(u, kind, e.x + (R() - 0.5) * 0.4, e.y + (!n ? 1.6 : n < 3 ? 1.25 : 0.65) * low, e.z + (R() - 0.5) * 0.4, e.dx * v + (R() - 0.5) * 3, 2 + R() * 3 + e.force * 2.5, e.dz * v + (R() - 0.5) * 3, K); });
@@ -406,14 +439,16 @@ export class Game {
     if (F.alight) for (const s of this.sim.men) if (s.st !== "gone" && (s.burn >= 0.35 || s.char >= 0.05) && this.men.vis[s.id] > 0.4 && F.warmth(s.x, s.z) > 0.2) L.push({ x: s.x, y: T.at(s.x, s.z) + 1.2, z: s.z, i: 8, dance: 1 });
     return L;
   }
+  /** Folhas que se soltam da copa e descem girando. */
+  private folhas(q: { x: number; z: number; s: number; t: string }, n: number) { const R = Math.random, H = q.t === "bush" ? 1 : 4.6 * q.s, y = this.sim.ter.at(q.x, q.z); for (let k = 0; k < n; k++) { const h = H * (0.75 + R() * 0.5); this.fx.add(this.sim.t + R() * 0.3, 12, q.x + (R() - 0.5) * 3.4 * q.s, y + h, q.z + (R() - 0.5) * 3.4 * q.s, 0.09 + R() * 0.08, h / 1.05, (R() - 0.5) * 2.4, R() * 0.6, (R() - 0.5) * 2.4); } }
   private fire(dt: number) {
-    const F = this.sim.wild, T = this.sim.ter, t = this.sim.t; for (const i of F.fresh) this.wear.spot((i % FW) * FC + 1, ((i / FW) | 0) * FC + 1, 2, 1, 255); F.fresh.length = 0;
+    const F = this.sim.wild, T = this.sim.ter, t = this.sim.t; this.ground.fogo(F, dt); for (const i of F.fresh) this.wear.spot((i % FW) * FC + 1, ((i / FW) | 0) * FC + 1, 2, 1, 255); F.fresh.length = 0;
     this.flameT -= dt; if (this.flameT > 0 || (!F.burning.length && !F.blazing.length)) return; this.flameT = 0.1; const R = Math.random, f = this.focus, reach = 60 + this.dist * 1.6, C = F.burning.filter((i) => Math.hypot((i % FW) * FC - f.x, ((i / FW) | 0) * FC - f.z) < reach), B = F.blazing.filter((q) => Math.hypot(q.x - f.x, q.z - f.z) < reach);
     const p = Math.min(1, 150 / (C.length * 2.6 + B.length * 5 + 1)), big = 1 / Math.sqrt(Math.max(p, 0.12));
     for (const i of C) {
       const x = (i % FW) * FC, z = ((i / FW) | 0) * FC, h = Math.min(1, F.heat[i] / 5); if (R() < 0.05) this.wear.spot(x + R() * 2, z + R() * 2, 0.8, 1, 60);
       if (R() < p * (LOD.top ? 0.5 : 0.25) * h) { const X = x + R() * 2, Z = z + R() * 2; this.flames.add(t, 10, X, T.at(X, Z) + 0.4, Z, 0.035 + R() * 0.035, 1.2 + R() * 1.6, (R() - 0.5) * 1.2, 1.5 + R() * 2.5, (R() - 0.5) * 1.2); } // brasas
-      for (let k = 0; k < (LOD.top ? 3 : 2); k++) if (R() < p * (0.35 + 0.65 * h)) { const X = x + R() * 2, Z = z + R() * 2; this.flames.add(t + R() * 0.1, 7, X, T.at(X, Z) + 0.2, Z, (0.8 + R() * 0.8) * big * (0.5 + h * 0.6), 0.5 + R() * 0.4, (R() - 0.5) * 0.4, 1 + R() * 1.2, (R() - 0.5) * 0.4); }
+      for (let k = 0; k < (LOD.top ? 3 : 2); k++) if (R() < p * (0.35 + 0.65 * h)) { const X = x + R() * 2, Z = z + R() * 2; this.flames.add(t + R() * 0.1, 7, X, T.at(X, Z) + 0.2, Z, (0.55 + R() * 0.85) * big * (0.5 + h * 0.6), 0.5 + R() * 0.4, (R() - 0.5) * 0.4, 1 + R() * 1.2, (R() - 0.5) * 0.4); }
       if (R() < p * 0.22) this.flames.add(t, 8, x + 1, T.at(x + 1, z + 1) + 0.7, z + 1, 1.1 * big, 4 + R() * 4, 0, 0.9, 0);
     }
     for (const s of this.sim.men) { // roupa em chamas e corpos que ainda ardem
@@ -423,6 +458,7 @@ export class Game {
       const s = q.t === "bush" ? 0.55 : q.s, down = q.st === 1, H = q.t === "bush" ? 0.7 : 4.2 * s; for (let k = 0; k < (q.t === "bush" ? 2 : 5); k++) if (R() < p) { const u = down ? R() * H : 0, X = q.x + Math.sin(q.dir) * u + (R() - 0.5) * (q.t === "bush" ? 1 : 2.4) * s, Z = q.z + Math.cos(q.dir) * u + (R() - 0.5) * (q.t === "bush" ? 1 : 2.4) * s; this.flames.add(t + R() * 0.1, 7, X, T.at(X, Z) + (down ? 0.4 : q.t === "bush" ? 0.5 : 0.4 + R() * H * 1.15), Z, (1.3 + R() * 1.4) * big * Math.max(0.6, s), 0.5 + R() * 0.45, (R() - 0.5) * 0.5, 1.6 + R() * 1.6, (R() - 0.5) * 0.5); }
       if (R() < p * (q.t === "bush" ? 0.2 : 0.55)) this.flames.add(t, 8, q.x, T.at(q.x, q.z) + (down ? 1 : H), q.z, 1.7 * big * s, 6 + R() * 5, 0, 1.6, 0);
       if (R() < p * (LOD.top ? 0.9 : 0.45)) this.flames.add(t, 10, q.x + (R() - 0.5) * 2 * s, T.at(q.x, q.z) + H * R(), q.z + (R() - 0.5) * 2 * s, 0.035 + R() * 0.04, 1.5 + R() * 2, (R() - 0.5), 1.5 + R() * 3, (R() - 0.5)); // brasas da árvore
+      if (LOD.hi && R() < p * 0.6) this.flames.add(t, 11, q.x + (R() - 0.5) * 3 * s, T.at(q.x, q.z) + H * (0.6 + R() * 0.7), q.z + (R() - 0.5) * 3 * s, 0.04 + R() * 0.07, 4 + R() * 5, (R() - 0.5) * 2, 1 + R() * 2, (R() - 0.5) * 2);
     }
   }
   private talkT = 0; private spoke = new Map<number, number>();
@@ -439,17 +475,17 @@ export class Game {
       else if (smoke > 1.1 && R < Math.min(0.5, smoke * 0.14)) k = "tosse";
       else if (s === c.cap && c.cd < 150 && R < 0.5) k = "ordem";
       else if (calm && !c.band) k = R < 0.035 ? "fala" : R < 0.038 ? "tosse" : null;
-      if (!k) continue; const pan = ((s.x - this.focus.x) * Math.cos(this.yaw) - (s.z - this.focus.z) * Math.sin(this.yaw)) / (this.dist * 0.8); if (this.audio.voice(k, s.side, d, pan, s.seed)) this.spoke.set(s.id, t);
+      if (!k) continue; const pan = this.pan(s.x, s.z); if (this.audio.voice(k, s.side, d, pan, s.seed)) this.spoke.set(s.id, t);
     }
   }
   /** Galope: um trecho de cascos por esquadrão em movimento, um relincho de vez em quando. */
   private riders(dt: number) {
-    this.hoofT -= dt; if (this.hoofT > 0) return; this.hoofT = 0.62; const S = this.sim, C = this.cam.position; for (const c of S.cos) { if (!c.cav) continue; let n = 0, x = 0, z = 0; for (const s of c.men) if (s.st === "ok" && s.up) { if (s.v > 2.2) { n++; x += s.x; z += s.z; } } const q = n ? { x: x / n, z: z / n } : { x: c.cx, z: c.cz }, d = Math.hypot(q.x - C.x, q.z - C.z, C.y), pan = ((q.x - this.focus.x) * Math.cos(this.yaw) - (q.z - this.focus.z) * Math.sin(this.yaw)) / (this.dist * 0.8); if (n > 1) this.audio.gallop(d, pan, n); if (c.active && d < 160 && Math.random() < 0.02) this.audio.neigh(d, pan); }
+    this.hoofT -= dt; if (this.hoofT > 0) return; this.hoofT = 0.62; const S = this.sim, C = this.cam.position; for (const c of S.cos) { if (!c.cav) continue; let n = 0, x = 0, z = 0; for (const s of c.men) if (s.st === "ok" && s.up) { if (s.v > 2.2) { n++; x += s.x; z += s.z; } } const q = n ? { x: x / n, z: z / n } : { x: c.cx, z: c.cz }, d = Math.hypot(q.x - C.x, q.z - C.z, C.y), pan = this.pan(q.x, q.z); if (n > 1) this.audio.gallop(d, pan, n); if (c.active && d < 160 && Math.random() < 0.02) this.audio.neigh(d, pan); }
   }
   /** A banda: o som vem de onde ela está, e cada naipe pesa pelos músicos que lhe restam. */
   private tune(run: boolean) {
     const B = this.sim.band, c = B.c, now = performance.now(); if (!c) return; if (now - this.tuneT > 90) { this.tuneT = now; const on = run && B.playing, C = this.cam.position, P = on ? B.players() : []; let dr = 0, wi = 0; for (const s of P) { const i = c.men.indexOf(s); if (i > 7) wi++; else if (i) dr++; }
-      this.audio.band(on ? B.tune : null, Math.hypot(c.cx - C.x, c.cz - C.z, C.y), ((c.cx - this.focus.x) * Math.cos(this.yaw) - (c.cz - this.focus.z) * Math.sin(this.yaw)) / (this.dist * 0.8), dr / 7, wi / 6); }
+      this.audio.band(on ? B.tune : null, Math.hypot(c.cx - C.x, c.cz - C.z, C.y), this.pan(c.cx, c.cz), dr / 7, wi / 6); }
     this.men.beat = B.playing ? this.audio.beat ?? (this.sim.t * BPM[B.tune]) / 60 : null;
   }
   private tuneT = 0;
@@ -469,7 +505,7 @@ export class Game {
     for (const s of S.men) if (s.act === "rest" && s.mood === 0 && s.st === "ok" && Math.random() < 0.3 && Math.hypot(s.x - this.focus.x, s.z - this.focus.z) < 70) { const f = s.face, y = S.ter.at(s.x, s.z) + 0.95; for (let k = 0; k < 2; k++) this.fx.add(S.t + k * 0.15, 0, s.x + Math.sin(f) * 0.25, y, s.z + Math.cos(f) * 0.25, 0.09, 2.4, (Math.random() - 0.5) * 0.15, 0.3, (Math.random() - 0.5) * 0.15); }
   }
   private drawMarks() {
-    const M = this.marks, S = this.sim, T = S.ter, y = (x: number, z: number) => Math.max(0, T.at(x, z)), k = clamp(this.dist / 90, 0.5, 2.6); M.begin();
+    const M = this.marks, S = this.sim, T = S.ter, y = (x: number, z: number) => Math.max(0, T.at(x, z)), k = clamp(this.dist / 90, 0.5, 2.6); M.furo.value = 0.88 * clamp((26 - this.dist) / 12, 0, 1); M.begin();
     for (const o of S.objs) for (let i = 0; i < 56; i++) { const a = (i / 56) * 6.283, x = o.x + Math.cos(a) * 24, z = o.z + Math.sin(a) * 24; M.dot(x, y(x, z), z, 0.2 * k, o.owner === 0 ? BLUE : o.owner === 1 ? RED : PAPER); }
     for (const t of T.trenches) { // traçado da obra e trincheira escolhida
       const sel = this.trench === t, c = this.crew(t); if (!sel && (T.done(t) >= 1 || (c ? c.side : t.side) !== this.side)) continue;
@@ -512,16 +548,17 @@ export class Game {
   private lying(dt: number) { this.lieT -= dt; if (this.lieT <= 0) { this.lieT = 1; this.lie = this.sim.men.reduce((a, s) => a + (s.st === "dead" ? 1 : 0), 0); } return this.lie; }
   get bodies() { return this.men.fallen.count + this.lie; }
   /** O chão mudou: marcas e manchas acompanham o novo relevo. */
-  private refit() { const q = this.sim.ter.dirty; if (!q.length) return; const near = new Set<number>(), tiles = new Set<number>(); for (const i of q) for (const d of [0, -1, 1, -W - 1, W + 1]) near.add(i + d); for (const i of near) tiles.add(tileOf(i % (W + 1), (i / (W + 1)) | 0)); this.tracks.refit(near, tiles); this.gibs.refit(near); this.homes.shards.refit(near); this.blood.stains.refit(near); this.men.refit(near); this.men.fallen.refit(tiles, (x, z) => this.sim.ter.at(x, z)); }
+  private refit() { const q = this.sim.ter.dirty; if (!q.length) return; this.sombras.mudou(); const near = new Set<number>(), tiles = new Set<number>(); for (const i of q) for (const d of [0, -1, 1, -W - 1, W + 1]) near.add(i + d); for (const i of near) tiles.add(tileOf(i % (W + 1), (i / (W + 1)) | 0)); this.tracks.refit(near, tiles); this.gibs.refit(near); this.homes.shards.refit(near); this.blood.stains.refit(near); this.men.refit(near); this.men.fallen.refit(tiles, (x, z) => this.sim.ter.at(x, z)); }
   private frame = (now: number) => {
     if (this.dead) return; this.raf = requestAnimationFrame(this.frame); const dt = clamp((now - this.last) / 1000, 0, 0.1); this.last = now; this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05;
     const run = !this.paused && !this.menu && this.sim.winner < 0;
-    if (run) { this.acc += dt * this.speed; const t0 = performance.now(); while (this.acc >= DT) { this.sim.step(); this.acc -= DT; if (performance.now() - t0 > 26) { this.acc = Math.min(this.acc, DT); break; } } this.effects(); }
+    if (run) { this.acc += dt * this.speed; const t0 = performance.now(); while (this.acc >= DT) { this.sim.step(); this.filme?.tick(DT); this.acc -= DT; if (performance.now() - t0 > 26) { this.acc = Math.min(this.acc, DT); break; } } this.effects(); }
     for (const c of this.sel) if (!c.active) this.sel.delete(c);
-    const a = this.acc / DT; this.camera(dt); this.refit(); this.ground.update(now / 1000); this.day.update(this.focus); this.homes.update(); this.glow.update(this.paused ? 0 : dt, run ? now / 1000 : 0, 1 - this.sim.light, this.dist, this.focus.x, this.focus.z, () => this.ablaze()); if (run) { this.day.burn(dt * this.speed, this.sim.t, this.flames); this.homes.burn(dt * this.speed, this.sim.t, this.flames, this.focus); this.homes.shards.update(dt * Math.max(1, this.speed)); } this.flora.update(now / 1000, this.focus); this.flora.sync(this.sim.wild, this.sim.t + (run ? this.acc : 0)); this.men.update(a, run ? dt * Math.max(1, this.speed) : dt, this.side, !run, this.layers.fog); const T = this.sim.t + (run ? this.acc : 0); this.field.update(a, this.men.vis); this.works.update(); this.bags.update(); this.boxes.update(); { const w = this.placing && this.over ? this.world(this.mouse.x, this.mouse.y) : null; const plan = this.plan(); this.ghost.update(plan, w && planBox(this.sim, this.side, w.x, w.z), this.side, this.dots(plan), Math.max(1.15, this.dist * 0.013)); } this.shields.update(this.sim, a, this.men.vis, this.layers.cover); this.tune(run); if (run) { this.chatter(dt); this.riders(dt); this.dust(dt * this.speed); this.puffs(dt * this.speed); } this.tracers.mesh.visible = this.layers.shots; this.tracers.flush(T, this.el.clientWidth, this.el.clientHeight); if (run) this.blood.update(this.sim, dt * this.speed, (s) => { for (let k = 0; k < 3; k++) this.fx.add(this.sim.t + k * 0.05, 3, s.x, this.sim.ter.at(s.x, s.z) + 0.28, s.z, 0.06, 0.5, (Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 0.7); }, (s) => this.men.rest(s)); this.blood.stains.flush(T, this.cam.position); this.guns.update(a, (x, z, f) => this.tracks.add(x, z, f, 4, true), (x, y, z) => { if (run) this.fx.add(this.sim.t, 0, x, y, z, 0.16, 1.1, 0, 0, 0); }); if (run) this.fire(dt * this.speed); this.flames.flush(T); this.tracks.flush(this.cam.position); this.wear.flush(dt); if (run) this.gibs.update(dt * this.speed, (p) => this.fx.add(T, 3, p.x, p.y, p.z, 0.06, 0.4, 0, 0, 0), (x, z, vx, vz) => { const L = Math.hypot(vx, vz) || 1; this.blood.splash(T, x, z, vx / L, vz / L); }); this.men.fallen.update(this.cam.position, dt, this.lying(dt)); this.flags.update(now / 1000, a, this.men.vis); this.fx.flush(this.sim.t + (run ? this.acc : 0));
-    this.markT -= dt; if (this.markT <= 0 || this.drag) { this.markT = 0.05; this.drawMarks(); }
+    const a = this.acc / DT; this.camera(dt); this.refit(); this.ground.update(now / 1000, dt, this.focus.x, this.focus.z); if (run) this.ground.agua.passos(dt, this.sim.men, this.focus.x, this.focus.z); this.torroes.update(run ? dt * Math.max(1, this.speed) : 0); this.day.update(run ? dt * this.speed : 0, now / 1000); this.homes.update(); this.glow.update(this.paused ? 0 : dt, run ? now / 1000 : 0, 1 - this.sim.light, this.dist, this.focus.x, this.focus.z, () => this.ablaze()); if (run) { this.day.burn(dt * this.speed, this.sim.t, this.flames); this.homes.burn(dt * this.speed, this.sim.t, this.flames, this.focus); this.homes.shards.update(dt * Math.max(1, this.speed)); } this.flora.update(now / 1000, this.focus); if (this.flora.sync(this.sim.wild, this.sim.t + (run ? this.acc : 0))) this.sombras.mudou(); this.men.update(a, run ? dt * Math.max(1, this.speed) : dt, this.side, !run, this.layers.fog); this.men.vestir(this.cam); this.flora.vestir(this.cam, this.day.dir); const T = this.sim.t + (run ? this.acc : 0); this.field.update(a, this.men.vis); this.works.update(); this.bags.update(); this.boxes.update(); if (!this.filme) { const w = this.placing && this.over ? this.world(this.mouse.x, this.mouse.y) : null; const plan = this.plan(); this.ghost.update(plan, w && planBox(this.sim, this.side, w.x, w.z), this.side, this.dots(plan), Math.max(1.15, this.dist * 0.013)); } this.shields.update(this.sim, a, this.men.vis, this.layers.cover); this.tune(run); if (run) { this.chatter(dt); this.riders(dt); this.dust(dt * this.speed); this.puffs(dt * this.speed); } this.tracers.mesh.visible = this.layers.shots; this.tracers.flush(T, this.el.clientWidth, this.el.clientHeight); if (run) this.blood.update(this.sim, dt * this.speed, (s) => { for (let k = 0; k < 3; k++) this.fx.add(this.sim.t + k * 0.05, 3, s.x, this.sim.ter.at(s.x, s.z) + 0.28, s.z, 0.06, 0.5, (Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 0.7); }, (s) => this.men.rest(s)); this.blood.stains.flush(T, this.cam.position); this.guns.update(a, run ? dt * this.speed : 0, (x, z, f) => this.tracks.add(x, z, f, 4, true), (x, y, z) => { if (run) this.fx.add(this.sim.t, 0, x, y, z, 0.16, 1.1, 0, 0, 0); }); if (run) this.fire(dt * this.speed); this.flames.flush(T); this.tracks.flush(this.cam.position); this.wear.flush(dt); if (run) this.gibs.update(dt * this.speed, (p) => this.fx.add(T, 3, p.x, p.y, p.z, 0.06, 0.4, 0, 0, 0), (x, z, vx, vz) => { const L = Math.hypot(vx, vz) || 1; this.blood.splash(T, x, z, vx / L, vz / L); }); this.men.fallen.update(this.cam.position, dt, this.lying(dt)); this.flags.update(now / 1000, a, this.men.vis); this.fx.flush(this.sim.t + (run ? this.acc : 0));
+    this.markT -= dt; if (!this.filme && (this.markT <= 0 || this.drag)) { this.markT = 0.05; this.drawMarks(); }
     this.cam.updateMatrixWorld(); const sv = this.fx.u.uSunV.value.copy(this.day.dir).transformDirection(this.cam.matrixWorldInverse); this.flames.u.uSunV.value.copy(sv); // sol visto da câmera, para iluminar a fumaça
-    if (LOD.hi && this.post) this.post.c.render(dt); else this.r.render(this.scene, this.cam); this.labels();
+    this.ground.agua.reflete(this.r, this.scene, this.cam);
+    if (LOD.hi && this.post) this.post.c.render(dt); else this.r.render(this.scene, this.cam); if (!this.filme) this.labels();
   };
 
   // ---------- carta do campo ----------

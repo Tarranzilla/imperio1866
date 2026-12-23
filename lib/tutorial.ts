@@ -30,7 +30,7 @@ const tune = (g: Game) => Object.keys(TUNES).indexOf(g.sim.band.tune);
 const panic = (c: Company) => c.men.filter((s) => s.st === "ok" && s.rank !== 1).slice(0, 9).forEach((s) => { s.st = "rout"; s.mor = -20; s.act = "idle"; s.pose = 0; });
 
 export const LESSONS: Lesson[] = [
-  { name: "Olhar o campo", text: ["A câmera é sua: ande com [W] [A] [S] [D] ou as setas, gire com [Q] e [E] e aproxime com a roda do mouse. O botão do meio inclina.", "Clicar na carta, no canto de baixo, leva você direto ao ponto."],
+  { name: "Olhar o campo", text: ["A câmera é sua: ande com [W] [A] [S] [D] ou as setas, gire com [Q] e [E] e aproxime com a roda do mouse. O botão do meio inclina: arraste para cima até ver o céu.", "Clicar na carta, no canto de baixo, leva você direto ao ponto."],
     start: (g, m) => { m.x = g.focus.x; m.z = g.focus.z; m.y = g.yaw; m.d = g.dist; },
     goals: [{ t: "Ande pelo campo", ok: (g, m) => Math.hypot(g.focus.x - m.x, g.focus.z - m.z) > 12 }, { t: "Gire a câmera", ok: (g, m) => Math.abs(g.yaw - m.y) > 0.25 }, { t: "Aproxime ou afaste", ok: (g, m) => Math.abs(g.dist - m.d) > 12 }] },
   { name: "Escolher a tropa", text: ["Clique numa companhia, no campo ou na lista de baixo. Dois cliques pegam o batalhão inteiro, e arrastar com o botão esquerdo pega tudo no quadro.", "[1] [2] [3] escolhem os batalhões de infantaria e [4] escolhe todos. Com [Shift], soma-se ao que já estava escolhido. A mesma tecla duas vezes leva a câmera até eles."],

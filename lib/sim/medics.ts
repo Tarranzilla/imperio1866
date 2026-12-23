@@ -3,10 +3,10 @@ import { clamp } from "./rng.ts";
 import type { Sim } from "./sim.ts";
 import type { Company, Side, Soldier, Team } from "./types.ts";
 
-const TEAMS = 12, COLS = 11;
+export const TEAMS = 12; const COLS = 11;
 
 /** Homens de reserva por lado para repor padioleiros mortos. */
-const RESERVE = 10;
+export const RESERVE = 10;
 /** Corpo de Saúde: duplas de padioleiros que buscam os caídos e os levam ao hospital. Não combatem, mas são atingidos como qualquer um.
  *  Cada dupla mede o perigo (inimigos que enxergam o lugar, balas e estouros por perto) antes de sair e a cada meio segundo no caminho:
  *  com perigo demais nem vai; surpreendida, corre para um abrigo, deita e espera; se não acalma, desiste e deixa aquele ferido para depois. */
