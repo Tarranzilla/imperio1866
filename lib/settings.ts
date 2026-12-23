@@ -15,9 +15,19 @@ export type Mix = Record<Track, number>;
 /** Opções do jogador, guardadas no navegador. `bodies`: 0 é sem limite. `day`: minutos que dura um dia inteiro; 0 deixa o sol parado. `mix`: volume de cada faixa, 1 é o normal e 2 o máximo; `off`: faixas caladas, que guardam o volume. */
 /** `gfx`: nível gráfico, baixo (o modelo simples) ou médio (malhas detalhadas, sombra suave e oclusão de ambiente) ou alto (barba e cabelo, capim denso, brilho do fogo, sombra mais nítida). */
 /** `men`: quem aparece no campo, os soldados originais ou os personagens novos. Independe de `gfx`. */
-export interface Options { gfx: "baixo" | "medio" | "alto"; men: "originais" | "novos"; bodies: number; prints: boolean; shake: boolean; day: number; volume: number; mix: Mix; off: Track[] }
+/** Partes da cabeça dos soldados que o jogador pode desligar; valem a partir da próxima partida. */
+export const MENTES = [
+  ["amigos", "Amigos, coragem e pedidos", "Perto dos amigos, cada um fica mais firme; quando um deles cai, sente luto ou raiva. Dividem cartuchos com quem pede e vão buscar o amigo ferido. O corajoso corre na frente, o paciente mira com calma, e o curioso, de folga, vai olhar o que há por perto."],
+  ["noticia", "Cada um sabe só o que viu ou ouviu", "O soldado só atira em quem viu ou em quem lhe avisaram, e a companhia age pelo que sabe o capitão. A notícia passa no grito e por mensageiro. À noite há sentinelas. Com a névoa ligada, o mapa marca onde o inimigo foi visto por último."],
+  ["planos", "Planos combinados entre companhias", "Dois capitães combinam carregar juntos, ao toque da corneta, ou atirar no mesmo alvo. Um mensageiro leva o recado. O inimigo também ouve a corneta e se firma. A vizinha cobre a companhia desfalcada que recua, e quem precisa pede reforço, padioleiros ou cartuchos. Nas suas companhias, plano e reforço esperam a sua resposta, num cartão com botões."],
+  ["boato", "Boatos e pânico", "À noite, um vulto pode virar alarme falso, e quem foge exagera o que viu. Quem ouve perde um pouco de moral, até um oficial ou um homem corajoso desmentir."],
+] as const;
+export type Cabeca = (typeof MENTES)[number][0];
+/** `falas`: balões com o que os soldados dizem, com a câmera perto. */
+export interface Options { falas: boolean; mente: Record<Cabeca, boolean>; gfx: "baixo" | "medio" | "alto"; men: "originais" | "novos"; bodies: number; prints: boolean; shake: boolean; day: number; volume: number; mix: Mix; off: Track[] }
 const flat = () => Object.fromEntries(TRACKS.map(([k]) => [k, 1])) as Mix;
-export const DEFAULTS: Options = { gfx: "medio", men: "originais", bodies: 1000, prints: true, shake: true, day: 24, volume: 0.5, mix: flat(), off: [] };
+const cabeca = (o?: Partial<Record<Cabeca, unknown>> | null) => Object.fromEntries(MENTES.map(([k]) => [k, o?.[k] !== false])) as Record<Cabeca, boolean>;
+export const DEFAULTS: Options = { falas: true, mente: cabeca(), gfx: "medio", men: "originais", bodies: 1000, prints: true, shake: true, day: 24, volume: 0.5, mix: flat(), off: [] };
 /** Conjuntos prontos da página inicial. Só mexem no que pesa no computador; som, dia e tremor ficam como estão. */
 export type Preset = "leve" | "equilibrado" | "completo";
 export const PRESETS: Record<Preset, { name: string; note: string; set: Pick<Options, "gfx" | "men" | "bodies"> }> = {
@@ -43,10 +53,10 @@ export function suggest(): Suggestion {
 const KEY = "tuiuti-opcoes", num = (v: unknown, max: number, d: number) => (typeof v === "number" && v >= 0 ? Math.min(max, v) : d);
 export function load(): Options {
   try {
-    const raw = localStorage.getItem(KEY); if (raw === null) return { ...DEFAULTS, mix: flat(), ...PRESETS[suggest().preset].set }; // primeira visita: parte do que combina com o computador
+    const raw = localStorage.getItem(KEY); if (raw === null) return { ...DEFAULTS, mente: cabeca(), mix: flat(), ...PRESETS[suggest().preset].set }; // primeira visita: parte do que combina com o computador
     const o = JSON.parse(raw), mix = flat(); for (const [k] of TRACKS) mix[k] = num(o.mix?.[k], 2, 1);
     if (!o.mix && typeof o.voices === "number") mix.vozes = num(o.voices / 0.8, 2, 1); // opção antiga, quando só as vozes tinham volume
-    return { gfx: ["baixo", "medio", "alto"].includes(o.gfx) ? o.gfx : DEFAULTS.gfx, men: o.men === "novos" ? "novos" : "originais", bodies: num(o.bodies, Infinity, DEFAULTS.bodies), prints: o.prints !== false, shake: o.shake !== false, day: num(o.day, 48, DEFAULTS.day), volume: num(o.volume, 1, DEFAULTS.volume), mix, off: TRACKS.map(([k]) => k).filter((k) => Array.isArray(o.off) && o.off.includes(k)) };
+    return { falas: o.falas !== false, mente: cabeca(o.mente), gfx: ["baixo", "medio", "alto"].includes(o.gfx) ? o.gfx : DEFAULTS.gfx, men: o.men === "novos" ? "novos" : "originais", bodies: num(o.bodies, Infinity, DEFAULTS.bodies), prints: o.prints !== false, shake: o.shake !== false, day: num(o.day, 48, DEFAULTS.day), volume: num(o.volume, 1, DEFAULTS.volume), mix, off: TRACKS.map(([k]) => k).filter((k) => Array.isArray(o.off) && o.off.includes(k)) };
   } catch { return { ...DEFAULTS }; }
 }
 export function save(o: Options) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* navegação privada: vale só para esta partida */ } }

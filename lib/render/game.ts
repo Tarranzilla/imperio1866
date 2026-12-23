@@ -34,8 +34,12 @@ import { Guns } from "./guns";
 import { Tracks, Wear, tileOf } from "./tracks";
 import { GUN, type Gun, type Load } from "../sim/artillery";
 import { FC, FW } from "../sim/wild";
-import { DEFAULTS, type Options } from "../settings";
-import { nameOf, statusOf } from "../names";
+import { DEFAULTS, MENTES, type Options } from "../settings";
+import { FALAS, type Conversa } from "../sim/gente";
+import { PARTES } from "../sim/mente";
+import { esta, gritoDe, nameOf, statusOf, tempo, vistoEm } from "../names";
+import type { Marca } from "../sim/noticia";
+import type { Pedido, Plano, Resposta } from "../sim/planos";
 import { planBox, planTrench, snapEnd, type TrenchPlan } from "../sim/plan";
 import { Bags, Blood, Boxes, Field, Ghost, Shields, Tracers, Works, coverState } from "./layers";
 import { crateGeo, gabionGeo, plankGeo, sackGeo, stakeGeo, stretcherGeo } from "./soldiers";
@@ -48,6 +52,8 @@ export interface Msg { id: number; t: number; text: string; tone: "own" | "foe" 
 const OLHA = -0.8;
 /** O mais perto que a câmera chega; daqui até `RENTE` ela baixa à altura do rosto. */
 const PERTO = 4, RENTE = 10;
+/** Segundos de relógio que um balão fica no ar, no mínimo. */
+const LER = 2.2;
 const PAPER = 0xf3e6bf, RED = 0xd5452f, BLUE = 0x7fb0e8;
 
 export class Game {
@@ -71,7 +77,7 @@ export class Game {
   private drag: { b: number; x: number; y: number; w: THREE.Vector3 | null; moved: boolean; shift: boolean } | null = null; private mouse = { x: 0, y: 0 }; private markT = 0; private ab = new AbortController(); private ro: ResizeObserver; fps = 60; private msgId = 0; private lastClick = 0; private dead = false;
 
   constructor(el: HTMLElement, overlay: HTMLElement, side: Side, seed: number, kind: "normal" | "infinita" | "treino" | "cena" = "normal") {
-    this.el = el; this.overlay = overlay; this.side = side; this.sim = new Sim(side, seed); if (kind === "cena") this.filme = new Filme(this.sim); else if (kind === "treino") prepare(this.sim); else if (kind === "infinita") this.sim.goOn(true);
+    this.el = el; this.overlay = overlay; this.side = side; this.sim = new Sim(side, seed); if (kind === "cena") { this.filme = new Filme(this.sim); for (const [k] of MENTES) this.sim.mente.on[k] = false; this.armado = true; } else if (kind === "treino") prepare(this.sim); else if (kind === "infinita") this.sim.goOn(true);
     this.cam.layers.enable(SEE); // fumaça e marcas também aparecem no nível baixo, que desenha tudo de uma vez
     LOD.hi = LOD.top = false; // as malhas nascem no nível baixo; setOptions sobe para o médio
     const r = (this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }));
@@ -122,7 +128,9 @@ export class Game {
 
   // ---------- rótulos sobre o campo ----------
   toggle(k: "cover" | "shots" | "fog") { this.layers[k] = !this.layers[k]; this.safeT = 0; this.version++; }
-  setOptions(o: Options) { this.opt = { ...o }; this.setGfx(o.gfx); this.trajar(o.men === "novos"); this.men.fallen.limit = o.bodies; this.gibs.limit = o.bodies * 2; this.gibs.trim(); this.tracks.on = o.prints; this.audio.volume(o.volume); this.audio.levels(o.mix, o.off); if (this.drill) return; this.sim.dayOn = o.day > 0; this.sim.hourLen = (o.day || 24) * 2.5; } // no tutorial, quem mexe no relógio é a lição
+  /** As mentes são ligadas uma vez, antes do primeiro passo: mudar no meio valeria só para a próxima partida. */
+  private armado = false;
+  setOptions(o: Options) { this.opt = { ...o }; if (!this.armado) { this.armado = true; for (const [k] of MENTES) this.sim.mente.on[k] = o.mente[k] && PARTES[k]; } this.setGfx(o.gfx); this.trajar(o.men === "novos"); this.men.fallen.limit = o.bodies; this.gibs.limit = o.bodies * 2; this.gibs.trim(); this.tracks.on = o.prints; this.audio.volume(o.volume); this.audio.levels(o.mix, o.off); if (this.drill) return; this.sim.dayOn = o.day > 0; this.sim.hourLen = (o.day || 24) * 2.5; } // no tutorial, quem mexe no relógio é a lição
   /** Personagens originais ou novos, no meio da batalha. Se os modelos não chegarem, seguem os originais. */
   private trajar(on: boolean) {
     this.men.trajar(on, () => { const C = this.men.corpos; this.gibs.refaz(this.men.novos && C ? (u) => C.pedacos(u, corte).map((g) => mergeGeometries(g)!) : shapes); console.info(`personagens: ${this.men.novos ? "novos" : "originais"}`); }).catch((e) => { console.warn("personagens novos:", e); this.deny("Não deu para carregar os personagens novos", this.focus.x, this.focus.z); });
@@ -215,7 +223,7 @@ export class Game {
     this.manEl = document.createElement("div"); this.manEl.className = "man"; this.overlay.appendChild(this.manEl); this.hospEl = document.createElement("div"); this.hospEl.className = "obj hosp"; this.overlay.appendChild(this.hospEl); this.penEl = document.createElement("div"); this.penEl.className = "obj hosp"; this.overlay.appendChild(this.penEl); this.depotEl = document.createElement("div"); this.depotEl.className = "obj hosp"; this.overlay.appendChild(this.depotEl);
     for (const o of this.sim.objs) { const d = document.createElement("div"); d.className = "obj"; d.innerHTML = `<i></i><span>${o.name}</span>`; this.overlay.appendChild(d); this.objEl.push(d); }
     for (const c of this.sim.cos) {
-      const e = document.createElement("button"); e.className = `chip ${c.side ? "py" : "br"}`; e.tabIndex = -1; e.innerHTML = `<b></b><span></span><em><i></i></em>`; this.overlay.appendChild(e);
+      const e = document.createElement("button"); e.className = `chip ${c.side ? "py" : "br"}`; e.tabIndex = -1; e.innerHTML = `<b></b><span></span><em><i></i></em><u></u>`; this.overlay.appendChild(e);
       e.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); if (ev.button === 2 || c.side !== this.side) { if (c.side !== this.side && this.sel.size) this.issue(this.armed === "charge" ? "charge" : "attack", c.cx, c.cz, { tc: c }, ev.shiftKey); return; } this.pick(c, ev.shiftKey, ev.detail > 1); });
       e.addEventListener("contextmenu", (ev) => ev.preventDefault());
       const [n, st, , bar] = [e.children[0], e.children[1], e.children[2], e.children[2].children[0]] as HTMLElement[]; this.chips.push({ c, el: e, n, st, bar });
@@ -226,13 +234,14 @@ export class Game {
     const place = (e: HTMLElement, x: number, y: number, z: number, on: boolean) => { v.set(x, y, z).project(this.cam); const ok = on && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05; e.style.display = ok ? "" : "none"; if (ok) e.style.transform = `translate(${((v.x + 1) * w) / 2}px,${((1 - v.y) * h) / 2}px) translate(-50%,-100%)`; };
     for (const { c, el, n, st, bar } of this.chips) {
       const own = c.side === this.side, seen = own || S.winner >= 0 || S.seen(c, this.side, 8), on = c.active > 0 && (seen || !this.layers.fog); place(el, c.cx, S.ter.at(c.cx, c.cz) + 3.4, c.cz, on); if (!on) continue;
-      n.textContent = String(c.active); el.dataset.unseen = String(!seen); el.dataset.shaky = String(own && c.shaky); st.textContent = far || !own ? (own && c.shaky ? "vacila" : "") : c.shaky && !this.layers.cover ? `${statusOf(c)} · vacila` : this.layers.cover ? `${c.men.filter((s) => s.st === "ok" && coverState(s) === 0).length} protegidos` : statusOf(c); bar.style.width = `${(100 * c.active) / c.n0}%`; el.dataset.sel = String(this.sel.has(c)); el.dataset.sup = c.sup > 0.45 ? "2" : c.sup > 0.18 ? "1" : "0";
+      n.textContent = String(c.active); el.dataset.unseen = String(!seen); el.dataset.shaky = String(own && c.shaky); st.textContent = far || !own ? (own && c.shaky ? "vacila" : "") : c.shaky && !this.layers.cover ? `${statusOf(c)} · vacila` : this.layers.cover ? `${c.men.filter((s) => s.st === "ok" && coverState(s) === 0).length} protegidos` : statusOf(c); bar.style.width = `${(100 * c.active) / c.n0}%`; el.dataset.sel = String(this.sel.has(c)); el.dataset.sup = c.sup > 0.45 ? "2" : c.sup > 0.18 ? "1" : "0"; { const u = el.children[3] as HTMLElement, [k, txt] = this.selo(c); if (u.textContent !== txt) u.textContent = txt; u.dataset.k = k; }
     }
     for (const g of this.gunSel) if (g.side !== this.side || g.wreck) this.gunSel.delete(g); if (this.prize && (this.prize.side === this.side || this.prize.wreck)) { const g = this.prize; this.prize = null; if (!g.wreck) this.pickGuns([g]); }
     for (const g of S.art.guns) {
       let e = this.gunEl.get(g); if (!e) { e = document.createElement("button"); e.className = "tr gun"; e.tabIndex = -1; e.innerHTML = "<span></span><em><i></i></em>"; e.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); if (g.side === this.side && ev.button === 0) this.pickGuns([g], ev.shiftKey); else if (g.side !== this.side && ev.button === 0 && !this.sel.size && !this.gunSel.size) this.claim(g); else if (ev.button === 2 || g.side !== this.side) this.atGun(g, ev.shiftKey); }); e.addEventListener("contextmenu", (ev) => ev.preventDefault()); this.overlay.appendChild(e); this.gunEl.set(g, e); }
       const on = !g.wreck && this.spotted(g); place(e, g.x, S.ter.at(g.x, g.z) + 2.6, g.z, on); if (!on) continue; const own = g.side === this.side, idle = !S.art.alive(g); e.dataset.foe = String(!own); e.dataset.idle = String(idle); e.dataset.sel = String(this.gunSel.has(g)); e.children[0].textContent = !own ? `Canhão inimigo${idle ? (S.cos.some((c) => c.gunT === g && c.side === this.side) ? " · indo tomar" : " · vazio, clique para tomar") : ""}` : far && !idle ? `Canhão ${g.no}` : `Canhão ${g.no} · ${g.status}`; ((e.children[1] as HTMLElement).children[0] as HTMLElement).style.width = `${g.ready ? 100 : clamp(100 - (g.t / GUN.load) * 100, 0, 100)}%`;
     }
+    this.rastros(); { const px = h / (0.768 * Math.max(8, this.dist)); for (const m of this.marcas) { const e = this.marcaEl.get(m.c.id); if (!e) continue; place(e, m.x, Math.max(0, S.ter.at(m.x, m.z)) + 0.5, m.z, true); const x = ((v.x + 1) * w) / 2, i = e.children[0] as HTMLElement, L = clamp((22 + m.idade * 0.08) * px, 40, 260); i.style.width = `${L}px`; i.style.height = `${L * clamp(Math.sin(this.pitch) + 0.1, 0.3, 1)}px`; e.dataset.borda = x < 330 ? "e" : x > w - 370 ? "d" : ""; e.style.transform = e.style.transform.replace("-100%", "-50%"); /* a mancha fica centrada no lugar */ e.dataset.alto = String(((1 - v.y) * h) / 2 < 140); e.dataset.sel = String(this.marcaSel === m.c.id); } }
     { const m = this.man; if (m && (m.s.name !== m.name || m.s.st === "gone")) this.man = null; const s = this.man?.s; place(this.manEl, s?.x ?? 0, s ? S.ter.at(s.x, s.z) + (s.up ? 3.2 : s.st === "ok" || s.st === "rout" ? 2.3 : 0.9) : 0, s?.z ?? 0, !!s); if (s) this.manEl.textContent = nameOf(s); }
     for (const [b, e] of this.boxEl) if (b.side !== this.side || !this.supply.boxes.includes(b)) { e.remove(); this.boxEl.delete(b); if (this.box === b) this.box = null; }
     const dp = this.supply.depot; for (const b of [dp, ...this.supply.boxes]) {
@@ -251,6 +260,69 @@ export class Game {
     S.objs.forEach((o, i) => { const e = this.objEl[i]; place(e, o.x, S.ter.at(o.x, o.z) + 7, o.z, true); e.dataset.o = String(o.owner); (e.children[0] as HTMLElement).style.width = `${o.prog * 100}%`; (e.children[0] as HTMLElement).dataset.o = String(o.taker); });
   }
 
+  /** Balões de fala: um por homem, com a largura medida ao nascer. Ficam o tempo da frase e nunca menos de `LER` segundos de relógio, também em 2× e 4×; em pausa, ficam parados. */
+  private baloes = new Map<string, { e: HTMLDivElement; w: number; h: number; s: Soldier; name: number; txt: string; ini: number; ate: number; grito: boolean }>(); private papoPerto = false; private relogio = 0; private gritado = new Map<string, number>();
+  private balao() {
+    const S = this.sim, t = S.t, w = this.el.clientWidth, h = this.el.clientHeight, v = new THREE.Vector3(), M = S.mente, perto = this.opt.falas && this.dist < 32 && S.winner < 0, B = this.baloes; this.papoPerto = false;
+    const onde = (s: Soldier) => { if (this.men.vis[s.id] < 0.4 || (s.st !== "ok" && s.st !== "rout")) return null; const baixo = s.act === "sit" || s.act === "rest" || s.pose > 0; v.set(s.x, S.ter.at(s.x, s.z) + (s.up ? 3.2 : baixo ? 1.65 : 2.2), s.z).project(this.cam); return v.z > 1 || Math.abs(v.x) > 0.98 || Math.abs(v.y) > 0.98 ? null : { x: ((v.x + 1) * w) / 2, y: ((1 - v.y) * h) / 2, d: Math.hypot(v.x, v.y) }; };
+    interface Frase { id: string; s: Soldier; txt: string; t: number; ate: number; som: [Voice, number] | null; grito: boolean; x: number; y: number; d: number }
+    const L: Frase[] = [], vem = (q: Omit<Frase, "x" | "y" | "d">, peso: number) => { const p = onde(q.s); if (p) L.push({ ...q, ...p, d: p.d + peso }); };
+    if (perto) {
+      for (const [id, b] of B) if (b.s.name === b.name && (t < b.ate || this.relogio - b.ini < LER)) vem({ id, s: b.s, txt: b.txt, t: 0, ate: b.ate, som: null, grito: b.grito }, -9); // quem já fala fica até o fim da frase
+      const cala = new Set([...B.values()].map((b) => b.s.id)), ditos = new Set([...B.values()].map((b) => b.txt)), longe = (s: Soldier) => Math.hypot(s.x - this.focus.x, s.z - this.focus.z) > 60;
+      for (const q of M.gente.conversas as Conversa[]) { if (longe(q.a)) continue; this.papoPerto = true; q.falas.forEach((f, i) => { const s = f.a ? q.a : q.b; if (t >= f.t && t < f.t + 2.6 && !cala.has(s.id)) vem({ id: `${s.id}:${q.t}:${i}`, s, txt: FALAS[s.side][f.n], t: f.t, ate: f.t + 2.6, som: ["fala", f.n], grito: false }, 0); }); }
+      let n = 0; for (const b of B.values()) if (b.grito) n++; if (M.on.noticia) for (const a of M.noticia.avisos) { if (n >= 2) break; if (t - a.t >= 2 || cala.has(a.s.id) || longe(a.s)) continue; const g = gritoDe(a, S); if (ditos.has(g.txt) || this.relogio - (this.gritado.get(g.txt) ?? -99) < 14) continue; const k = L.length; vem({ id: `a${a.s.id}:${a.t}`, s: a.s, txt: g.txt, t: a.t, ate: a.t + 2.4, som: g.som, grito: true }, a.alto ? -0.7 : 0); if (L.length > k) { ditos.add(g.txt); cala.add(a.s.id); n++; } } // no máximo dois gritos ao mesmo tempo, sem repetir o que se ouviu há pouco
+    }
+    const postos: { x: number; y: number; w: number; h: number }[] = [], vivos = new Set<string>(); if (this.man && this.manEl.style.display !== "none") { const a = this.manEl.getBoundingClientRect(), o = this.overlay.getBoundingClientRect(); postos.push({ x: a.left - o.left + a.width / 2, y: a.bottom - o.top, w: a.width, h: a.height }); }
+    for (const q of L.sort((a, b) => a.d - b.d)) {
+      if (vivos.size >= 4) break; let b = B.get(q.id); const novo = !b;
+      if (!b) { const e = document.createElement("div"); e.className = "balao"; if (q.grito) e.dataset.grito = "true"; e.textContent = q.txt; this.overlay.appendChild(e); b = { e, w: e.offsetWidth, h: e.offsetHeight, s: q.s, name: q.s.name, txt: q.txt, ini: this.relogio, ate: q.ate, grito: q.grito }; }
+      let y = q.y, k = 0; for (; k < 4; k++) { const c = postos.find((p) => Math.abs(p.x - q.x) < (p.w + b!.w) / 2 + 4 && y > p.y - p.h - 3 && y - b!.h < p.y + 3); if (!c) break; y = c.y - c.h - 4; } // ocupado: sobe um degrau
+      if (k === 4 || y - b.h < 0) { if (novo) b.e.remove(); continue; }
+      postos.push({ x: q.x, y, w: b.w, h: b.h }); vivos.add(q.id); b.e.style.transform = `translate(${q.x}px,${y}px) translate(-50%,-100%)`;
+      if (novo) { B.set(q.id, b); if (q.grito) this.gritado.set(q.txt, this.relogio); if (q.som && t - q.t < 0.6 * Math.max(1, this.speed)) { const s = q.s, C = this.cam.position; if (this.audio.frase(s.side, q.som[1], Math.hypot(s.x - C.x, s.z - C.z, C.y - S.ter.at(s.x, s.z)), this.pan(s.x, s.z), s.seed, q.som[0])) this.spoke.set(s.id, t); } }
+    }
+    for (const [id, b] of B) if (!vivos.has(id)) { b.e.remove(); B.delete(id); }
+  }
+
+  // ---------- notícia, planos e alarmes ----------
+  /** Onde o inimigo foi visto pela última vez, com a névoa ligada. Relido quatro vezes por segundo. */
+  private marcas: Marca[] = []; private marcaT = 0; private marcaEl = new Map<number, HTMLButtonElement>(); private marcaSel = -1;
+  private rastros() {
+    const S = this.sim, on = this.layers.fog && S.mente.on.noticia && S.winner < 0, now = performance.now(); if (!on) { if (this.marcas.length || this.marcaEl.size) { this.marcas = []; for (const e of this.marcaEl.values()) e.remove(); this.marcaEl.clear(); } this.marcaT = 0; return; }
+    if (now < this.marcaT) return; this.marcaT = now + 250; this.marcas = S.mente.noticia.marcas(this.side).filter((m) => !S.seen(m.c, this.side, 8)); const vivas = new Set(this.marcas.map((m) => m.c.id)); // até 8 s, a etiqueta da companhia ainda está no campo
+    for (const [id, e] of this.marcaEl) if (!vivas.has(id)) { e.remove(); this.marcaEl.delete(id); if (this.marcaSel === id) this.marcaSel = -1; }
+    for (const m of this.marcas) {
+      let e = this.marcaEl.get(m.c.id); if (!e) {
+        e = document.createElement("button"); e.className = `marca ${m.c.side ? "py" : "br"}`; e.tabIndex = -1; e.innerHTML = "<i></i><span></span><em></em>"; const id = m.c.id;
+        e.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); const q = this.marcas.find((o) => o.c.id === id); if (!q) return; if (ev.button === 2) { if (this.sel.size) this.issue("attack", q.x, q.z, {}, ev.shiftKey); } else this.marcaSel = this.marcaSel === id ? -1 : id; }); e.addEventListener("contextmenu", (ev) => ev.preventDefault()); this.overlay.appendChild(e); this.marcaEl.set(id, e);
+      }
+      e.children[1].textContent = `há ${tempo(m.idade)}`; e.children[2].textContent = vistoEm(m, S); e.style.setProperty("--a", (0.95 - 0.5 * Math.min(1, m.idade / 240)).toFixed(2)); e.setAttribute("aria-label", vistoEm(m, S));
+    }
+  }
+  /** Retoma a partida acabada. A ficha de um inimigo, que o relatório deixa abrir, não pode seguir aberta: diria o que ele combinou. */
+  segue(mais: boolean) { this.sim.goOn(mais); if (this.man && this.man.s.side !== this.side) this.man = null; this.version++; }
+  /** Pedidos das companhias do jogador: os dois mais novos, o último em cima. */
+  get pedidos(): Pedido[] { const S = this.sim, L = S.mente.on.planos && S.winner < 0 ? S.mente.planos.pedidos.filter((q) => q.lado === this.side && S.t < q.fim).slice(-2).reverse() : [], k = L.map((q) => q.id).join(); if (k !== this.pedidosK) { this.pedidosK = k; this.pedidosT = performance.now(); } return L; }
+  private pedidoId = -1; private pedidosK = ""; private pedidosT = -1e9;
+  /** O jogador apertou um botão do cartão. Se a pilha acabou de mudar, o clique era para outro cartão: não vale. */
+  atende(q: Pedido, r: Resposta) {
+    const now = performance.now(), P = this.sim.mente.planos, p = q.plano, a = esta; if (now - this.pedidosT < 400) return; if (!P.pedidos.some((o) => o.id === q.id)) { this.deny("Esse pedido já passou", q.x, q.z); return; }
+    const nao = P.responde(q.id, r); if (nao) this.deny(nao, q.x, q.z); else if (r === "juntas" && p) { if (p.est === "fim") this.deny(`${this.who([p.a])}: ninguém pode levar o recado agora`, p.a.cx, p.a.cz); else this.did(`${this.who([p.a])}: combinar ${p.k === "fogo" ? "fogo cruzado" : "a carga"} com ${a(p.b)}`, q.x, q.z); }
+    else if (r === "sozinha" && p) this.did(`${this.who([q.c])}: carregar à baioneta, sem esperar`, q.x, q.z); else if (r === "reserva" && q.quem) this.did(`${this.who([q.quem])}: socorrer ${a(q.c)}`, q.x, q.z); else if (r === "caixa") this.did(`Caixa de munição para ${a(q.c)}`, q.x, q.z); this.effects(); this.version++;
+  }
+  /** Planos que o jogador pode ver no campo: os seus e, sem névoa, os do inimigo. */
+  private combinados(): Plano[] { const S = this.sim; return S.mente.on.planos && S.winner < 0 ? S.mente.planos.todos.filter((p) => (p.est === "recado" || p.est === "espera" || p.est === "sinal") && p.lado === this.side) : []; } // só os do jogador: o que o inimigo combinou é segredo até a corneta tocar
+  private falsoT = new WeakMap<object, { ini: number; fim: number }>();
+  /** O que vai pendurado na etiqueta da companhia: alarme na noite ou carga combinada. */
+  private selo(c: Company): [string, string] {
+    const S = this.sim, M = S.mente; if (S.winner >= 0 || c.side !== this.side) return ["", ""];
+    const al = M.on.boato && M.on.noticia ? M.boato.alarmes.get(c.id) : undefined; if (al) { let q = this.falsoT.get(al); if (!q) this.falsoT.set(al, (q = { ini: this.relogio, fim: 0 })); if (!al.falso || this.relogio - q.ini < 2) return ["alarme", "Alarme"]; q.fim ||= this.relogio; if (this.relogio - q.fim < 5) return ["falso", "Alarme falso"]; } // muitos são desmentidos no mesmo segundo: o ícone fica dois, para dar tempo de ver
+    if (M.on.planos && M.planos.alvo(c)) return ["plano", "Fogo cruzado"]; const p = M.on.planos ? M.planos.de(c) : null; return !p ? ["", ""] : p.k === "fogo" ? (p.a === c && p.est === "recado" ? ["plano", "Mandou um recado"] : ["", ""]) : p.est === "sinal" ? ["plano", "Toque de carga!"] : p.est === "espera" ? ["plano", "Esperando o toque"] : p.a === c ? ["plano", "Mandou um recado"] : ["", ""];
+  }
+  /** Leva a câmera e a ficha a um homem. */
+  vai(s: Soldier) { if (!this.sel.has(s.c)) this.sel.clear(); this.medSel = false; this.trench = null; this.box = null; this.armed = null; this.placing = this.giving = false; this.man = { s, name: s.name }; this.look(s.x, s.z); this.gDist = Math.min(this.gDist, 26); this.version++; }
+
   /** Clique com ordem num canhão: atacar, tomar ou guarnecer. */
   private atGun(g: Gun, later = false) {
     if (this.gunSel.size) { if (g.side !== this.side) for (const q of this.gunSel) this.sim.art.bombard(q, g.x, g.z); this.version++; return true; } const L = [...this.sel].filter((c) => this.own(c)); if (!L.length) return false;
@@ -264,7 +336,7 @@ export class Game {
   arm(k: OrderKind | null) {
     if (k && !this.sel.size) return;
     if (k === "charge" || k === "hold") for (const c of this.sel) { c.queue = []; this.sim.dropWorks(c); }
-    if (k === "charge") { for (const c of this.sel) { const f = this.sim.nearestFoe(c); if (f && Math.hypot(f.cx - c.cx, f.cz - c.cz) < (c.up ? 190 : 110)) { this.sim.order(c, "charge", f.cx, f.cz, { tc: f }); this.did(`${c.name} do ${c.b.short}: carregar à baioneta na ${f.name} do ${f.b.short}`, f.cx, f.cz); } else this.deny(`${c.name} do ${c.b.short}: nenhum inimigo à vista para carregar`, c.cx, c.cz); } this.version++; return; }
+    if (k === "charge") { for (const c of this.sel) { const f = this.sim.nearestFoe(c); if (f && Math.hypot(f.cx - c.cx, f.cz - c.cz) < (c.up ? 190 : 110)) { this.sim.order(c, "charge", f.cx, f.cz, { tc: f }); this.did(`${c.name} do ${c.b.short}: carregar à baioneta n${esta(f).charAt(0)} ${f.name} do ${f.b.short}`, f.cx, f.cz); } else this.deny(`${c.name} do ${c.b.short}: nenhum inimigo à vista para carregar`, c.cx, c.cz); } this.version++; return; }
     if (k === "hold") { const L = [...this.sel]; for (const c of L) this.sim.order(c, "hold", c.cx, c.cz, { face: c.cd < 250 ? Math.atan2(c.tx - c.cx, c.tz - c.cz) : c.h }); this.did(`${this.who(L)}: parar e firmar`, L[0].cx, L[0].cz); return; }
     this.armed = this.armed === k ? null : k; this.flip = false; this.kind = 0; this.placing = false; this.version++;
   }
@@ -360,10 +432,10 @@ export class Game {
     document.addEventListener("click", (ev) => { if ((ev.target as HTMLElement).closest?.("button, select, summary")) this.audio.ui("tick"); }, o); // botões da tela
     e.addEventListener("wheel", (ev) => { ev.preventDefault(); const [x, y] = xy(ev), f = Math.exp(clamp(ev.deltaY, -160, 160) * 0.0014), nd = clamp(this.gDist * f, PERTO, 420); if (f < 1) { const m = this.sob(x, y), p = m ? { x: m.x, z: m.z } : this.world(x, y); if (p) { const l = Math.hypot(p.x - this.gFocus.x, p.z - this.gFocus.z), m = this.gDist < 30 ? this.gDist : 1e9; if (l > m) { p.x = this.gFocus.x + ((p.x - this.gFocus.x) * m) / l; p.z = this.gFocus.z + ((p.z - this.gFocus.z) * m) / l; } /* de perto, o chão sob o cursor pode estar no horizonte: não salta para lá */ this.gFocus.x += (p.x - this.gFocus.x) * (1 - nd / this.gDist) * 0.9; this.gFocus.z += (p.z - this.gFocus.z) * (1 - nd / this.gDist) * 0.9; } } this.gDist = nd; }, { ...o, passive: false });
     window.addEventListener("keydown", (ev) => {
-      if (this.menu) { if (ev.key === "Escape") { this.menu = false; this.version++; } return; } if ((ev.target as HTMLElement).tagName === "INPUT" || ev.ctrlKey || ev.metaKey) return; if (/^Digit[789]$/.test(ev.code)) { ev.preventDefault(); const i = Number(ev.code[5]) - 7; if (ev.altKey) this.saveGroup(i); else this.pickGroup(i, ev.shiftKey); return; } const k = ev.key.toLowerCase(); this.keys.add(k); this.free = ev.shiftKey; if (ev.repeat) return;
+      if (this.menu) { if (ev.key === "Escape") { this.menu = false; this.version++; } return; } if ((ev.target as HTMLElement).tagName === "INPUT" || ev.ctrlKey || ev.metaKey) return; if ((ev.target as HTMLElement).closest?.(".end") || (ev.key === " " && (ev.target as HTMLElement).closest?.("button, select"))) return; if (/^Digit[789]$/.test(ev.code)) { ev.preventDefault(); const i = Number(ev.code[5]) - 7; if (ev.altKey) this.saveGroup(i); else this.pickGroup(i, ev.shiftKey); return; } const k = ev.key.toLowerCase(); this.keys.add(k); this.free = ev.shiftKey; if (ev.repeat) return;
       const cmd: Record<string, OrderKind> = { z: "move", x: "attack", c: "hold", v: "entrench", b: "charge", n: "retreat" };
-      if (k === "o") this.pickGuns(); else if (k === "i") { if (this.gunSel.size) this.gunners(); } else if (this.gunSel.size && (k === "z" || k === "x" || k === "c" || k === "v")) this.gunsDo(k === "v" ? "aim" : k === "z" ? "move" : k === "x" ? "free" : "cease"); else if (k === "escape" && (this.gunMove || this.gunAim || this.prize)) { this.gunMove = this.gunAim = false; this.prize = null; this.version++; } else if (k === "escape" && !this.giving && !this.armed && !this.placing && !this.box && !this.sel.size && !this.medSel && !this.trench && !this.gunSel.size) { this.menu = true; this.version++; }
-      else if (cmd[k]) this.arm(cmd[k]); else if (k === " ") { ev.preventDefault(); this.paused = !this.paused; this.version++; } else if (k === "escape") { if (this.giving) this.giving = false; else if (this.armed || this.placing) { this.armed = null; this.placing = false; } else { this.box = null; this.sel.clear(); this.medSel = false; this.trench = null; } this.version++; }
+      if (k === "o") this.pickGuns(); else if (k === "i") { if (this.gunSel.size) this.gunners(); } else if (this.gunSel.size && (k === "z" || k === "x" || k === "c" || k === "v")) this.gunsDo(k === "v" ? "aim" : k === "z" ? "move" : k === "x" ? "free" : "cease"); else if (k === "escape" && (this.gunMove || this.gunAim || this.prize)) { this.gunMove = this.gunAim = false; this.prize = null; this.version++; } else if (k === "escape" && !this.giving && !this.armed && !this.placing && !this.box && !this.sel.size && !this.medSel && !this.trench && !this.gunSel.size && !this.man) { this.menu = true; this.version++; }
+      else if (cmd[k]) this.arm(cmd[k]); else if (k === " ") { ev.preventDefault(); this.paused = !this.paused; this.version++; } else if (k === "escape") { if (this.giving) this.giving = false; else if (this.armed || this.placing) { this.armed = null; this.placing = false; } else { this.box = null; this.sel.clear(); this.medSel = false; this.trench = null; this.man = null; } this.version++; }
       else if (/^Digit[1-3]$/.test(ev.code)) this.pickBat(Number(ev.code[5]) - 1, ev.shiftKey); else if (k === "0" && this.side === 0) this.pickBat(4, ev.shiftKey); else if (k === "4" || k === "0") { this.sel.clear(); this.medSel = false; this.trench = null; this.box = null; this.placing = false; for (const c of this.sim.cos) if (this.own(c)) this.sel.add(c); this.version++; }
       else if (k === "p") this.toggle("cover"); else if (k === "t") this.toggle("shots"); else if (k === "j") this.toggle("fog"); else if (k === "5") this.selectMed(); else if (k === "u") this.improve(); else if (k === "r") { if (this.armed === "entrench") { this.flip = !this.flip; this.version++; } else if (this.musicians && ![...this.sel].some((c) => c.cav)) this.setTune(); else this.ride(); } else if (k === "m") this.placeBox(); else if (k === "k") this.recruit(1); else if (k === "l") this.hire(1); else if (k === ".") this.feed(false); else if (k === "6") this.pickBat(3, ev.shiftKey); else if (k === "," && this.side === 0) this.pickBat(5, ev.shiftKey);
       else if (k === "g") this.volley(); else if (k === "y") this.rally(); else if (k === "f") this.setForm(this.form === "linha" ? "atiradores" : this.form === "atiradores" ? "coluna" : "linha"); else if (k === "+" || k === "=") this.speed = Math.min(4, this.speed * 2); else if (k === "-") this.speed = Math.max(0.5, this.speed / 2);
@@ -421,14 +493,15 @@ export class Game {
       else if (e.k === "smash") { // peça de trincheira: pedaços, lascas e poeira
         const o = e.item, R = Math.random; this.homes.smash(o, e.y, e.dx, e.dz, e.f, e.all); this.audio.crack(dist(o.x, o.z), pan(o.x, o.z), e.f); for (let k = 0; k < (e.all ? 14 : 5); k++) this.fx.add(t, 6, o.x + (R() - 0.5) * o.r, e.y + 0.3 + R(), o.z + (R() - 0.5) * o.r, 0.04 + R() * 0.06, 0.8, e.dx * R() * 6 * e.f + (R() - 0.5) * 3, 1 + R() * 3, e.dz * R() * 6 * e.f + (R() - 0.5) * 3);
         if (e.all) { for (let k = 0; k < 5; k++) this.fx.add(t, o.char > 0.4 ? 8 : 5, o.x + (R() - 0.5) * o.r, e.y + 0.2, o.z + (R() - 0.5) * o.r, 0.7, 2.5, (R() - 0.5) * 2, 0.4, (R() - 0.5) * 2); if (o.char > 0.3) this.wear.spot(o.x, o.z, o.r + 0.4, 1, 220); }
-      } else if (e.k === "fall") this.men.fell(e.id, e.dx, e.dz, e.f); else if (e.k === "body") this.men.keep(e.id); else if (e.k === "burn") { const s = S.men[e.id]; this.audio.voice("grito", s.side, dist(e.x, e.z), pan(e.x, e.z), s.seed); this.spoke.set(e.id, t); }
+      } else if (e.k === "fall") this.men.fell(e.id, e.dx, e.dz, e.f); else if (e.k === "body") this.men.keep(e.id, e.seed); else if (e.k === "novo") this.men.novo(e.id); else if (e.k === "burn") { const s = S.men[e.id]; this.audio.voice("grito", s.side, dist(e.x, e.z), pan(e.x, e.z), s.seed); this.spoke.set(e.id, t); }
       else if (e.k === "hit") { this.men.shock(e.x, e.z, 2.5, 0.65); if (Math.random() < 0.6) { const w = S.men.find((m) => Math.abs(m.x - e.x) < 0.6 && Math.abs(m.z - e.z) < 0.6 && m.st !== "gone"), r = Math.random(); this.audio.voice(w?.st === "down" && r < 0.5 ? "dor" : r < 0.75 ? "grito" : "golpe", w?.side ?? 0, dist(e.x, e.z), pan(e.x, e.z), w?.seed ?? r); } for (let k = 0; k < 8; k++) this.fx.add(t, 3, e.x, e.y, e.z, 0.07 + Math.random() * 0.07, 0.55, (Math.random() - 0.5) * 2, 0.6 + Math.random() * 1.3, (Math.random() - 0.5) * 2); this.blood.splash(t, e.x, e.z, 0, 0); }
       else if (e.k === "rocket") { for (let k = 0; k < 46; k++) { const h = k * 2.1; this.fx.add(t + k * 0.05, 0, e.x + k * 0.5, 3 + h, e.z + k * 0.25, 2.2 + k * 0.05, 14); this.fx.add(t + k * 0.05, 1, e.x + k * 0.5, 4 + h, e.z + k * 0.25, 2.4, 0.16); } this.fx.add(t + 2.3, 1, e.x + 23, 101, e.z + 11, 18, 0.7); this.audio.shot(60, 0); }
-      else if (e.k === "clash") { this.audio.clash(dist(e.x, e.z), pan(e.x, e.z)); if (Math.random() < 0.45) this.audio.voice("golpe", 0, dist(e.x, e.z), pan(e.x, e.z), Math.random()); } else if (e.k === "horn") this.audio.horn(dist(e.x, e.z), e.side);
+      else if (e.k === "clash") { this.audio.clash(dist(e.x, e.z), pan(e.x, e.z)); if (Math.random() < 0.45) this.audio.voice("golpe", 0, dist(e.x, e.z), pan(e.x, e.z), Math.random()); } else if (e.k === "horn") { const q = this.toque[e.side], now = performance.now(); if (t - q.t > 1.5 && now - q.n > 1300 || t < q.t) { this.toque[e.side] = { t, n: now }; this.audio.horn(dist(e.x, e.z), e.side); } } // o toque combinado e as duas ordens de carga que vêm logo depois soam uma vez só
       else if (e.k === "msg" && (e.side === -1 || e.side === this.side)) this.say(e.text, e.side === -1 ? "all" : "own", e.x, e.z);
     }
     S.events.length = 0;
   }
+  private toque = [{ t: -9, n: -1e9 }, { t: -9, n: -1e9 }];
   private kick(d: number, p: number) { if (this.opt.shake) this.shake = Math.min(1.2, Math.max(this.shake, (p * 34) / (34 + d) * (d < 260 ? 1 : 0))); }
   /** Chamas, fumaça preta e brasas. Longe da câmera, menos e maiores. */
   /** Tudo o que arde agora: cozinhas, lampiões, fogueiras, capim, árvores e gente. */
@@ -474,7 +547,7 @@ export class Game {
       else if (c.order.k === "charge" && s.v > 1.5) k = R < 0.75 ? "carga" : null;
       else if (smoke > 1.1 && R < Math.min(0.5, smoke * 0.14)) k = "tosse";
       else if (s === c.cap && c.cd < 150 && R < 0.5) k = "ordem";
-      else if (calm && !c.band) k = R < 0.035 ? "fala" : R < 0.038 ? "tosse" : null;
+      else if (calm && !c.band) k = R < 0.035 ? (this.papoPerto && this.audio.gravada && d < 60 ? null : "fala") : R < 0.038 ? "tosse" : null; // com balões à vista, só fala quem tem balão
       if (!k) continue; const pan = this.pan(s.x, s.z); if (this.audio.voice(k, s.side, d, pan, s.seed)) this.spoke.set(s.id, t);
     }
   }
@@ -522,7 +595,12 @@ export class Game {
       const w = this.over ? this.world(this.mouse.x, this.mouse.y) : null; if (!w) continue; if (this.gunAim) continue; if (this.gunMove) { ring(w.x, w.z, 2, PAPER); continue; } const p = S.art.path(g, w.x, w.z); if (!p) { ring(w.x, w.z, 3, RED); continue; }
       for (const q of p.P) M.dot(q.x, q.y - 0.14, q.z, 0.14 * k, p.s.miss < 6 ? 0xffd35c : RED); ring(p.end.x, p.end.z, 4, p.s.miss < 6 ? 0xffd35c : RED);
     }
-    if (this.sel.size) for (const c of this.sel) for (const s of c.men) if (s.off && s.st === "ok") M.dot(s.x, T.at(s.x, s.z), s.z, clamp(this.dist * 0.006, 0.22, 0.8), s.off.k === "dormir" ? 0x9db8ff : s.off.k === "comer" ? 0xf0a24a : s.off.k === "obra" ? 0xd9d2b0 : 0x9fd08a); // dorme: azul; come: laranja; ajeita a vala: palha; convive: verde
+    if (this.sel.size) for (const c of this.sel) for (const s of c.men) if (s.off && s.st === "ok") M.dot(s.x, T.at(s.x, s.z), s.z, clamp(this.dist * 0.006, 0.22, 0.8), s.off.k === "dormir" ? 0x9db8ff : s.off.k === "comer" ? 0xf0a24a : s.off.k === "obra" ? 0xd9d2b0 : s.off.k === "recado" ? 0xffd35c : 0x9fd08a); // dorme: azul; come: laranja; ajeita a vala: palha; leva recado: amarelo; convive: verde
+    for (const p of this.combinados()) { // carga combinada: linha fina das duas companhias ao alvo; com a companhia escolhida, o mensageiro e o rumo dele
+      const cor = p.lado === this.side ? 0xffd35c : RED, fio = (a: { x: number; z: number }, b: { x: number; z: number }, r: number, passo: number) => { const n = Math.floor(Math.hypot(b.x - a.x, b.z - a.z) / passo); for (let i = 1; i < n; i++) { const x = a.x + ((b.x - a.x) * i) / n, z = a.z + ((b.z - a.z) * i) / n; M.dot(x, y(x, z), z, r * k, cor); } }, aro = (x: number, z: number, r: number, g: number) => { for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.283, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; M.dot(X, y(X, Z), Z, g * k, cor); } };
+      for (const c of p.est === "recado" ? [p.a] : [p.a, p.b]) fio({ x: c.cx, z: c.cz }, p, 0.2, 2); aro(p.x, p.z, 3, 0.16); const m = p.correio; if (m && m.st === "ok" && p.lado === this.side && this.sel.has(p.a)) { aro(m.x, m.z, 1.3 + 0.35 * Math.sin(S.t * 5), 0.12); fio(m, p.b.cap ?? { x: p.b.cx, z: p.b.cz }, 0.1, 3.5); }
+    }
+    if (S.mente.on.planos) for (const c of S.cos) { const q = c.side === this.side ? S.mente.planos.alvo(c) : null; if (!q || (this.layers.fog && !S.seen(q, this.side, 8))) continue; const n = Math.floor(Math.hypot(q.cx - c.cx, q.cz - c.cz) / 3); for (let i = 1; i < n; i++) { const X = c.cx + ((q.cx - c.cx) * i) / n, Z = c.cz + ((q.cz - c.cz) * i) / n; M.dot(X, y(X, Z), Z, 0.13 * k, 0xff9a3c); } } // fogo cruzado: as duas linhas se encontram no alvo
     const pg = this.ping, age = pg ? (performance.now() - pg.t) / 1000 : 9; if (pg && age < 1.1) { const r = 1.5 + age * 5, n = 28; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, x = pg.x + Math.cos(a) * r, z = pg.z + Math.sin(a) * r; M.dot(x, y(x, z), z, (0.34 - age * 0.25) * k, 0xffd35c); } } // onde a última ordem foi dada
     const med = S.med[this.side]; if (this.medSel) for (const t of med.teams) for (const m of [t.a, t.b]) M.dot(m.x, T.at(m.x, m.z), m.z, clamp(this.dist * 0.0055, 0.2, 0.75), 0xffffff);
     if (med.post) for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.283, x = med.post.x + Math.cos(a) * 5, z = med.post.z + Math.sin(a) * 5; M.dot(x, y(x, z), z, 0.22 * k, 0xe8c23c); }
@@ -551,14 +629,14 @@ export class Game {
   private refit() { const q = this.sim.ter.dirty; if (!q.length) return; this.sombras.mudou(); const near = new Set<number>(), tiles = new Set<number>(); for (const i of q) for (const d of [0, -1, 1, -W - 1, W + 1]) near.add(i + d); for (const i of near) tiles.add(tileOf(i % (W + 1), (i / (W + 1)) | 0)); this.tracks.refit(near, tiles); this.gibs.refit(near); this.homes.shards.refit(near); this.blood.stains.refit(near); this.men.refit(near); this.men.fallen.refit(tiles, (x, z) => this.sim.ter.at(x, z)); }
   private frame = (now: number) => {
     if (this.dead) return; this.raf = requestAnimationFrame(this.frame); const dt = clamp((now - this.last) / 1000, 0, 0.1); this.last = now; this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05;
-    const run = !this.paused && !this.menu && this.sim.winner < 0;
-    if (run) { this.acc += dt * this.speed; const t0 = performance.now(); while (this.acc >= DT) { this.sim.step(); this.filme?.tick(DT); this.acc -= DT; if (performance.now() - t0 > 26) { this.acc = Math.min(this.acc, DT); break; } } this.effects(); }
+    const run = !this.paused && !this.menu && this.sim.winner < 0; if (run) this.relogio += dt;
+    if (run) { this.sim.mente.planos.velocidade = this.speed; this.acc += dt * this.speed; const t0 = performance.now(); while (this.acc >= DT) { this.sim.step(); this.filme?.tick(DT); this.acc -= DT; if (performance.now() - t0 > 26) { this.acc = Math.min(this.acc, DT); break; } } this.effects(); }
     for (const c of this.sel) if (!c.active) this.sel.delete(c);
     const a = this.acc / DT; this.camera(dt); this.refit(); this.ground.update(now / 1000, dt, this.focus.x, this.focus.z); if (run) this.ground.agua.passos(dt, this.sim.men, this.focus.x, this.focus.z); this.torroes.update(run ? dt * Math.max(1, this.speed) : 0); this.day.update(run ? dt * this.speed : 0, now / 1000); this.homes.update(); this.glow.update(this.paused ? 0 : dt, run ? now / 1000 : 0, 1 - this.sim.light, this.dist, this.focus.x, this.focus.z, () => this.ablaze()); if (run) { this.day.burn(dt * this.speed, this.sim.t, this.flames); this.homes.burn(dt * this.speed, this.sim.t, this.flames, this.focus); this.homes.shards.update(dt * Math.max(1, this.speed)); } this.flora.update(now / 1000, this.focus); if (this.flora.sync(this.sim.wild, this.sim.t + (run ? this.acc : 0))) this.sombras.mudou(); this.men.update(a, run ? dt * Math.max(1, this.speed) : dt, this.side, !run, this.layers.fog); this.men.vestir(this.cam); this.flora.vestir(this.cam, this.day.dir); const T = this.sim.t + (run ? this.acc : 0); this.field.update(a, this.men.vis); this.works.update(); this.bags.update(); this.boxes.update(); if (!this.filme) { const w = this.placing && this.over ? this.world(this.mouse.x, this.mouse.y) : null; const plan = this.plan(); this.ghost.update(plan, w && planBox(this.sim, this.side, w.x, w.z), this.side, this.dots(plan), Math.max(1.15, this.dist * 0.013)); } this.shields.update(this.sim, a, this.men.vis, this.layers.cover); this.tune(run); if (run) { this.chatter(dt); this.riders(dt); this.dust(dt * this.speed); this.puffs(dt * this.speed); } this.tracers.mesh.visible = this.layers.shots; this.tracers.flush(T, this.el.clientWidth, this.el.clientHeight); if (run) this.blood.update(this.sim, dt * this.speed, (s) => { for (let k = 0; k < 3; k++) this.fx.add(this.sim.t + k * 0.05, 3, s.x, this.sim.ter.at(s.x, s.z) + 0.28, s.z, 0.06, 0.5, (Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 0.7); }, (s) => this.men.rest(s)); this.blood.stains.flush(T, this.cam.position); this.guns.update(a, run ? dt * this.speed : 0, (x, z, f) => this.tracks.add(x, z, f, 4, true), (x, y, z) => { if (run) this.fx.add(this.sim.t, 0, x, y, z, 0.16, 1.1, 0, 0, 0); }); if (run) this.fire(dt * this.speed); this.flames.flush(T); this.tracks.flush(this.cam.position); this.wear.flush(dt); if (run) this.gibs.update(dt * this.speed, (p) => this.fx.add(T, 3, p.x, p.y, p.z, 0.06, 0.4, 0, 0, 0), (x, z, vx, vz) => { const L = Math.hypot(vx, vz) || 1; this.blood.splash(T, x, z, vx / L, vz / L); }); this.men.fallen.update(this.cam.position, dt, this.lying(dt)); this.flags.update(now / 1000, a, this.men.vis); this.fx.flush(this.sim.t + (run ? this.acc : 0));
     this.markT -= dt; if (!this.filme && (this.markT <= 0 || this.drag)) { this.markT = 0.05; this.drawMarks(); }
     this.cam.updateMatrixWorld(); const sv = this.fx.u.uSunV.value.copy(this.day.dir).transformDirection(this.cam.matrixWorldInverse); this.flames.u.uSunV.value.copy(sv); // sol visto da câmera, para iluminar a fumaça
     this.ground.agua.reflete(this.r, this.scene, this.cam);
-    if (LOD.hi && this.post) this.post.c.render(dt); else this.r.render(this.scene, this.cam); if (!this.filme) this.labels();
+    if (LOD.hi && this.post) this.post.c.render(dt); else this.r.render(this.scene, this.cam); if (!this.filme) { this.labels(); this.balao(); const q = this.pedidos[0]; if (q && q.id > this.pedidoId) { this.pedidoId = q.id; this.audio.ui("tick"); } } // pedido novo: um estalo, uma vez
   };
 
   // ---------- carta do campo ----------
@@ -580,6 +658,7 @@ export class Game {
     for (const o of this.sim.objs) { g.strokeStyle = o.owner === 0 ? "#1f3c6c" : o.owner === 1 ? "#a3271c" : "#5a5040"; g.lineWidth = 1.5; g.beginPath(); g.arc(o.x * k, o.z * k, 24 * k, 0, 7); g.stroke(); }
     g.fillStyle = "#e8641c"; for (const c of this.camp.kitchens) { g.beginPath(); g.arc(c.x * k, c.z * k, 3, 0, 7); g.fill(); g.stroke(); }
     g.fillStyle = "#5a3d22"; for (const h of this.sim.cav.horses) if (h.st === "loose" || h.st === "tied") g.fillRect(h.x * k - 1, h.z * k - 1, 2.4, 2.4);
+    for (const m of this.marcas) { const x = m.x * k, z = m.z * k, r = 9 + m.idade * 0.02, c = m.c.side ? "163,39,28" : "31,60,108", a = 0.75 - 0.4 * Math.min(1, m.idade / 240), q = g.createRadialGradient(x, z, 0, x, z, r); q.addColorStop(0, `rgba(${c},${a})`); q.addColorStop(0.45, `rgba(${c},${a * 0.45})`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); } // última notícia de quem ninguém vê
     for (const s of this.sim.men) if ((s.st === "ok" || s.st === "rout") && (s.side === this.side || this.men.vis[s.id] > 0.4)) { g.fillStyle = s.medic ? "#fffbe8" : this.sel.has(s.c) ? "#e08a1e" : s.side ? "#a3271c" : "#1f3c6c"; g.globalAlpha = s.st === "rout" ? 0.45 : 1; g.fillRect(s.x * k - 1, s.z * k - 1, 2.2, 2.2); } g.globalAlpha = 1;
     g.save(); g.translate(this.focus.x * k, this.focus.z * k); g.rotate(-this.yaw); const q = this.dist * k * 0.55; g.strokeStyle = "#201a12"; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-q * 0.6, q * 0.6); g.lineTo(-q, -q * 0.7); g.lineTo(q, -q * 0.7); g.lineTo(q * 0.6, q * 0.6); g.closePath(); g.stroke(); g.restore();
   }

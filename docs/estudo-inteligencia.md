@@ -1,6 +1,6 @@
 # Estudo: inteligência e comunicação de cada soldado
 
-Dezembro de 2026. O estudo responde a um pedido: que cada soldado combine estratégias, repasse mensagens e pedidos, e tenha curiosidade, paciência, coragem e amizades. Ele mostra como os homens decidem hoje, o que a história e outros jogos ensinam, mede um protótipo e propõe um sistema em fases. **Nada disto está no jogo ainda.** O protótipo corre à parte, em `estudos/inteligencia/`.
+Dezembro de 2026. O estudo responde a um pedido: que cada soldado combine estratégias, repasse mensagens e pedidos, e tenha curiosidade, paciência, coragem e amizades. Ele mostra como os homens decidem hoje, o que a história e outros jogos ensinam, mede um protótipo e propõe um sistema em fases. **As cinco fases já foram construídas:** a seção 11 conta o que entrou, o que mudou em relação à proposta e o que falta. O resto do texto é o estudo como foi escrito, antes da obra: onde ele diz "hoje", leia "antes das fases". O protótipo continua à parte, em `estudos/inteligencia/`.
 
 ## Resumo
 
@@ -262,6 +262,45 @@ As fases 2 e 3 podem vir em qualquer ordem, com um cuidado: antes da fase 3, o c
 - **O ensaio da combinação é um caso só,** com tamanhos e terreno fixos, e sempre com o Brasil atacando.
 - **Não testamos** com pessoas, no navegador, nem em computador fraco.
 - **Paciência, curiosidade, planos entre capitães e boatos são projeto,** sem protótipo.
+
+## 11. O que foi construído
+
+| Fase | O que entrou | Como foi conferido |
+|---|---|---|
+| 1. Gente com nome | Nome, jeito, três amigos e diário; ficha ao clicar; conversas e gestos; histórias no fim | Com só esta parte ligada, a batalha sai idêntica à do jogo sem ela |
+| 2. Amigos e pedidos | Firmeza perto dos amigos, luto e raiva; paciência na mira, coragem na carga, curiosidade na folga; cartucho dividido; socorro ao amigo | O que o luto tira de um homem volta para outro do mesmo lado: a soma é zero |
+| 3. Notícia e sentinela | Cada um sabe o que viu ou ouviu; vigias; despertar em onda; estafetas até o comandante; marcas no mapa com a névoa ligada | O grito acorda metade de uma companhia em cerca de 3 s e todos em 6 s |
+| 4. Planos combinados | Carga ao toque da corneta; fogo cruzado; mensageiro que corre e pode cair; reforço, padioleiros, cartuchos e cobertura | As duas companhias saem com no máximo 0,7 s de diferença, em 14 cargas |
+| 5. Boato e pânico | Vulto na noite, exagero de quem foge, quem desmente | Sem inimigo em campo, o boato não faz ninguém fugir |
+
+### O que saiu diferente da proposta
+
+- **O inimigo também ouve a corneta.** Combinar a carga ficou forte demais a favor de quem ataca. Quem está diante dela agora se firma por uns segundos e atira mais depressa.
+- **Uma carga combinada por vez.** Cada exército espera um intervalo entre uma e outra. Isso também evita uma fila de cartões na sua tela.
+- **O fogo cruzado é novo.** Não estava no estudo. É o plano de quem tem arma de longo alcance.
+- **O comandante sabe onde o adversário acampou.** Sem isso, ele começava a batalha sem ter para onde mandar a tropa.
+
+### O custo, medido
+
+Com tudo ligado, um passo da simulação leva cerca de 5 ms, contra 6 do jogo antes das fases. As mentes custam pouco, e no caminho saiu um desperdício antigo de quase 1 ms por passo. O cálculo da marcha encoberta, que travava um passo por 50 ms ou mais, agora é repartido.
+
+### O equilíbrio, medido
+
+Computador contra computador, 100 batalhas por linha, com sementes que não tinham sido usadas nos ajustes. O painel comparou duas versões finais e ficou a melhor, então o empate exato tem um pouco de sorte.
+
+| Versão | Brasil vence | Paraguai vence | Baixas do Brasil | Baixas do Paraguai |
+|---|---|---|---|---|
+| Tudo desligado | 52 | 48 | 236 | 363 |
+| Tudo ligado, com o fogo cruzado mais curto (descartada) | 46 | 54 | 246 | 352 |
+| **Tudo ligado, como está no jogo** | **50** | **50** | 243 | 360 |
+
+Cem batalhas ainda têm uma folga de uns 10 pontos para cada lado. Na primeira leva de sementes, por exemplo, o jogo com tudo desligado deu 35 a 45. O que a medida mostra é que ligar as mentes não pende a balança de modo visível. O ajuste contrariou a previsão da seção 4: a notícia e os planos ajudaram mais o Paraguai, que ataca, e o fogo cruzado compensou.
+
+### O que falta
+
+- **Jogar.** Todos os testes de equilíbrio são do computador contra ele mesmo. Falta saber como fica com uma pessoa no comando.
+- **Ouvir.** As falas foram conferidas em texto; ninguém avaliou o som.
+- **Computador fraco.** O custo foi medido numa máquina só.
 
 ## Fontes
 

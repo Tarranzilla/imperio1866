@@ -5,6 +5,7 @@ import { Bracos } from "./bracos";
 import { ATRAS, FOGO, GANCHO, SOBRE, apoio, carga, haste } from "../sim/drill";
 import { CRAWL } from "../sim/sim";
 import type { Chest, Side, Soldier } from "../sim/types";
+import { sorte, type Gesto } from "../sim/gente";
 import { angDiff, clamp } from "../sim/rng";
 import { INSTR, PLAYS } from "../sim/band";
 import { mergeGeometries, paint } from "./ground";
@@ -18,7 +19,7 @@ import { GUN_A, GUN_B, HEAD, J, Pile, Rag } from "./ragdoll";
 // Cada soldado é um esqueleto mínimo resolvido por cinemática inversa: mãos seguem a arma, pés seguem o chão.
 // Parâmetros interpolados (espaço local, +z = frente):
 const P = { py: 0, pz: 1, lean: 2, twist: 3, lfz: 4, lfy: 5, rfz: 6, rfy: 7, lx: 8, ly: 9, lz: 10, rx: 11, ry: 12, rz: 13, gx: 14, gy: 15, gz: 16, gp: 17, gw: 18 } as const;
-const NP = 21, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, SCALE = 1.12, CORONHA = 0.41;
+const NP = 21, NS = 52, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, SCALE = 1.12, CORONHA = 0.41;
 type V3 = [number, number, number];
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
@@ -93,6 +94,8 @@ export const crateGeo = () => join([box(0.56, 0.27, 0.33, 0, 0, 0, 0x8a6a40), bo
 export const gabionGeo = () => join([paint(new THREE.CylinderGeometry(0.4, 0.37, 0.92, lod(10, 20), lod(1, 4)).translate(0, 0.46, 0), 0x7d6340, 0.5), paint(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 10).translate(0, 0.93, 0), 0x5b3d24), ...[0.2, 0.5, 0.8].map((y) => paint(new THREE.TorusGeometry(0.4, 0.025, 4, 10).rotateX(1.5708).translate(0, y, 0), 0x5a4529))]);
 export const stakeGeo = () => join([paint(new THREE.CylinderGeometry(0.055, 0.065, 1.5, 6).translate(0, 0.75, 0), 0x6b4d2f), paint(new THREE.ConeGeometry(0.055, 0.3, 6).translate(0, 1.65, 0), 0xc9ad7c)]);
 export const plankGeo = () => join([box(3.4, 0.07, 0.3, 0, 0, 0, 0x8a6d45), box(0.14, 0.12, 0.36, -1.5, -0.09, 0, 0x5d4526), box(0.14, 0.12, 0.36, 1.5, -0.09, 0, 0x5d4526)]);
+/** Quatro cartuchos de papel, num punhado amarrado com barbante. */
+const cartGeo = () => join([...[[-0.0095, 0.02], [0.0095, 0.02], [-0.0095, 0.039], [0.0095, 0.039]].map(([x, y], k) => paint(new THREE.CylinderGeometry(0.0085, 0.0095, 0.085, 6).rotateX(1.5708).translate(x, y, 0.045 + (k % 3) * 0.004), k & 1 ? 0xdccfae : 0xe6dabb)), box(0.042, 0.043, 0.007, 0, 0.0295, 0.04, 0x6b5233)]);
 const cigGeo = () => join([paint(new THREE.CylinderGeometry(0.009, 0.009, 0.08, 5).rotateX(1.5708).translate(0, 0.03, 0.05), 0xefe6cf), box(0.02, 0.02, 0.02, 0, 0.03, 0.095, 0xff5a1e)]);
 const stainGeo = () => join([ball(0.085, 1, 1.25, 1.62, 0, 0x5e0905), paint(new THREE.SphereGeometry(0.05, 7, 5).scale(1, 1.6, 2.6).translate(0.05, -0.1, 0), 0x4a0603)]);
 /** Carne e osso no ponto do corte. */
@@ -160,14 +163,39 @@ class Pool {
   }
 }
 
+/** Levantar-se do sono, da pose deitada à de joelho: tronco, pés, mão da arma e mão livre. De costas, de bruços e sentado, dois momentos cada; o último, de joelho pegando a arma, é de todos. */
+const LEVANTA = [
+  [0.16, 0, -1.0, 0.12, 0.8, 0.05, 0.6, 0.05, -0.16, 0.34, -0.02, 0.32, 0.05, -0.2], [0.14, -0.04, -0.26, 0.22, 0.5, 0.01, 0.64, 0.01, -0.12, 0.4, 0.27, 0.3, 0.05, -0.2],
+  [0.15, 0, 1.02, 0, -0.78, 0.06, -0.72, 0.06, -0.2, 0.07, 0.64, 0.22, 0.07, 0.64], [0.32, -0.06, 0.85, 0.1, -0.4, 0.07, -0.36, 0.07, -0.22, 0.09, 0.5, 0.2, 0.36, 0.34],
+  [0.14, -0.08, -0.02, 0.05, 0.5, 0, 0.42, 0, -0.14, 0.42, 0.26, 0.28, 0.06, -0.04], [0.14, -0.06, 0.06, 0.2, 0.46, 0, 0.38, 0, -0.14, 0.42, 0.26, 0.28, 0.05, -0.02],
+  [0.45, 0, 0.42, -0.12, 0.3, 0, -0.33, 0.07, -0.38, 0.22, 0.27, 0.16, 0.5, 0.33],
+];
+/** Onde o homem está desenhado enquanto não alcança o seu lugar; `r`: o rastro que ainda vai pisar; `g`: o gesto que faz nesse tempo. */
+type Fica = { x: number; z: number; f: number; v: number; ate: number; r: number[]; max: number; b?: Lona; porta?: Lona; foi: boolean; vive: number };
+/** Barraca no caminho: centro, eixo, meia largura, meio comprimento, de que lado abre e se é fechada por todos os lados. */
+type Lona = { x: number; z: number; c: number; s: number; w: number; d: number; abre: number; cega: boolean };
 type Mao = (x: number, y: number, z: number) => void; type Corpo = (py: number, pz: number, lean: number, tw: number, lfz: number, lfy: number, rfz: number, rfy: number) => void;
 export class Soldiers {
   fallen = new Fallen((u) => this.body(u), UNI); step: ((s: Soldier, x: number, z: number, face: number, left: boolean) => void) | null = null;
   private body(u: number): Pool[] { const p = this.pool[u]; return [p.torso, p.skirt, p.hat, p.thigh, p.shin, p.uarm, p.farm, this.head, this.hand, this.rifle, this.sabre, this.stain, this.stump, this.wrapH, this.wrapL]; }
-  /** Deixa no chão o corpo do homem `id`, como foi desenhado pela última vez. */
-  keep(id: number) {
-    const s = this.sim.men[id], u = uni(s), at = this.floor, g = this.rag[id] ?? this.birth(s); if (g && !g.drawn) { if (!g.still) g.settle(at, this.pile); this.corpse(s, g, this.cut[id]); }
-    this.fallen.add(u, this.li[id], id, this.tone[id], g?.tag ?? 0, at); this.rag[id] = undefined; this.pose(s, 0); this.q.set(this.tgt, id * NP);
+  /** Aparência de quem ficou no chão, pela etiqueta do corpo: a vaga dele já é de outro. */
+  private mortos = new Map<number, { s: Soldier; pele: THREE.Color; c: Cara | null }>();
+  private deixou = false;
+  /** Deixa no chão o corpo do homem `id`, como foi desenhado pela última vez. `seed`: a semente do morto, quando a vaga já passou a outro. */
+  keep(id: number, seed?: number) {
+    const s = this.sim.men[id], outro = s.seed, faixas = s.scar; if (seed !== undefined) { s.seed = seed; s.scar = this.had[id]; } // por um instante, a vaga volta a ser dele
+    const u = uni(s), at = this.floor, g = this.rag[id] ?? this.birth(s); if (g && !g.drawn) { if (!g.still) g.settle(at, this.pile); this.corpse(s, g, this.cut[id]); }
+    this.fallen.add(u, this.li[id], id, this.tone[id], g?.tag ?? 0, at); this.fallen.novo = this.nova; this.deixou = true; if (g) this.mortos.set(g.tag, { s: Object.assign(Object.create(s) as Soldier, { seed: s.seed, rank: s.rank }), pele: this.skin[id], c: null });
+    s.seed = outro; s.scar = faixas; this.rag[id] = undefined; this.sossega(id); this.pose(s, 0); this.q.set(this.tgt, id * NP);
+  }
+  /** Outro homem ocupou a vaga `id`: pele, cabelo, figura e rosto dele. Os corpos já deixados no chão não mudam. */
+  novo(id: number) {
+    const s = this.sim.men[id]; this.pinta(s); this.soot(s, this.tone[id]); this.caras.delete(id); this.sossega(id); this.jo[id] = this.lT[id] = this.hy[id] = 0; if (this.cache.length) this.cache[id * 3] = NaN;
+    for (const p of this.hair) { p.a.fill(0, id * 16, id * 16 + 16); p.im.instanceColor!.needsUpdate = p.im.instanceMatrix.needsUpdate = true; } // o cabelo do outro podia ser de outro feitio
+  }
+  /** Cor da pele e do cabelo, tiradas da semente. */
+  private pinta(s: Soldier) {
+    const i = s.id, pal = SKIN[s.side], col = pal[Math.floor(s.seed * 97) % pal.length], c = HAIRC[Math.floor((s.seed * 7919) % 1 * (s.side ? 4 : 6))]; this.skin[i] = col; this.head.im.setColorAt(i, col); this.hand.im.setColorAt(i * 2, col); this.hand.im.setColorAt(i * 2 + 1, col); for (const p of this.hair) p.im.setColorAt(i, c);
   }
   /** Pontos do mundo onde estão as mãos dele, no último desenho. */
   maos(s: Soldier, l: THREE.Vector3, r: THREE.Vector3) { const a = this.hand.a, i = s.id * 32; if (Math.abs(a[i]) + Math.abs(a[i + 1]) + Math.abs(a[i + 2]) < 0.05) return false; const f = this.pool[uni(s)].farm.a, o = this.li[s.id] * 32, p = (v: THREE.Vector3, e: number) => v.set(f[e + 12] - f[e + 4] * (FA + 0.07), f[e + 13] - f[e + 5] * (FA + 0.07), f[e + 14] - f[e + 6] * (FA + 0.07)); p(l, o); p(r, o + 16); return true; }
@@ -291,12 +319,12 @@ export class Soldiers {
       if (noArm) { this.put(this.stump.a, i * 5 + 1 + e, hA ? el : S, X, Y, Z, hA ? 0.8 : 1); if (!hA) this.k = 0; } this.bone(pl.uarm.a, j * 2 + e, S, el, tZ); if (s.scar & (2 << e)) { if (s.seed < 0.6) this.bone(this.wrapL.a, i * 4 + e, S, el, tZ, 0.82); else this.bone(this.wrapL.a, i * 4 + e, el, hd, tZ, 0.72); } if (noArm) this.k = 0; this.bone(pl.farm.a, j * 2 + e, el, hd, tZ); this.put(this.hand.a, i * 2 + e, hd, X, Y, Z); this.k = k;
     }
     const A = v(J.butt), gZ = unit(sub(v(J.muz), A)), gX = unit(cross(Math.abs(gZ[1]) > 0.95 ? tX : [s.seed - 0.5, 1, 0.2], gZ)), gY = cross(gZ, gX), gO: V3 = [A[0] + gZ[0] * GUN_A, A[1] + gZ[1] * GUN_A, A[2] + gZ[2] * GUN_A], off = s.rank === 1, show = (q: Pool, e: number, on: boolean) => { this.k = on ? k : 0; this.put(q.a, e, on ? gO : hide, gX, gY, gZ); this.k = k; };
-    show(this.sack, i, false); show(this.crate, i, false); show(this.shovel, i, false); show(this.cig, i, false); show(this.rifle, i, !off && !s.medic && !s.gun && !s.c.band && !s.c.cav); show(this.sabre, i, off && !s.c.band); if (s.c.cav) show(this.lance, j, !off); if (s.c.band) { show(this.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])], j, true); show(this.stick, j * 2, false); show(this.stick, j * 2 + 1, false); }
+    show(this.sack, i, false); show(this.crate, i, false); show(this.shovel, i, false); show(this.cig, i, false); show(this.cart, i, false); show(this.rifle, i, !off && !s.medic && !s.gun && !s.c.band && !s.c.cav); show(this.sabre, i, off && !s.c.band); if (s.c.cav) show(this.lance, j, !off); if (s.c.band) { show(this.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])], j, true); show(this.stick, j * 2, false); show(this.stick, j * 2 + 1, false); }
     this.stump.im.instanceMatrix.needsUpdate = true; g.drawn = g.still;
   }
   group = new THREE.Group(); sim: Sim; q: Float32Array; phase: Float32Array; vis: Float32Array; tilt: Float32Array; jo: Float32Array; hy: Float32Array; lx: Float32Array; lz: Float32Array; lT: Float32Array;
   private pool: { torso: Pool; skirt: Pool; hat: Pool; thigh: Pool; shin: Pool; uarm: Pool; farm: Pool }[] = [];
-  private head: Pool; private hand: Pool; private rifle: Pool; private shovel: Pool; private sabre: Pool; private stain: Pool; private sack: Pool; private crate: Pool; private cig: Pool; private gone: Uint8Array; private li: number[] = [];
+  private head: Pool; private hand: Pool; private rifle: Pool; private shovel: Pool; private sabre: Pool; private stain: Pool; private sack: Pool; private crate: Pool; private cig: Pool; private cart: Pool; private gone: Uint8Array; private li: number[] = [];
   private c = 1; private s = 0; private wx = 0; private wy = 0; private wz = 0; private k = 1; private sf = 0; private ss = 0;
   private hair: Pool[] = []; private hairOn = false;
   private tgt = new Float32Array(NP); private stump: Pool; private tone: Float32Array; private skin: THREE.Color[] = []; private cut = new Uint8Array(0); private wrapH: Pool; private wrapL: Pool; private had: Uint8Array; private lance: Pool; horses: Horses; private instr: Pool[] = []; private stick!: Pool;
@@ -311,7 +339,7 @@ export class Soldiers {
 
   constructor(sim: Sim) {
     this.sim = sim; const n = sim.men.length, mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 });
-    this.q = new Float32Array(n * NP); this.phase = new Float32Array(n); this.vis = new Float32Array(n).fill(1); this.tilt = new Float32Array(n * 2); this.jo = new Float32Array(n); this.hy = new Float32Array(n); this.lx = new Float32Array(n); this.lz = new Float32Array(n); this.lT = new Float32Array(n);
+    this.soc = new Float32Array(n * NS); this.par = new Int16Array(n).fill(-1); this.ativo = new Uint8Array(n); this.aviso = new Int16Array(n).fill(-1); this.calou = new Float32Array(n); this.q = new Float32Array(n * NP); this.phase = new Float32Array(n); this.vis = new Float32Array(n).fill(1); this.tilt = new Float32Array(n * 2); this.jo = new Float32Array(n); this.hy = new Float32Array(n); this.lx = new Float32Array(n); this.lz = new Float32Array(n); this.lT = new Float32Array(n);
     const cnt = new Array<number>(UNI.length).fill(0); this.gone = new Uint8Array(n); for (const s of sim.men) { this.li.push(cnt[uni(s)]++); if (s.st === "gone") this.vis[s.id] = 0; }
     this.stain = new Pool(stainGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), n, this.group); this.stain.im.castShadow = false;
     for (const sd of cnt.keys()) { const g = parts(sd), N = Math.max(1, cnt[sd]), G = this.group; this.pool.push({ torso: new Pool(g.torso, mat, N, G), skirt: new Pool(g.skirt, mat, N, G), hat: new Pool(g.hat, mat, N, G), thigh: new Pool(g.thigh, mat, N * 2, G), shin: new Pool(g.shin, mat, N * 2, G), uarm: new Pool(g.uarm, mat, N * 2, G), farm: new Pool(g.farm, mat, N * 2, G) }); }
@@ -319,14 +347,12 @@ export class Soldiers {
     this.stump = new Pool(stumpGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }), n * 5, this.group); this.stump.a.fill(0); this.stump.im.castShadow = false; this.tone = new Float32Array(n).fill(1); this.cut = new Uint8Array(n);
     this.wrapH = new Pool(headWrap(), mat, n, this.group); this.wrapL = new Pool(limbWrap(), mat, n * 4, this.group); this.wrapH.a.fill(0); this.wrapL.a.fill(0); this.wrapL.im.castShadow = false; this.had = new Uint8Array(n); this.lance = new Pool(lanceGeo(), metal, Math.max(1, cnt[12], cnt[13]), this.group); this.lance.a.fill(0); for (const q of instrGeo()) { const p = new Pool(q, metal, Math.max(1, cnt[14]), this.group); p.a.fill(0); this.instr.push(p); } this.stick = new Pool(stickGeo(), mat, Math.max(2, cnt[14] * 2), this.group); this.stick.a.fill(0); this.stick.im.castShadow = false; this.horses = new Horses(sim); this.group.add(this.horses.group);
     this.sack = new Pool(sackGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), n, this.group);
-    this.crate = new Pool(crateGeo(), mat, n, this.group); this.cig = new Pool(cigGeo(), mat, n, this.group); this.cig.im.castShadow = false;
+    this.crate = new Pool(crateGeo(), mat, n, this.group); this.cig = new Pool(cigGeo(), mat, n, this.group); this.cart = new Pool(cartGeo(), mat, n, this.group); this.cig.im.castShadow = this.cart.im.castShadow = false;
     for (const f of HAIR) { const p = new Pool(f(), mat, n, this.group); p.a.fill(0); p.im.castShadow = false; p.im.visible = false; this.hair.push(p); }
-    for (const s of sim.men) { const c = HAIRC[Math.floor((s.seed * 7919) % 1 * (s.side ? 4 : 6))]; for (const p of this.hair) p.im.setColorAt(s.id, c); }
     this.head = new Pool(skinHead(), mat, n, this.group); this.hand = new Pool(handGeo(), mat, n * 2, this.group);
     this.rifle = new Pool(rifleGeo(), metal, n, this.group); this.shovel = new Pool(shovelGeo(), metal, n, this.group); this.sabre = new Pool(sabreGeo(), metal, n, this.group); this.hand.im.castShadow = this.shovel.im.castShadow = this.sabre.im.castShadow = false;
     for (const s of sim.men) {
-      const pal = SKIN[s.side], col = pal[Math.floor(s.seed * 97) % pal.length]; this.skin[s.id] = col; this.head.im.setColorAt(s.id, col); this.hand.im.setColorAt(s.id * 2, col); this.hand.im.setColorAt(s.id * 2 + 1, col);
-      this.pose(s, 0); this.q.set(this.tgt, s.id * NP);
+      this.pinta(s); this.pose(s, 0); this.q.set(this.tgt, s.id * NP);
     }
   }
 
@@ -335,48 +361,49 @@ export class Soldiers {
     const set = (p: Pool, g: THREE.BufferGeometry) => { p.im.geometry.dispose(); p.im.geometry = g; };
     this.pool.forEach((p, u) => { const g = parts(u); set(p.torso, g.torso); set(p.skirt, g.skirt); set(p.hat, g.hat); set(p.thigh, g.thigh); set(p.shin, g.shin); set(p.uarm, g.uarm); set(p.farm, g.farm); });
     set(this.head, skinHead()); set(this.hand, handGeo()); set(this.rifle, rifleGeo()); set(this.shovel, shovelGeo()); set(this.sabre, sabreGeo()); set(this.stain, stainGeo()); set(this.stump, stumpGeo()); set(this.wrapH, headWrap()); set(this.wrapL, limbWrap());
-    set(this.lance, lanceGeo()); instrGeo().forEach((g, k) => set(this.instr[k], g)); set(this.stick, stickGeo()); set(this.sack, sackGeo()); set(this.crate, crateGeo()); set(this.cig, cigGeo());
+    set(this.lance, lanceGeo()); instrGeo().forEach((g, k) => set(this.instr[k], g)); set(this.stick, stickGeo()); set(this.sack, sackGeo()); set(this.crate, crateGeo()); set(this.cig, cigGeo()); set(this.cart, cartGeo());
     this.fallen.regeo(); for (const g of this.rag) if (g) g.drawn = false; this.horses.regeo(); this.hairOn = LOD.top; for (const p of this.hair) { p.a.fill(0); p.im.instanceMatrix.needsUpdate = true; p.im.visible = LOD.top && !this.nv; }
   }
 
   // ---------- personagens novos ----------
   /** Os corpos do estudo, quando a opção está ligada; as peças originais continuam a ser calculadas, porque é delas que saem os ossos. */
-  corpos: Corpos | null = null; private novo = false; private src: Fonte = { a: [], o: new Int32Array(MUL.length) }; private caras = new Map<number, Cara>(); private cache = new Float32Array(0); private onNovo: (() => void) | null = null;
-  get novos() { return this.novo; }
+  corpos: Corpos | null = null; private nova = false; private src: Fonte = { a: [], o: new Int32Array(MUL.length) }; private caras = new Map<number, Cara>(); private cache = new Float32Array(0); private onNovo: (() => void) | null = null;
+  get novos() { return this.nova; }
   // níveis de detalhe: ligados quando alguém chama `vestir` (o jogo); a vitrine da referência mostra as peças inteiras
-  private olho = new Olho(); private nv: { uni: Record<"torso" | "skirt" | "hat" | "thigh" | "shin" | "uarm" | "farm", Peca>[]; um: Record<"head" | "hand" | "rifle" | "shovel" | "sabre" | "stain" | "sack" | "crate" | "cig" | "stump" | "wrapH" | "wrapL" | "lance" | "stick", Peca>; hair: Peca[]; instr: Peca[]; todas: Peca[]; simples: Record<"rifle" | "sabre" | "shovel" | "lance", THREE.BufferGeometry> } | null = null;
+  private olho = new Olho(); private nv: { uni: Record<"torso" | "skirt" | "hat" | "thigh" | "shin" | "uarm" | "farm", Peca>[]; um: Record<"head" | "hand" | "rifle" | "shovel" | "sabre" | "stain" | "sack" | "crate" | "cig" | "cart" | "stump" | "wrapH" | "wrapL" | "lance" | "stick", Peca>; hair: Peca[]; instr: Peca[]; todas: Peca[]; simples: Record<"rifle" | "sabre" | "shovel" | "lance", THREE.BufferGeometry> } | null = null;
   private niveis() {
     if (this.nv) return this.nv; const { hi, top } = LOD; LOD.hi = LOD.top = false; const G = this.group, todas: Peca[] = [], mk = (p: Pool, m: THREE.BufferGeometry | null, l: THREE.BufferGeometry | null) => { const q = new Peca(p.im, G, m, l); p.im.visible = false; todas.push(q); return q; }; // malhas do nível baixo
     const uni = this.pool.map((p, u) => { const m = parts(u), l = longe(u); return { torso: mk(p.torso, m.torso, l.torso), skirt: mk(p.skirt, m.skirt, null), hat: mk(p.hat, m.hat, l.hat), thigh: mk(p.thigh, m.thigh, l.thigh), shin: mk(p.shin, m.shin, l.shin), uarm: mk(p.uarm, m.uarm, l.uarm), farm: mk(p.farm, m.farm, l.farm) }; });
     const simples = { rifle: rifleGeo(), sabre: sabreGeo(), shovel: shovelGeo(), lance: lanceGeo() }, sack = sackGeo(), crate = crateGeo(), stain = stainGeo(), stump = stumpGeo(), wh = headWrap(), wl = limbWrap();
     const cabeca = join([paint(new THREE.SphereGeometry(0.115, 6, 4).translate(0, 0.1, 0), 0xffffff)]), arma = join([box(0.045, 0.06, 1.05, 0, 0, 0.1, 0x5c3a22), box(0.022, 0.022, 0.8, 0.005, 0.02, 1.0, 0xa9aba8)]);
-    const um = { head: mk(this.head, skinHead(), cabeca), hand: mk(this.hand, handGeo(), null), rifle: mk(this.rifle, simples.rifle, arma), shovel: mk(this.shovel, simples.shovel, simples.shovel), sabre: mk(this.sabre, simples.sabre, simples.sabre), stain: mk(this.stain, stain, null), sack: mk(this.sack, sack, sack), crate: mk(this.crate, crate, crate), cig: mk(this.cig, null, null), stump: mk(this.stump, stump, null), wrapH: mk(this.wrapH, wh, wh), wrapL: mk(this.wrapL, wl, null), lance: mk(this.lance, simples.lance, simples.lance), stick: mk(this.stick, stickGeo(), null) };
+    const um = { head: mk(this.head, skinHead(), cabeca), hand: mk(this.hand, handGeo(), null), rifle: mk(this.rifle, simples.rifle, arma), shovel: mk(this.shovel, simples.shovel, simples.shovel), sabre: mk(this.sabre, simples.sabre, simples.sabre), stain: mk(this.stain, stain, null), sack: mk(this.sack, sack, sack), crate: mk(this.crate, crate, crate), cig: mk(this.cig, null, null), cart: mk(this.cart, null, null), stump: mk(this.stump, stump, null), wrapH: mk(this.wrapH, wh, wh), wrapL: mk(this.wrapL, wl, null), lance: mk(this.lance, simples.lance, simples.lance), stick: mk(this.stick, stickGeo(), null) };
     const hair = this.hair.map((p, k) => mk(p, k === 4 ? null : HAIR[k](), null)), ig = instrGeo(), instr = this.instr.map((p, k) => mk(p, ig[k], ig[k])); LOD.hi = hi; LOD.top = top; return (this.nv = { uni, um, hair, instr, todas, simples });
   }
   private velhas = (): Record<NomeArma, THREE.BufferGeometry> => { const { rifle: r, sabre, shovel: pa, lance: l } = this.niveis().simples; return { minie: r, brownbess: r, sabre, pa, "lanca-br": l, "lanca-py": l }; };
   /** Troca o desenho dos homens. Na primeira vez baixa os modelos; até chegarem, seguem os originais. */
   async trajar(on: boolean, pronto: () => void) {
     this.onNovo = pronto; this.quer = on; if (on && !this.corpos) { const c = (this.corpos = new Corpos(this.sim.men.length)); this.group.add(c.group); try { await c.liga(this.velhas, this.rifle.im.material as THREE.Material); } catch (e) { this.corpos = null; this.group.remove(c.group); throw e; } }
-    if (on && !this.corpos?.pronto) return; if (this.quer === this.novo || this.quer !== on) return; this.novo = on;
+    if (on && !this.corpos?.pronto) return; if (this.quer === this.nova || this.quer !== on) return; this.nova = on;
     this.fallen.novo = on; this.cache = new Float32Array(this.sim.men.length * 3); if (this.corpos) this.corpos.group.visible = on; this.onNovo?.();
   }
   private quer = false;
   private cara(i: number) { let c = this.caras.get(i); if (!c) this.caras.set(i, (c = this.corpos!.cara(this.sim.men[i], this.skin[i]))); return c; }
   /** Depois de `update`: escolhe quem aparece e em que nível. Nos personagens novos, também converte as peças em ossos. */
   vestir(cam: THREE.Camera) {
-    const C = this.novo ? this.corpos : null, N = this.niveis(), O = this.olho, u1 = N.um, t0 = LOD.top ? 24 : LOD.hi ? 18 : 0, t1 = LOD.top ? 85 : LOD.hi ? 70 : 42; O.mira(cam); for (const p of N.todas) p.comeca();
+    if (this.deixou) { this.deixou = false; this.fallen.update(cam.position, 0, 0); } // o corpo que acaba de ficar no chão aparece já neste quadro, sem piscar
+    const C = this.nova ? this.corpos : null, N = this.niveis(), O = this.olho, u1 = N.um, t0 = LOD.top ? 24 : LOD.hi ? 18 : 0, t1 = LOD.top ? 85 : LOD.hi ? 70 : 42; O.mira(cam); for (const p of N.todas) p.comeca();
     for (const s of this.sim.men) {
       const i = s.id, j = this.li[i], u = uni(s), T = this.pool[u].torso.a, o = j * 16; if (Math.abs(T[o]) + Math.abs(T[o + 1]) + Math.abs(T[o + 2]) < 0.05) continue; const d = O.ve(T[o + 12], T[o + 13], T[o + 14]); if (d < 0) continue; const k = d < t0 ? 0 : d < t1 ? 1 : 2;
       if (!C) {
         const p = N.uni[u]; p.torso.poe(k, j); p.skirt.poe(k, j); p.hat.poe(k, j); p.thigh.poe(k, j * 2, 2); p.shin.poe(k, j * 2, 2); p.uarm.poe(k, j * 2, 2); p.farm.poe(k, j * 2, 2); u1.head.poe(k, i); u1.hand.poe(k, i * 2, 2); u1.rifle.poe(k, i); u1.shovel.poe(k, i); u1.sabre.poe(k, i); if (s.c.cav) u1.lance.poe(k, j);
         if (this.hairOn) { const h = hairOf(s); if (h >= 0) N.hair[h].poe(k, i); }
       }
-      u1.stain.poe(k, i); u1.sack.poe(k, i); u1.crate.poe(k, i); u1.cig.poe(k, i); if (this.cut[i]) u1.stump.poe(k, i * 5, 5); if (s.scar) { u1.wrapH.poe(k, i); u1.wrapL.poe(k, i * 4, 4); } if (s.c.band) { N.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])].poe(k, j); u1.stick.poe(k, j * 2, 2); }
+      u1.stain.poe(k, i); u1.sack.poe(k, i); u1.crate.poe(k, i); u1.cig.poe(k, i); if (this.soc[i * NS + 21] === 2) u1.cart.poe(k, i); if (this.cut[i]) u1.stump.poe(k, i * 5, 5); if (s.scar) { u1.wrapH.poe(k, i); u1.wrapL.poe(k, i * 4, 4); } if (s.c.band) { N.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])].poe(k, j); u1.stick.poe(k, j * 2, 2); }
     }
     for (const p of N.todas) p.acaba(); if (C) this.ossos(C);
   }
   /** A mancha de sangue atravessa o tronco; no corpo novo, mais raso, ela encolhe para não saltar do peito como uma bola. */
-  private raso(z: V3): V3 { return this.novo ? [z[0] * 0.87, z[1] * 0.87, z[2] * 0.87] : z; }
+  private raso(z: V3): V3 { return this.nova ? [z[0] * 0.87, z[1] * 0.87, z[2] * 0.87] : z; }
   /** Olhos: piscam, seguem o alvo, apertam-se no susto, fecham no sono; o morto fica de olhos fechados ou entreabertos, parados. */
   private olhar(C: Corpos, s: Soldier, morto: boolean) {
     const O = C.olho, t = this.sim.t, h = (k: number) => (s.seed * k) % 1; O.alvo = null; O.x = O.y = 0;
@@ -385,6 +412,7 @@ export class Soldiers {
     const T = 2.4 + h(877) * 3.6, q = (t + h(331) * 50) % T; const ferido = s.st === "down" || s.st === "evac"; let a = ferido ? 0.55 : s.act === "ears" || t - s.hitT < 0.5 ? 0.35 : s.sup > 0.6 ? 0.8 : 1; if (q < 0.16) a *= Math.abs(q - 0.08) / 0.08; // piscar leva 0,16 s
     O.e = O.d = a; if (ferido) { O.y = 0.3; return; }
     const f = s.act === "aim" ? s.target ?? s.foe : s.foe; if (f && f.st !== "gone") { const p = this.alvo; p.x = f.x; p.y = this.sim.ter.at(f.x, f.z) + 1.4; p.z = f.z; O.alvo = p; }
+    else if (this.ativo[s.id] && Math.max(this.soc[s.id * NS + 6], this.soc[s.id * NS + 46]) > 0.3 && this.soc[s.id * NS + 14] > 0) { const p = this.alvo, o = s.id * NS + 14; p.x = this.soc[o]; p.y = this.soc[o + 1]; p.z = this.soc[o + 2]; O.alvo = p; } // nos olhos de quem conversa com ele, ou no que ele aponta
     else if (s.act === "load" || s.act === "dig" || s.act === "treat") O.y = -0.8; // olha para as mãos
     else { const n = Math.floor(t / (0.9 + h(149) * 1.6) + h(59) * 40), r = (Math.sin(n * 12.9898 + s.seed * 78.233) * 43758.5453) % 1; O.x = Math.abs(r) < 0.45 ? 0 : r * 0.8; O.y = Math.abs(r * 7) % 1 * 0.3 - 0.15; } // sem o que fazer, corre os olhos em volta
     if (s.act === "aim" && this.destro(s)) O.e = Math.min(O.e, 0.08); // fecha o esquerdo para mirar
@@ -398,12 +426,12 @@ export class Soldiers {
       if (!g?.drawn || this.cache[i * 3] !== T[o + 12] || this.cache[i * 3 + 1] !== T[o + 13] || this.cache[i * 3 + 2] !== this.tone[i]) { // morto parado não se recalcula
         const B = [p.torso, p.skirt, p.hat, p.thigh, p.shin, p.uarm, p.farm, this.head]; for (let k = 0; k < 8; k++) { S.a[k] = B[k].a; S.o[k] = (k < 7 ? j : i) * MUL[k]; }
         const solto = !!g || s.st === "down" || s.st === "evac" || s.st === "dead" || (s.pose === 2 && !s.up) || (s.act === "sleep" && s.st === "ok"); let H: Float32Array | null = tem && !g ? A! : null, ho = ao; if (!H && s.c.band && !g) { H = this.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])].a; ho = j * 16; }
-        { const h = !g && s.gun ? VARA.get(s.gun) : undefined; C.cabo = h?.na && h.de === s && (s.gun!.vara.de === s || s.gun!.vara.quem === s) ? h : null; } C.aceno = g ? 0 : this.acena[i]; C.pisa = g ? 0 : this.apoia[i]; C.dt = this.quadro; C.soca = !g && s.act === "load" && s.st === "ok"; C.orelha[0] = g ? 0 : this.corpo[i * 4 + 2]; C.orelha[1] = g ? 0 : this.corpo[i * 4 + 3]; this.olhar(C, s, !!g); C.ossos(i, S, solto, !!g, H, H ? ho : -1, c, this.tone[i]); this.cache[i * 3] = g?.drawn ? T[o + 12] : NaN; this.cache[i * 3 + 1] = T[o + 13]; this.cache[i * 3 + 2] = this.tone[i];
+        { const h = !g && s.gun ? VARA.get(s.gun) : undefined; C.cabo = h?.na && h.de === s && (s.gun!.vara.de === s || s.gun!.vara.quem === s) ? h : null; } C.pousa = g || !this.ativo[i] ? 0 : this.soc[i * NS + 20]; C.aceno = g ? 0 : Math.max(this.acena[i], C.pousa); C.pisa = g ? 0 : this.apoia[i]; C.dt = this.quadro; C.soca = !g && s.act === "load" && s.st === "ok"; C.orelha[0] = g ? 0 : this.corpo[i * 4 + 2]; C.orelha[1] = g ? 0 : this.corpo[i * 4 + 3]; this.olhar(C, s, !!g); C.ossos(i, S, solto, !!g, H, H ? ho : -1, c, this.tone[i]); this.cache[i * 3] = g?.drawn ? T[o + 12] : NaN; this.cache[i * 3 + 1] = T[o + 13]; this.cache[i * 3 + 2] = this.tone[i];
       }
       C.poe(i, c.f, d); if (tem) C.arma(arma!.nome, A!, ao, d);
     }
-    C.cabo = null; C.soca = false; C.aceno = C.pisa = C.orelha[0] = C.orelha[1] = 0; F.forEach((b, e) => {
-      const m = b.m, d = O.ve(m[12], m[13], m[14]); if (d < 0) return; const c = this.cara(b.i); for (let k = 0; k < 8; k++) { S.a[k] = m; S.o[k] = OFF[k]; } this.olhar(C, this.sim.men[b.i], true); C.ossos(n + e, S, true, true, null, -1, c, b.k); C.poe(n + e, c.f, d);
+    C.cabo = null; C.soca = false; C.aceno = C.pousa = C.pisa = C.orelha[0] = C.orelha[1] = 0; F.forEach((b, e) => {
+      const m = b.m, d = O.ve(m[12], m[13], m[14]); if (d < 0) return; const M = this.mortos.get(b.tag), c = M ? (M.c ??= C.cara(M.s, M.pele)) : this.cara(b.i); for (let k = 0; k < 8; k++) { S.a[k] = m; S.o[k] = OFF[k]; } this.olhar(C, M?.s ?? this.sim.men[b.i], true); C.ossos(n + e, S, true, true, null, -1, c, b.k); C.poe(n + e, c.f, d);
       for (const [k, nome] of [[9, b.u % 2 ? "brownbess" : "minie"], [10, "sabre"]] as const) { const o = OFF[k] * 16; if (Math.abs(m[o]) + Math.abs(m[o + 1]) + Math.abs(m[o + 2]) > 0.05 && m[o + 13] > -30) C.arma(nome, m, o, d); }
     });
     C.acaba();
@@ -478,7 +506,7 @@ export class Soldiers {
       return;
     }
     if (s.act === "sit" && s.st === "ok") { // convívio: conversa, joga, bebe, esquenta as mãos
-      const h = s.off?.h ?? 0, k = s.off?.item?.k, b = Math.sin(T * 1.3) * 0.008, g = Math.sin(T * 0.7) * Math.sin(T * 0.23 + s.seed * 9), talk = Math.max(0, g) * (0.5 + 0.5 * Math.sin(T * 4.3)); gun(0.45, 0.4, -0.05, 1.42, 0.2, false, false);
+      const h = s.off?.h ?? 0, k = s.off?.item?.k, b = Math.sin(T * 1.3) * 0.008, g = Math.sin(T * 0.7) * Math.sin(T * 0.23 + s.seed * 9), talk = Math.max(0, g) * (0.5 + 0.5 * Math.sin(T * 4.3)) * (1 - this.soc[s.id * NS + 6]); gun(0.45, 0.4, -0.05, 1.42, 0.2, false, false);
       if (h > 0.2) set(h + 0.1 + b, -0.04, 0.12 + Math.sin(T * 0.4) * 0.05, Math.sin(T * 0.31) * 0.12, 0.42, 0, 0.34, 0); else set(0.13 + b, -0.1, 0.14 + Math.sin(T * 0.4) * 0.05, Math.sin(T * 0.31) * 0.14, 0.4, 0, 0.5, 0); const y = t[0];
       if (k === "mesa") { const q = (T * 0.22) % 1, u = q < 0.12 ? q / 0.12 : q < 0.24 ? (0.24 - q) / 0.12 : 0; lh(-0.13, y + 0.34, 0.3); rh(0.1 - u * 0.05, y + 0.34 + u * 0.12, 0.32 + u * 0.24); } // cartas: puxa uma e joga na mesa
       else if (k === "fogueira" && s.seed < 0.5) { lh(-0.12, y + 0.36 + talk * 0.1, 0.5); rh(0.12, y + 0.36 + b, 0.5); } // mãos para o fogo
@@ -632,7 +660,7 @@ export class Soldiers {
         const k = Math.min(1, j * 1.3) * (this.jeito[2] || this.jeito[3] ? 0.35 : 1), hy = t[0] + 0.66; if (t[0] > 0.6) t[0] -= 0.17 * k; t[2] += 0.45 * k;
         if (!aim && !s.c.band && !this.jeito[3] && !this.jeito[2]) { mix(8, -0.06, k); mix(9, hy, k); mix(10, 0.2, k); if (free) { mix(11, 0.08, k); mix(12, hy + 0.04, k); mix(13, 0.18, k); } }
       }
-      const fear = clamp(s.sup * 1.25 + (s.mor < 0.35 ? (0.35 - s.mor) * 2 : 0) + (s.st === "rout" ? 0.4 : 0) - 0.3, 0, 1);
+      const fear = clamp(s.sup * 1.25 + (s.mor < 35 ? (0.35 - s.mor / 100) * 2 : 0) + (s.st === "rout" ? 0.4 : 0) - 0.3, 0, 1);
       if (fear > 0 && !go) { // medo: encurvado, tremendo
         const jt = Math.sin(W * 31) * 0.5 + Math.sin(W * 47.3) * 0.5; t[2] += fear * (0.1 + jt * 0.02); if (t[0] > 0.8) t[0] -= 0.05 * fear; t[9] += jt * 0.012 * fear; t[12] -= jt * 0.012 * fear; t[15] += jt * 0.01 * fear;
       }
@@ -647,19 +675,190 @@ export class Soldiers {
       const heat = S.wild.warmth(x, z);
       if (heat > 0.3 && s.burn < 0.35) { const k = clamp((heat - 0.3) * 2, 0, 1); t[2] -= 0.12 * k; if (!aim) { mix(8, -0.02, k); mix(9, t[0] + 0.72, k); mix(10, 0.26, k); } a = (s.seed < 0.5 ? 1 : -1) * 0.7 * k; } // o calor no rosto
     }
-    if (ok || s.st === "sur") {
-      let tx = NaN, tz = 0; if (this.lT[i] > T) { tx = this.lx[i]; tz = this.lz[i]; fast = true; } else { const o = s.foe ?? s.target; if (o && !aim) { tx = o.x; tz = o.z; } }
-      if (tx === tx) a = clamp(angDiff(f, Math.atan2(tx - x, tz - z)), -1.1, 1.1);
+    const junto = this.olhoX === this.olhoX, S0 = i * NS, vira = this.ativo[i] ? this.soc[S0] + this.soc[S0 + 33] : 0; let manso = false;
+    if (ok || s.st === "sur" || junto) {
+      let tx = NaN, tz = 0; if (this.lT[i] > T) { tx = this.lx[i]; tz = this.lz[i]; fast = true; } else { const o = s.foe ?? s.target; if (o && !aim) { tx = o.x; tz = o.z; } else if (junto) { tx = this.olhoX; tz = this.olhoZ; manso = true; } }
+      if (tx === tx) a = manso ? clamp(angDiff(f + vira, Math.atan2(tx - x, tz - z)), this.soc[S0 + 2] - 0.95, this.soc[S0 + 2] + 0.95) + Math.sin(W * 0.37) * 0.05 : clamp(angDiff(f + vira, Math.atan2(tx - x, tz - z)), -1.1, 1.1);
       else if (!a) a = !go && !aim ? Math.sin(W * 0.21 + s.seed * 11) * Math.max(0, Math.sin(W * 0.13)) * 0.7 : Math.sin(W * 0.4) * 0.12; // olha em volta
       if (aim) a = -t[19];
     }
     if (this.jeito[2] || this.jeito[3]) a = clamp(a, -0.12, 0.12); // de mãos nos ouvidos, a cabeça fica à frente
-    if (!frozen) this.hy[i] += (a - this.hy[i]) * (1 - Math.exp(-dt * (fast ? 9 : 3)));
+    if (!frozen) { let v = (a - this.hy[i]) * (1 - Math.exp(-dt * (fast ? 9 : manso ? 0.9 + 1.7 * Math.max(this.soc[S0 + 6], this.soc[S0 + 8], this.soc[S0 + 26], this.soc[S0 + 31], this.soc[S0 + 22] * 0.5, this.soc[S0 + 49] * 2) : 3))); if (!fast && this.ativo[i]) { const m = 1.4 + this.soc[S0 + 49] * 1.2; v = clamp(v, -m * dt, m * dt); }; this.hy[i] += v; } // de conversa, a cabeça também não tem pressa
+  }
+
+  // ---------- convivência ----------
+  /** Por homem: giro do corpo (0), torção do tronco (2) e cabeça para baixo (4), cada um com a sua velocidade; quanto conversa (6), mão que fala (7), mão no gesto (8), que gesto (9: 1 aponta, 2 ombro, 3 passa, 4 aceno) e onde (10, 11); curiosidade (12), jeito da mão na fala (13), para onde olha (14 a 16), última mão no ombro (17 a 19), palma para baixo (20), algo na mão (21: 1 fumo, 2 cartuchos). */
+  private soc: Float32Array; private par: Int16Array; private ativo: Uint8Array; private olhoX = NaN; private olhoZ = 0; private cot = 0;
+  private sossega(i: number) { this.soc.fill(0, i * NS, i * NS + NS); this.ativo[i] = 0; this.fica.delete(i); }
+  /** Vai ao alvo sem tranco: parte e chega devagar, com qualquer tamanho de passo. */
+  private mola(o: number, alvo: number, k: number, dt: number) { const A = this.soc, e = A[o] - alvo, q = (A[o + 1] + k * e) * dt, d = Math.exp(-k * dt); A[o] = alvo + (e + q) * d; A[o + 1] = (A[o + 1] - k * q) * d; }
+  /** Conversas e gestos, por cima da pose: o corpo se vira em parte para o outro, a cabeça fecha o resto e só a mão que não segura a arma se mexe. Só desenho: `s.face` não muda. */
+  private convive(s: Soldier, i: number, dt: number, x: number, z: number, f: number) {
+    const S = this.sim, G = S.mente.gente, entrega = s.off !== null && s.off.k === "recado" && s.off.st === "on", g = G.gestos.size && !(entrega && s.off!.t < 0.4) ? G.gestos.get(i) : undefined, p = this.par[i], espia = s.off !== null && s.off.k === "espia" && s.off.st === "on" && s.act === "idle" && s.st === "ok" && s.v < 0.25;
+    this.olhoX = NaN; this.cot = 0; const de = this.da.size ? this.da.get(i) : undefined; if (p < 0 && !g && !espia && de === undefined && !(this.ativo[i] & 1)) return;
+    const A = this.soc, o = i * NS, t = this.tgt, T = S.t, W = T + s.seed * 50, ter = S.ter, sd = this.destro(s) ? 1 : -1, h = sd > 0 ? 11 : 8, ss = (u: number) => u * u * (3 - 2 * u), rampa = (k: number, on: boolean, sobe: number, desce: number) => (A[o + k] = clamp(A[o + k] + (on ? dt / sobe : -dt / desce), 0, 1));
+    const sent = s.act === "sit" || s.act === "rest", mesa = sent && s.off?.item?.k === "mesa", joelho = !sent && s.pose === 1, calmo = s.st === "ok" && s.v < 0.25 && !s.foe && !s.up && !s.gun && !s.medic && !s.c.band && (s.act === "idle" ? s.pose !== 2 : s.act === "sit" || (s.act === "rest" && s.mood === 0));
+    // com quem, e de quem é a vez: quem ouve só se vira um pouco depois
+    const q = p >= 0 && calmo ? G.conversas[p] : null, eu = !!q && q.a === s, om = q && T > q.t + (eu ? 0 : 0.35 + 0.6 * s.seed) && T < q.fim ? (eu ? q.b : q.a) : null; let fala = -1, ouve = false; if (q && om) for (const F of q.falas) if (T > F.t - 0.35 && T < F.t + 2.1) { if (F.a === eu) fala = F.n; else ouve = true; }
+    rampa(6, !!om, 0.8, 0.8);
+    // gesto: escolhe uma vez, e só troca depois de recolher a mão
+    if (g && calmo && !A[o + 8] && T < g.fim - 0.6) { const d = Math.hypot(g.x - x, g.z - z), r = angDiff(f, Math.atan2(g.x - x, g.z - z)); const para = g.k === "passa" ? this.recebe.get(i)?.r ?? -1 : -1; A[o + 9] = g.k === "aponta" ? 1 : g.k === "passa" ? (d < (sent ? 1.45 : 1.75) && para >= 0 ? 3 : 4) : om && d < 1.1 && Math.abs(r) < 2 && r * sd > -1.3 ? 2 : 4; A[o + 10] = g.x; A[o + 11] = g.z; if (A[o + 9] === 3) { A[o + 45] = para + 1; A[o + 21] = g.que === "cartucho" ? 2 : 1; } }
+    if (de !== undefined && calmo && !g && !A[o + 8] && A[de * NS + 9] === 3 && A[de * NS + 21] && A[de * NS + 8] > 0.3) { const d = S.men[de]; A[o + 9] = 5; A[o + 10] = d.x; A[o + 11] = d.z; A[o + 21] = 0; A[o + 45] = de + 1; } // a mão do camarada já vem: estende a sua
+    const K = A[o + 9], gx = A[o + 10], gz = A[o + 11], dg = K ? Math.atan2(gx - x, gz - z) : 0, vale = K === 5 ? calmo && !A[o + 21] && A[o + 45] > 0 && A[(A[o + 45] - 1) * NS + 9] === 3 && A[(A[o + 45] - 1) * NS + 21] > 0 : !!g && K > 0 && calmo && T < g.fim;
+    // corpo
+    const mY = entrega ? 2.4 : mesa || s.act === "rest" || s.rank === 2 ? 0 : sent ? 0.3 : joelho ? 0.35 : s.c.cd < 200 ? (K === 3 || K === 5 ? 0.7 : 0.3) : 1.05, mT = mesa ? 0.2 : sent || joelho ? 0.4 : 0; let quer = 0; const ox = om ? om.x : vale && K > 1 ? gx : NaN, oz = om ? om.z : gz;
+    if (ox === ox) { let d = angDiff(f, Math.atan2(ox - x, oz - z)); if (Math.abs(d) > 2.4 && A[o] * d < 0) d -= Math.sign(d) * 2 * Math.PI; quer = K === 2 && vale ? d - sd * 0.2 : d - clamp(d, -0.45, 0.45); } // com a arma nas duas mãos vira-se pouco, para o cano não bater no vizinho; quem está bem atrás: não troca de lado no meio
+    if (K === 1 && vale) { const d = angDiff(f, dg); quer = sd > 0 ? clamp(quer, d - 1.2, d + 0.15) : clamp(quer, d - 0.15, d + 1.2); } // para apontar, o braço fica do lado de fora do corpo
+    const giro = clamp(quer, -mY, mY), kc = !calmo ? 6 : K === 1 && entrega ? 3.6 : ox === ox ? 2 + 0.6 * s.seed : 1.7; this.mola(o, giro, kc, dt); this.mola(o + 2, clamp(quer - giro, -mT, mT), kc, dt); t[19] += A[o]; t[3] += A[o + 2];
+    if (sent && A[o + 2]) { const c = Math.cos(A[o + 2]), n = Math.sin(A[o + 2]); for (const k of [8, 11]) { const a = t[k], b = t[k + 2]; t[k] = a * c + b * n; t[k + 2] = b * c - a * n; } } // as mãos vão com o tronco
+    if (!sent && !joelho && calmo) { const m = Math.min(1, Math.abs(A[o + 1]) / 0.5), w = Math.sin(A[o] * 6) * 0.05 * m; t[5] += Math.max(0, w); t[7] += Math.max(0, -w); if (sd > 0 && s.c.cd >= 200) { t[15] += 0.03 * m; t[9] += 0.03 * m; } } // vira-se com passinhos, e a coronha sai do chão
+    // olhos e cabeça
+    let baixa = 0; const outro = om ? om.id * NS : -1, mostra = outro >= 0 && this.ativo[om!.id] && A[outro + 9] === 1 && A[outro + 8] > 0.35;
+    if (K === 1 && vale) { this.olhoX = gx; this.olhoZ = gz; } else if (mostra) { this.olhoX = A[outro + 10]; this.olhoZ = A[outro + 11]; } else if (ox === ox) { this.olhoX = ox; this.olhoZ = oz; }
+    if (this.olhoX === this.olhoX) { const longe = (K === 1 && vale) || mostra, y = ter.at(this.olhoX, this.olhoZ) + (longe || !om ? 1.5 : (this.q[om.id * NP] + 0.66) * 1.08); A[o + 14] = this.olhoX; A[o + 15] = y; A[o + 16] = this.olhoZ; if (!longe) baixa = clamp(Math.atan2(ter.at(x, z) + (t[0] + 0.66) * 1.08 - y, Math.max(0.5, Math.hypot(ox - x, oz - z))) * 0.7, -0.3, 0.35); }
+    if (ouve || (K === 4 && vale)) { const P = 2.6 + s.seed * 1.7, u = W / P, n = Math.floor(u), r = sorte(n, Math.floor(s.seed * 1e4)), e = (u - n) * P; if (r > 0.4 && e < (r > 0.8 ? 1.5 : 0.75)) baixa += 0.13 * Math.sin((Math.PI * e) / 0.75) ** 2; } // concorda com a cabeça, uma vez ou duas
+    else if (fala >= 0) baixa += Math.sin(W * 1.9) * 0.035;
+    const c0 = ss(rampa(12, espia, 1.3, 1)); if (c0) { t[2] += 0.15 * c0; t[1] -= 0.03 * c0; t[3] += Math.sin(W * 0.4) * 0.07 * c0; baixa += (0.12 + 0.05 * Math.sin(W * 0.55)) * c0; } // foi ver algo de perto: debruça-se um pouco
+    this.mola(o + 4, baixa, 7, dt);
+    // mão livre
+    const l = t[2], base = t[0] + (sent ? 0.32 : joelho ? 0.26 : 0.17), mao = (X: number, Y: number, Z: number, w: number) => { t[h] += (X * sd - t[h]) * w; t[h + 1] += (Y - t[h + 1]) * w; t[h + 2] += (Z - t[h + 2]) * w; };
+    if (fala < 0) { if (!A[o + 7]) A[o + 13] = 0; } else if (!A[o + 13]) { const r = sorte(fala, Math.floor(s.seed * 1e4), 5); A[o + 13] = r < 0.3 ? 1 : r < 0.55 ? 2 : r < 0.8 ? 3 : 4; } // nem toda frase pede a mão
+    const wf = ss(rampa(7, fala >= 0 && A[o + 13] > 1 && !A[o + 8] && !vale && !mesa && (sent || s.c.cd >= 200), 1, calmo ? 1.2 : 0.4)), jeito = A[o + 13], k = 0.8 + 0.4 * ((s.seed * 37) % 1);
+    if (wf) { if (jeito === 2) mao(0.22, base + 0.02 + Math.sin(W * 2.1) * 0.025 * k, 0.28 + Math.sin(W * 1.3) * 0.02, wf); else if (jeito === 3) mao(0.26 + Math.sin(W * 1.6) * 0.035 * k, base - 0.03, 0.26, wf); else mao(0.18, base + 0.06 + Math.sin(W * 1.8) * 0.02 * k, 0.25, wf); }
+    const rel = angDiff(f + t[19] + (sent || joelho ? A[o + 2] : 0), dg), wg = ss(rampa(8, vale && (K === 5 || T > g!.t + 0.35) && (K !== 1 || (rel * sd > (entrega ? -0.8 : -0.35) && rel * sd < 1.6)), entrega ? 0.9 : K < 3 ? 1.25 : K === 5 ? 0.85 : 0.95, calmo ? (K < 3 ? 1.35 : K === 5 ? 1.3 : 1.1) : K < 3 && s.act === "idle" && !s.foe ? 0.75 : 0.4)); A[o + 20] = 0; if (A[o + 21] && A[o + 8] < 0.12 && !vale) A[o + 21] = 0;
+    if (wg) {
+      const X = 0.205, Y = t[0] + 0.47 * Math.cos(l), Z = t[1] + 0.47 * Math.sin(l), e = 0.94 + s.seed * 0.1, d = Math.hypot(gx - x, gz - z) / (SCALE * e);
+      if (K === 1) { const a = clamp(rel * sd, -0.3, 1.5), y = clamp((ter.at(gx, gz) - ter.at(x, z)) / Math.max(4, d), -0.25, 0.25), dm = om ? Math.hypot(om.x - x, om.z - z) / (SCALE * e) : 9, r = dm < 1 && Math.abs(angDiff(dg, Math.atan2(om!.x - x, om!.z - z))) < 0.6 ? Math.max(0.24, dm - 0.42) : 0.51; mao(X + r * Math.sin(a), Y - 0.03 + r * y, Z + r * Math.cos(a), wg); } // com o camarada no caminho, estica menos o braço
+      else if (K === 3 || K === 5) { // as duas mãos se encontram no meio do caminho; com distância, um passo à frente e o corpo vai junto
+        const u = A[o + 45] - 1, a = clamp(rel * sd, -0.5, 1.2), r = clamp(d * 0.5 - 0.05, 0.24, 0.74), av = sent ? 0 : clamp((r - 0.4) / 0.3, 0, 1) * wg; t[1] += 0.1 * av; t[2] += (sent ? 0.1 * wg : 0.17 * av); if (!joelho) { t[0] -= 0.02 * av; t[sd > 0 ? 6 : 4] += 0.2 * av; }
+        if (K === 3) { const outro = u >= 0 ? this.q[u * NP] : t[0], y = base + 0.02 + clamp((outro - t[0]) * 0.5, -0.25, 0.25); mao(r * Math.sin(a), y, r * Math.cos(a), wg); if (u >= 0 && A[o + 21] && T > (g?.fim ?? 0) - 0.2 && A[u * NS + 9] === 5 && A[u * NS + 8] > 0.75) { const b = u * 32 + (this.destro(S.men[u]) ? 16 : 0), c = (A[o + 21] === 2 ? this.cart : this.cig).a, m = this.hand.a; if (Math.hypot(m[b + 12] - c[i * 16 + 12], m[b + 13] - c[i * 16 + 13], m[b + 14] - c[i * 16 + 14]) < 0.26) { A[u * NS + 21] = A[o + 21]; A[o + 21] = 0; } } }
+        else { if (vale && u >= 0) { const m = (A[u * NS + 21] === 2 ? this.cart : this.cig).a, b = u * 16, dx = m[b + 12] - x, dz = m[b + 14] - z, c = Math.cos(f + t[19]), n = Math.sin(f + t[19]), kk = SCALE * e; A[o + 17] = ((dx * c - dz * n) / kk) * sd; A[o + 18] = (m[b + 13] - ter.at(x, z) - this.lift[i]) / kk - 0.02; A[o + 19] = (dx * n + dz * c) / kk; const l = Math.hypot(A[o + 17], A[o + 19]) || 1, q = Math.max(0.2, l - 0.09) / l; A[o + 17] *= q; A[o + 19] *= q; } mao(A[o + 17], A[o + 18], A[o + 19], wg); }
+      }
+      else if (K === 4) mao(0.23, base + 0.08, 0.29, wg);
+      else {
+        if (om) { // o ombro mais próximo do camarada, onde ele foi desenhado no quadro anterior
+          const u = this.pool[uni(om)].uarm.a, b = this.li[om.id] * 32, c = Math.cos(f + t[19]), n = Math.sin(f + t[19]), kk = SCALE * e, y0 = ter.at(x, z) + this.lift[i]; let m = 9;
+          for (const j of [b, b + 16]) { const dx = u[j + 12] - x, dz = u[j + 14] - z, a = (dx * c - dz * n) / kk, v = (dx * n + dz * c) / kk, w = Math.hypot(a - X * sd, v - Z); if (w < m) { m = w; A[o + 17] = a * sd; A[o + 18] = (u[j + 13] - y0) / kk - v * this.tilt[i * 2] - a * this.tilt[i * 2 + 1]; A[o + 19] = v; } }
+        }
+        const dx = A[o + 17] - X, dz = A[o + 19] - Z, m = Math.hypot(dx, dz) || 1, r = Math.max(0.1, m - 0.015), falta = Math.max(0, r - 0.5) * wg; // o punho para antes: quem pousa é a palma
+        t[1] += Math.min(0.08, falta * 0.4); t[2] += Math.min(0.16, falta * 0.7); t[3] -= sd * Math.min(0.35, falta * 1.5); mao(X + (dx / m) * r, A[o + 18] + 0.075, Z + (dz / m) * r, wg); A[o + 20] = sd > 0 ? wg : 0;
+      }
+    }
+    if (!vale && !A[o + 8]) A[o + 9] = 0; this.cot = Math.max(wf, wg);
+    if (!om && !g && !espia && de === undefined && A[o + 6] + A[o + 7] + A[o + 8] + A[o + 12] === 0 && Math.abs(A[o]) + Math.abs(A[o + 1]) + Math.abs(A[o + 2]) + Math.abs(A[o + 4]) + Math.abs(A[o + 5]) < 0.004) { A.fill(0, o, o + 22); this.ativo[i] &= 2; } else this.ativo[i] |= 1;
+  }
+
+  // ---------- vigia, despertar, recado e alarme ----------
+  /** Na mesma ficha, de 22 em diante: vigia (22), mão em pala (23), corrida do recado (24), continência (25), aviso (26), que aviso (27: 1 mão na boca, 2 aponta) e onde (28, 29), susto de boato (31), abaixa-se (32), giro do corpo (33), despertar: quando (35), de onde veio o barulho (36, 37), quanto dura (38), como dormia (39: 1 de costas, 2 de bruços, 3 sentado) e peso (49), parapeito à frente, altura para espiar e quando rever (40 a 42), espiando (43), acordado e ainda no lugar (44), com quem troca algo (45), olhos em algo (46), fim do aviso (47), fim da continência (48), quanto já se levantou (50). */
+  private aviso: Int16Array; private avisou: number[] = []; private calou: Float32Array; private da = new Map<number, number>(); private recebe = new Map<number, { g: object; r: number }>();
+  /** Homens desenhados um pouco atrás de onde a simulação já os tem: ficam até `ate` e depois alcançam o passo. */
+  private fica = new Map<number, Fica>();
+  private atrasa(s: Soldier, x: number, z: number, f: number, seg: number) { const F = this.fica.get(s.id); if (F) { F.ate = this.sim.t + seg; return; } this.fica.set(s.id, { x, z, f, v: 0, r: [], ate: this.sim.t + seg, max: 1.5, b: this.lona(s, x, z), foi: false, vive: this.acampado(s, x, z) ? this.sim.t + 4 : 0 }); }
+  private acampado(s: Soldier, x: number, z: number) { return this.sim.camp[s.side].tents.some((p) => Math.abs(p.x - x) < 8 && Math.abs(p.z - z) < 8); }
+  private lona(s: Soldier, x: number, z: number): Lona | undefined {
+    const dentro = (b: Lona) => { const [u, v] = this.naLona(b, x, z); return Math.abs(u) < b.w && Math.abs(v) < b.d; };
+    for (const p of this.sim.camp[s.side].tents) if (Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3) { const b = { x: p.x, z: p.z, c: Math.cos(p.r), s: Math.sin(p.r), w: 1.75, d: 2.05, abre: 1, cega: true }; if (dentro(b)) return b; }
+    for (const h of this.sim.homes.all.values()) if (Math.hypot(h.t.a.x - x, h.t.a.z - z) < 60) for (const q of h.L) if (q.k === "barraca" && q.p > 0.5 && Math.abs(q.x - x) < 3 && Math.abs(q.z - z) < 3) { const b = { x: q.x, z: q.z, c: Math.cos(q.f), s: Math.sin(q.f), w: 1.3, d: 1.35, abre: -1, cega: false }; if (dentro(b)) return b; }
+    return undefined;
+  }
+  private naLona(b: Lona, x: number, z: number): [number, number] { const X = x - b.x, Z = z - b.z; return [X * b.c - Z * b.s, X * b.s + Z * b.c]; }
+  /** Cantos por onde se dá a volta à barraca, de um ponto de fora a outro: o caminho mais curto que não toca a lona. */
+  private volta(b: Lona, p: [number, number], q: [number, number], R: number[]) {
+    const W = b.w + 0.45, D = b.d + 0.45, C: [number, number][] = [[W, D], [W, -D], [-W, -D], [-W, D]], corta = (m: [number, number], n: [number, number]) => { for (let k = 1; k < 16; k++) if (Math.abs(m[0] + ((n[0] - m[0]) * k) / 16) < b.w + 0.1 && Math.abs(m[1] + ((n[1] - m[1]) * k) / 16) < b.d + 0.1) return true; return false; };
+    let bom: [number, number][] = [], bl = 1e9; for (const sg of [1, 3]) for (let k = 0; k < 4; k++) for (let n = 0; n < 4; n++) { const L: [number, number][] = [p]; for (let j = 0; j < n; j++) L.push(C[(k + j * sg) % 4]); L.push(q); let l = 0; for (let j = 1; j < L.length && l < bl; j++) l += corta(L[j - 1], L[j]) ? 1e9 : Math.hypot(L[j][0] - L[j - 1][0], L[j][1] - L[j - 1][1]); if (l < bl) { bl = l; bom = L.slice(1, -1); } }
+    for (const [u, v] of bom) R.push(b.x + u * b.c + v * b.s, b.z - u * b.s + v * b.c);
+  }
+  private segue(s: Soldier, F: Fica, x: number, z: number, f: number, dt: number) {
+    const T = this.sim.t, R = F.r, d = Math.hypot(x - F.x, z - F.z), calma = s.st === "ok" && s.act === "idle" && !s.foe;
+    if (d > 16 || s.act === "sleep") { this.fica.delete(s.id); F.x = x; F.z = z; F.f = f; F.v = s.v; return; }
+    const X1 = x + Math.sin(f) * 0.9, Z1 = z + Math.cos(f) * 0.9, ux = R[R.length - 2] ?? F.x, uz = R[R.length - 1] ?? F.z; if (F.foi || !F.b) { // vai por onde o homem de fato passou, mas dá a volta à barraca em vez de cruzar a lona
+      if (F.b) { const [u, v] = this.naLona(F.b, x, z); if ((Math.abs(u) > F.b.w + 0.2 || Math.abs(v) > F.b.d + 0.2) && this.lona(s, X1, Z1) === undefined) { this.volta(F.b, this.naLona(F.b, ux, uz), [u, v], R); F.b = undefined; } } else { const b = this.lona(s, X1, Z1); if (b) { F.b = b; this.desvia(F, b, this.naLona(b, ux, uz), x, z, f); } else if (Math.hypot(x - ux, z - uz) > 0.35) R.push(x, z); }
+    } else if (d > 0.6) { const b = F.b, [u] = this.naLona(b, F.x, F.z), k = b.cega ? 0 : clamp(u, -0.5, 0.5), sai = (v: number) => R.push(b.x + k * b.c + v * b.abre * b.s, b.z - k * b.s + v * b.abre * b.c); F.porta = b; sai(b.d - 0.4); sai(b.d + 0.45); this.desvia(F, b, [k, (b.d + 0.45) * b.abre], x, z, f); } // quem dormia lá dentro sai pela porta
+    const preso = !!F.b && !R.length; if ((T < F.ate && calma && !F.foi) || (F.b && !F.foi) || preso) { F.v = 0; return; }
+    const [pu, pv] = F.porta ? this.naLona(F.porta, F.x, F.z) : [9, 9], escuro = !!F.porta?.cega && Math.abs(pu) < F.porta.w && Math.abs(pv) < F.porta.d - 0.3; // lá dentro ninguém o vê: chega logo à porta
+    F.v += clamp((escuro ? 4.5 : s.v + (calma ? Math.min(0.2 + d * 0.8, 0.9 + d * 0.35) : Math.min(0.4 + d * 2, 3 + d))) - F.v, -6 * dt, escuro ? 9 : (calma ? 3.5 + 2 * Math.max(0, s.v - 2) : 12) * dt); if (d > F.max && !F.foi) F.v = Math.max(F.v, Math.min(6, (d - F.max) / Math.max(dt, 1e-3))); let p = F.v * dt; const x0 = F.x, z0 = F.z;
+    while (p > 0) { const fim = !R.length, X = fim ? x : R[0], Z = fim ? z : R[1], dx = X - F.x, dz = Z - F.z, l = Math.hypot(dx, dz); if (fim && F.b) break; if (l > p) { F.x += (dx / l) * p; F.z += (dz / l) * p; break; } F.x = X; F.z = Z; p -= l; if (fim) { F.v = s.v; break; } R.splice(0, 2); }
+    const m = Math.hypot(F.x - x0, F.z - z0), para = m > 0.2 * dt && d > 0.3 ? Math.atan2(F.x - x0, F.z - z0) : f; F.f += clamp(angDiff(F.f, para) * (1 - Math.exp(-7 * dt)), -5 * dt, 5 * dt); if (F.vive && T > F.vive) F.vive = s.v > 0.3 && this.acampado(s, x, z) ? T + 2 : 0; if (!F.vive && !R.length && !F.b && Math.hypot(x - F.x, z - F.z) < 0.02 && Math.abs(angDiff(F.f, f)) < 0.06) this.fica.delete(s.id);
+  }
+  /** Adivinha por onde o homem vai sair da barraca, pelo rumo em que anda, e já toma o desvio. */
+  private desvia(F: Fica, b: Lona, de: [number, number], x: number, z: number, f: number) { F.foi = true; let q = this.naLona(b, x + Math.sin(f) * 0.9, z + Math.cos(f) * 0.9); for (let k = 7; k < 46 && Math.abs(q[0]) < b.w + 0.45 && Math.abs(q[1]) < b.d + 0.45; k++) q = this.naLona(b, x + Math.sin(f) * k * 0.15, z + Math.cos(f) * k * 0.15); this.volta(b, de, q, F.r); }
+  /** O que a companhia acordada, assustada ou de guarda faz por cima da pose. Só desenho. */
+  private ronda(s: Soldier, i: number, dt: number, x: number, z: number, f: number) {
+    const S = this.sim, M = S.mente, c = s.c, vigia = M.noticia.vigias.has(i), av = this.aviso[i], al = M.boato.alarmes.size ? M.boato.alarmes.get(c.id) : undefined, rec = s.off !== null && s.off.k === "recado", desperta = this.antes[i] === "sleep" && s.act !== "sleep" && s.st === "ok" && dt > 0;
+    if (!vigia && av < 0 && !al && !rec && !desperta && !(this.ativo[i] & 2)) return;
+    const A = this.soc, o = i * NS, t = this.tgt, T = S.t, W = T + s.seed * 50, ter = S.ter, ss = (u: number) => u * u * (3 - 2 * u), rampa = (k: number, on: boolean, sobe: number, desce: number) => (A[o + k] = clamp(A[o + k] + (on ? dt / sobe : -dt / desce), 0, 1)), dst = this.destro(s), e = 0.94 + s.seed * 0.1;
+    const livre = s.st === "ok" && s.act === "idle" && s.v < 0.25 && s.pose !== 2 && !s.foe && !s.up && !s.gun && !s.medic && !c.band, sai = livre ? 1 : 0.35, dorm = A[o + 35] > 0, vaga = livre && dst && !s.help && !s.box && !A[o + 7] && !A[o + 8] && !dorm;
+    const mao = (X: number, Y: number, Z: number, w: number) => { t[11] += (X - t[11]) * w; t[12] += (Y - t[12]) * w; t[13] += (Z - t[13]) * w; }, testa = (X: number, Y: number, Z: number, w: number) => { const a = clamp(this.hy[i], -0.6, 0.95), ca = Math.cos(a), sa = Math.sin(a), l = t[2]; mao(X * ca + Z * sa, t[0] + 0.56 * Math.cos(l) + Y, t[1] + 0.56 * Math.sin(l) - X * sa + Z * ca, w); }; // a mão acompanha a cabeça
+    const mix = (k: number, v: number, w: number) => { t[k] += (v - t[k]) * w; }; let olho = 0, gira = 0; const olha = (X: number, Z: number, alto = 1.5) => { this.olhoX = X; this.olhoZ = Z; A[o + 14] = X; A[o + 15] = ter.at(X, Z) + alto; A[o + 16] = Z; olho = 1; };
+
+    // sentinela: varre a frente devagar, para, e segue
+    const w = ss(rampa(22, vigia && livre && !dorm && !A[o + 8], 1.6, livre ? 1.4 : 0.35));
+    if (w) {
+      const P = 4.2 + 2.4 * s.seed, n = Math.floor(W / P), q = (k: number) => (k & 1 ? 1 : -1) * (0.2 + 0.8 * sorte(k, i, 61)), u = ss(clamp(((W / P - n) * P) / (1.9 + 0.6 * s.seed), 0, 1)), a = c.h + q(n - 1) + (q(n) - q(n - 1)) * u, D = angDiff(f, a), cava = ter.dig[ter.idx(x, z)] < -0.4;
+      if (T > A[o + 42]) { let m = -9; const g = ter.at(x, z); for (let d = 0.5; d < 2.6; d += 0.35) m = Math.max(m, ter.at(x + Math.sin(c.h) * d, z + Math.cos(c.h) * d) - g); A[o + 40] = m; A[o + 41] = clamp((m + 0.12) / (SCALE * e) - 0.74, 0.5, 0.9); A[o + 42] = T + 0.8 + s.seed * 0.4; }
+      const vala = cava || (A[o + 40] > 0.55 && c.cd < 200); // com inimigo perto, o parapeito raso também serve de abrigo
+      if (this.olhoX !== this.olhoX) olha(x + Math.sin(a) * 55, z + Math.cos(a) * 55); gira = clamp(D * 0.35, vala || s.pose ? -0.22 : -0.4, vala || s.pose ? 0.22 : 0.4) * w;
+      if (vala && dst) { // na vala: ergue-se até os olhos passarem do parapeito, e com inimigo perto torna a baixar
+        const C = 10 + 5 * s.seed, sobe = c.cd > 200 || ((W / C) % 1) * C > 2.6, k = ss(rampa(43, sobe, 1.3, 0.9)) * w, y0 = t[0], y = Math.max(y0 > 0.8 ? 0.66 : y0, A[o + 41]), h = y0 > 0.8 ? 0.58 : y0, Y = h + (y - h) * k; mix(0, Y, w);
+        mix(2, 0.2, w); if (Y > 0.52) { const j = w * clamp((Y - 0.5) / 0.12, 0, 1); mix(4, 0.2, j); mix(5, 0, j); mix(6, -0.22, j); mix(7, 0.03, j); } const b = t[0], gy = b + 0.17, cp = Math.cos(0.5); mix(14, -0.15, w); mix(15, gy, w); mix(16, 0.2, w); mix(17, 0.5, w); mix(18, 0.55, w); mix(8, -0.15, w); mix(9, gy - 0.02, w); mix(10, 0.2, w); mao(-0.15 + Math.sin(0.55) * cp * 0.34, gy + Math.sin(0.5) * 0.34 - 0.02, 0.2 + Math.cos(0.55) * cp * 0.34, w);
+      } else if (!s.pose && dst) { // em pé: arma no braço, ou à frente com as duas mãos na boca do cano
+        const pes = Math.sin(W * 0.21); this.jeito[0] += pes * 0.025 * w; this.jeito[1] -= pes * 0.02 * w; mix(2, -0.02, w); mix(4, 0.1, w); mix(6, -0.07, w); t[3] += clamp(D, -1, 1) * 0.08 * w;
+        if ((s.seed * 17) % 1 < 0.55) { mix(14, -0.215, w); mix(15, 0.93, w); mix(16, 0.17, w); mix(17, 1.66, w); mix(18, 0, w); mix(8, -0.215, w); mix(9, 0.91, w); mix(10, 0.17, w); mao(0.25, 0.8, 0.05, w); }
+        else if (c.cd >= 200) { mix(14, -0.05, w); mix(15, 0.415, w); mix(16, 0.3, w); mix(17, 1.52, w); mix(18, 0, w); mix(8, -0.055, w); mix(9, 1.0, w); mix(10, 0.315, w); mao(-0.03, 1.09, 0.32, w); }
+      }
+      const C = 18 + 9 * s.seed, nc = Math.floor(W / C), ec = (W / C - nc) * C; const pala = ss(rampa(23, vigia && vaga && !vala && S.light > 0.55 && sorte(nc, i, 77) < 0.7 && ec > 2.2 && ec < 6 && !A[o + 26], 1.05, sai * 1.15)); if (pala) { testa(0.125, 0.165, 0.135, pala); this.cot = Math.max(this.cot, pala * 0.8); } // de dia, a mão faz sombra nos olhos
+    } else A[o + 23] = A[o + 43] = 0;
+
+    // mensageiro: curvado, a arma baixa numa mão e a outra segurando a bolsa ou o quepe
+    const r = ss(rampa(24, rec && s.st === "ok" && s.v > 0.25, 0.5, 0.45));
+    if (r && dst) {
+      const lin = s.low && s.pose === 1, k = lin ? 0 : r; t[2] += 0.24 * k; t[0] -= 0.045 * k; const y = t[0], sw = Math.sin(this.phase[i] + s.seed * 6) * 0.07; if (!lin) { mix(14, -0.3, r); mix(15, y - 0.08, r); mix(16, 0.16 + sw, r); mix(17, 0.12, r); mix(18, 0.06, r); mix(8, -0.3, r); mix(9, y - 0.1, r); mix(10, 0.16 + sw, r); }
+      if (s.seed < 0.3 && !lin) { testa(0.07, 0.24, 0.03, r); this.cot = Math.max(this.cot, r * 0.6); } else mao(0.215, y + 0.03, 0.1, r);
+    }
+    if (rec && s.off!.st === "on") { if (s.off!.t < 0.45) { A[o + 48] = T + 0.05; olha(x + Math.sin(f) * 3, z + Math.cos(f) * 3); } } // diante do capitão: continência, e em seguida aponta
+    else if (rec) { const k = M.planos.todos.find((q) => q.correio === s)?.b.cap, d = k ? Math.hypot(k.x - x, k.z - z) : 99; if (d < 8.5) { olha(k!.x, k!.z); if (d < 4.7) A[o + 48] = T + 0.45; } }
+    { const k = ss(rampa(25, A[o + 48] > T && s.st === "ok" && dst && !s.foe, 0.45, 0.6)); if (k) { testa(0.125, 0.165, 0.12, k); this.cot = Math.max(this.cot, k * 0.7); } }
+
+    // aviso: um só gesto, com a mão que a arma deixa livre
+    if (av >= 0 && !A[o + 26] && vaga && !rec && T > this.calou[i]) {
+      const F = M.noticia.avisos[av], d = Math.abs(angDiff(f, Math.atan2(F.f.x - x, F.f.z - z)) - 0.5); this.calou[i] = T + 10 + 8 * s.seed; if (T - F.t < 0.8 && sorte(s.name, F.f.id, 83) < 0.8) { A[o + 27] = d < 1 && sorte(s.name, F.f.id, 84) < (F.alto ? 0.5 : 0.7) ? 2 : 1; A[o + 28] = F.f.x; A[o + 29] = F.f.z; A[o + 47] = F.t + 0.2 + 0.4 * s.seed + 2.1; }
+    }
+    const fala = A[o + 47] > T && vaga, wa = ss(rampa(26, fala, 1, livre ? 1.15 : 0.3));
+    if (wa) {
+      const X = A[o + 28], Z = A[o + 29], rl = angDiff(f + t[19] + A[o + 33], Math.atan2(X - x, Z - z)); if (fala) { gira = clamp(angDiff(f, Math.atan2(X - x, Z - z)) - 0.25, -0.3, 0.3); if (A[o + 27] === 2 || Math.hypot(c.cx - x, c.cz - z) < 3) olha(X, Z); else olha(c.cx, c.cz); }
+      if (A[o + 27] === 2) { const a = clamp(rl, -0.3, 1.5), l = t[2], y = clamp((ter.at(X, Z) - ter.at(x, z)) / Math.max(4, Math.hypot(X - x, Z - z)), -0.25, 0.25); mao(0.205 + 0.51 * Math.sin(a), t[0] + 0.47 * Math.cos(l) - 0.03 + 0.51 * y, t[1] + 0.47 * Math.sin(l) + 0.51 * Math.cos(a), wa); this.cot = Math.max(this.cot, wa); }
+      else { testa(0.085, -0.02, 0.175, wa); t[2] -= 0.05 * wa; this.cot = Math.max(this.cot, wa * 0.7); } // em concha, ao lado da boca
+    }
+
+    // boato: olham para o vulto, uns se abaixam; desmentido, cada um relaxa no seu tempo
+    const tarde = 0.25 + 1.5 * ((s.seed * 23) % 1), medo = !!al && livre && !dorm && !al.falso && T > al.t + tarde && T < al.t + 12 + 12 * s.seed, wb = ss(rampa(31, medo, 0.8, livre ? 1.3 + 1.2 * ((s.seed * 41) % 1) : 0.4));
+    if (medo && !fala) { olha(al!.f.x, al!.f.z); const d = angDiff(f, Math.atan2(al!.f.x - x, al!.f.z - z)); gira = clamp(d * 0.6, s.pose || c.cd < 200 ? -0.3 : -0.8, s.pose || c.cd < 200 ? 0.3 : 0.8); } if (wb) t[2] += 0.05 * wb;
+    { const k = ss(rampa(32, medo && T < al!.t + tarde + 1.6 + s.seed && sorte(s.name, al!.f.id, 91) < 0.4, 0.5, 1)) * (s.pose ? 0.4 : 1); if (k) { t[0] -= 0.2 * k; t[2] += 0.3 * k; t[4] += 0.08 * k; t[6] -= 0.1 * k; t[9] -= 0.17 * k; t[12] -= 0.17 * k; t[10] += 0.05 * k; t[13] += 0.05 * k; if (Math.abs(t[17]) < 1.3) t[15] -= 0.17 * k; } }
+
+    // despertar: cotovelo, senta e olha, e só então a arma
+    const calma = s.off !== null && s.off.k === "dormir" && s.off.st === "up"; if (calma) A[o + 44] = 1; else if (A[o + 44]) { A[o + 44] = 0; if (s.st === "ok" && s.act === "idle") this.atrasa(s, x, z, f, 0.3); } // chamado, a simulação o espera sentar e ajoelhar; ao sair, só o tempo de ficar em pé
+    if (desperta) {
+      const l = this.q[i * NP + 2], só = s.sleep >= 0.98 || (s.sleep > 0.85 && S.light > 0.6); let bx = NaN, bz = 0, bd = 45; for (const a of M.noticia.avisos) { const d = Math.hypot(a.s.x - x, a.s.z - z); if (a.s !== s && a.s.side === s.side && d < bd) { bd = d; bx = a.s.x; bz = a.s.z; } } if (this.lT[i] > T) { bx = this.lx[i]; bz = this.lz[i]; } if (bx !== bx) { bx = x + Math.sin(c.h) * 40; bz = z + Math.cos(c.h) * 40; }
+      A[o + 35] = T; A[o + 36] = bx; A[o + 37] = bz; A[o + 38] = calma ? 1.12 + s.seed * 0.16 : só ? 2.3 + s.seed * 0.7 : 1.35 + s.seed * 0.5; A[o + 39] = l > 1 ? 2 : l < -1 ? 1 : 3; A[o + 49] = 1; A[o + 50] = 0; this.atrasa(s, x, z, f, calma ? 1.4 : 0.4);
+    }
+    if (A[o + 35]) {
+      const vai = !calma && Math.hypot(s.x - s.px, s.z - s.pz) > 0.02; A[o + 50] = Math.min(1, A[o + 50] + dt / (vai ? 0.85 : A[o + 38])); const u = A[o + 50], on = (u < 1 || calma) && s.st === "ok" && s.act === "idle" && !s.foe, k = ss(rampa(49, on, 0.01, u < 1 ? 0.25 : vai ? 0.45 : 0.6)), b = A[o + 39], q = this.q, Q = i * NP; if (!on && !A[o + 49]) A[o + 35] = 0;
+      if (k) {
+        const p1 = ss(clamp(u / 0.26, 0, 1)), p2 = ss(clamp((u - 0.32) / 0.24, 0, 1)), p3 = ss(clamp((u - 0.7) / 0.3, 0, 1)), a1 = LEVANTA[(b - 1) * 2], a2 = LEVANTA[(b - 1) * 2 + 1], a3 = LEVANTA[6]; for (let j = 0; j < 14; j++) { let v = q[Q + j] + (a1[j] - q[Q + j]) * p1; v += (a2[j] - v) * p2; v += (a3[j] - v) * p3; t[j] += (v - t[j]) * k; }
+        if (dst) { const g = b === 3 ? [-0.4, 0.4, -0.05, 1.42, -0.15] : [-0.55, 0.04, -0.1, 0, -0.05], h = b === 3 ? [-0.36, 0.5, 0.16, 1.2, 0] : [-0.4, 0.2, 0.26, 0.35, 0.1]; for (let j = 0; j < 5; j++) mix(14 + j, g[j] + (h[j] - g[j]) * p3, k); if (b === 3) { mix(8, t[14], p3 * k); mix(9, t[15] + 0.02, p3 * k); mix(10, t[16], p3 * k); } }
+        if (on && u > 0.24) { olha(A[o + 36], A[o + 37], 1.2); if (u > 0.5) gira = clamp(angDiff(f, Math.atan2(A[o + 36] - x, A[o + 37] - z)) * 0.5, -0.5, 0.5); }
+      }
+    }
+    this.mola(o + 33, gira, dorm ? 4 : !livre ? 6 : fala || medo ? 2.2 : 1.7, dt); t[19] += A[o + 33]; rampa(46, olho > 0, 0.3, 0.4);
+    if (!vigia && av < 0 && !al && !rec && !dorm && A[o + 22] + A[o + 24] + A[o + 25] + A[o + 26] + A[o + 31] + A[o + 32] + A[o + 46] + A[o + 49] === 0 && Math.abs(A[o + 33]) + Math.abs(A[o + 34]) < 0.004 && T > A[o + 48] && A[o + 47] < T) { A.fill(0, o + 22, o + 45); A.fill(0, o + 46, o + NS); this.ativo[i] &= 1; } else this.ativo[i] |= 2;
   }
 
   update(alpha: number, dt: number, player: Side | -1, frozen: boolean, fog = false) {
-    this.al = alpha; this.quadro = dt; if (this.muda.length !== this.vis.length) { this.corpo = new Float32Array(this.vis.length * 4); this.muda = new Float32Array(this.vis.length); this.solta = new Float32Array(this.vis.length); this.acena = new Float32Array(this.vis.length); this.pega = new Float32Array(this.vis.length); this.anterior = new Float32Array(this.vis.length); this.deita = new Float32Array(this.vis.length); this.apoia = new Float32Array(this.vis.length); this.bracos.tamanho(this.vis.length); } if (this.lift.length !== this.vis.length) { this.lift = new Float32Array(this.vis.length); this.fallen.off = (tag) => this.pile.remove(tag); } let busy = 0, rush = 0; for (const g of this.rag) if (g && !g.still) busy++;
+    this.al = alpha; this.quadro = dt; if (this.muda.length !== this.vis.length) { this.corpo = new Float32Array(this.vis.length * 4); this.muda = new Float32Array(this.vis.length); this.solta = new Float32Array(this.vis.length); this.acena = new Float32Array(this.vis.length); this.pega = new Float32Array(this.vis.length); this.anterior = new Float32Array(this.vis.length); this.deita = new Float32Array(this.vis.length); this.apoia = new Float32Array(this.vis.length); this.bracos.tamanho(this.vis.length); } if (this.lift.length !== this.vis.length) { this.lift = new Float32Array(this.vis.length); this.fallen.off = (tag) => { this.pile.remove(tag); this.mortos.delete(tag); }; } let busy = 0, rush = 0; for (const g of this.rag) if (g && !g.still) busy++;
     this.horses.update(alpha, frozen ? 0 : dt, player, this.vis, frozen); const S = this.sim, T0 = S.t, ter = S.ter, hide: V3 = [0, -50, 0], X: V3 = [1, 0, 0], Y: V3 = [0, 1, 0], Z: V3 = [0, 0, 1];
+    { const L = S.mente.gente.conversas; this.par.fill(-1); for (let k = 0; k < L.length; k++) this.par[L[k].a.id] = this.par[L[k].b.id] = k; }
+    { this.da.clear(); if (this.recebe.size) for (const k of this.recebe.keys()) if (!S.mente.gente.gestos.has(k)) this.recebe.delete(k); for (const [k, g] of S.mente.gente.gestos) { if (g.k !== "passa") continue; let c = this.recebe.get(k); if (c?.g !== g) { let r = -1, m = 0.6; S.near(g.x, g.z, 1, (o) => { const d = Math.hypot(o.x - g.x, o.z - g.z); if (o.id !== k && d < m) { m = d; r = o.id; } }); this.recebe.set(k, (c = { g, r })); } if (c.r >= 0) this.da.set(c.r, k); } } // quem está recebendo algo, e de quem
+    { const L = S.mente.noticia.avisos; for (const k of this.avisou) this.aviso[k] = -1; this.avisou.length = 0; for (let k = 0; k < L.length; k++) if (T0 - L[k].t < 3) { this.aviso[L[k].s.id] = k; this.avisou.push(L[k].s.id); } }
     for (const s of S.men) {
       const i = s.id, j = this.li[i], pl = this.pool[uni(s)], q = this.q, o = i * NP;
       const seen = !fog || player === -1 || s.side === player || s.st === "dead" || s.st === "down" || s.st === "evac" || s.st === "sur" || S.winner >= 0 || S.t - s.spotT < 6;
@@ -672,11 +871,11 @@ export class Soldiers {
         if (!g.still && !frozen) { if (busy > 90 && rush < 4) { g.settle(this.floor, this.pile); rush++; busy--; } else g.update(dt, this.floor, this.pile); }
         if (!g.drawn) this.corpse(s, g); continue;
       } else this.vis[i] = 1;
-      const x = s.px + (s.x - s.px) * alpha, z = s.pz + (s.z - s.pz) * alpha, f = s.pface + angDiff(s.pface, s.face) * alpha;
+      let x = s.px + (s.x - s.px) * alpha, z = s.pz + (s.z - s.pz) * alpha, f = s.pface + angDiff(s.pface, s.face) * alpha; const v0 = s.v; if (this.fica.size) { const F = this.fica.get(i); if (F) { this.segue(s, F, x, z, f, frozen ? 0 : dt); x = F.x; z = F.z; f = F.f; s.v = F.v; } } // recém-acordado, ou dando o recado: o desenho ainda está ali
       if (!frozen) { const p0 = this.phase[i], p1 = (this.phase[i] += s.v * dt * ((s.gun ? s.v < 2.2 : s.porter && s.v < 2.6) && s.st === "ok" ? (2 * Math.PI) / this.passada(s) : s.v > 2.5 ? 2.9 : 3.5)), b = s.seed * 6 / Math.PI - 0.5, n0 = Math.floor(p0 / Math.PI + b), n1 = Math.floor(p1 / Math.PI + b);
         if (n1 > n0 && this.step && !s.up && (s.st === "ok" || s.st === "rout") && s.pose !== 2 && s.v > 0.25) for (let n = Math.max(n0 + 1, n1 - 2); n <= n1; n++) { const left = (n & 1) === 0, o = left ? -0.12 : 0.12, st = clamp(s.v * 0.17, 0.12, 0.52) * 1.05 - (n1 - n) * 0.9, sn = Math.sin(f), cs = Math.cos(f); this.step(s, x + sn * st + cs * o, z + cs * st - sn * o, f, left); } } // o pé que acaba de pousar
-      this.jeito.fill(0); this.pose(s, this.phase[i] + s.seed * 6); this.react(s, i, dt, x, z, f, frozen);
-      const r = 1 - Math.exp(-dt * (s.act === "melee" || (s.gun && s.act !== "idle") ? 18 : s.c.band && this.beat !== null && s.st === "ok" ? 30 : s.v > 0.3 ? 14 : 8)), still = s.st === "dead";
+      this.jeito.fill(0); this.pose(s, this.phase[i] + s.seed * 6); this.convive(s, i, frozen ? 0 : dt, x, z, f); this.ronda(s, i, frozen ? 0 : dt, x, z, f); if (this.fica.size) { const F = this.fica.get(i), b = F && (F.porta ?? F.b); if (b) { const [u, v] = this.naLona(b, x, z), l = v * b.abre, k = Math.abs(u) > b.w || l < -b.d ? 0 : clamp((b.d + 0.7 - l) / 0.7, 0, 1), t = this.tgt, h = Math.max(0, t[0] - (l < b.d - 0.6 ? 0.36 : 0.5)) * k; if (k && Math.abs(t[2]) < 0.9) { t[0] -= h; t[2] += 0.55 * k * clamp(h / 0.1, 0, 1); for (const j of [9, 12, 15]) t[j] = Math.max(0.12, t[j] - h - 0.08 * k); for (const j of [10, 13, 16]) t[j] += 0.12 * k; if (t[17] > 0.35) t[17] += (0.35 - t[17]) * k; } } } this.react(s, i, dt, x, z, f, frozen); // debaixo da lona e na porta, abaixado
+      const r = 1 - Math.exp(-dt * (s.act === "melee" || (s.gun && s.act !== "idle") ? 18 : s.c.band && this.beat !== null && s.st === "ok" ? 30 : s.v > 0.3 ? (this.fica.has(i) || (this.ativo[i] && !(s.off !== null && s.off.k === "recado")) ? 6 : s.off !== null && s.off.k === "recado" ? 3.5 + 10.5 * this.soc[i * NS + 24] : 14) : 8)), still = s.st === "dead";
       const era = this.antes[i], serve = (!!s.gun || s.gunner || (s.porter && (s.act === "lid" || s.act === "take"))) && s.st === "ok" && !s.up, outro = era !== s.act && !((era === "ram" || era === "hold") && (s.act === "ram" || s.act === "hold") && s.gun?.vara.de === s); if (era !== s.act) { this.antes[i] = s.act; this.muda[i] = 0; } this.muda[i] += dt; if (!frozen && s.gun) this.acena[i] += clamp((s.act === "signal" ? 1 : 0) - this.acena[i], -dt * 1.8, dt * 2); const calma = s.gun ? Math.min(r, 1 - Math.exp(-dt * (3 + (s.act === "ram" || s.act === "hold" || s.act === "bear" ? 15 : 4) * clamp(this.muda[i] / 0.9 - 0.15, 0, 1)))) : r; // um gesto novo começa devagar
       if (!frozen && !still) for (let k = 0; k < NP; k++) q[o + k] += (this.tgt[k] - q[o + k]) * (k > 3 && k < 8 ? (serve && s.v < 0.25 ? Math.min(r, 1 - Math.exp(-dt * 7)) : r) : calma);
       if (!frozen) for (let k = 0; k < (serve ? 2 : 4); k++) this.corpo[i * 4 + k] += ((still ? 0 : this.jeito[k]) - this.corpo[i * 4 + k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); // o morto parte da pose em que estava
@@ -694,7 +893,7 @@ export class Soldiers {
       const hip: V3 = [gi, py, pz], at = (a: number, b: number, c: number): V3 => [hip[0] + tX[0] * a + tY[0] * b + tZ[0] * c, hip[1] + tX[1] * a + tY[1] * b + tZ[1] * c, hip[2] + tX[2] * a + tY[2] * b + tZ[2] * c];
       this.put(pl.torso.a, j, hip, tX, tY, tZ); const up = Math.abs(l) > 0.9; this.put(pl.skirt.a, j, hip, up ? tX : X, up ? tY : Y, up ? tZ : Z);
       { const hurt = s.st === "down" || s.st === "dead" || s.st === "evac" || s.hp < 0.95, K0 = this.k; if (!hurt || s.medic) this.k = 0; this.put(this.stain.a, i, at((s.seed - 0.5) * 0.2, 0.14 + ((s.seed * 13) % 1) * 0.24, 0), tX, tY, this.raso(tZ), s.hp < 0.95 && s.st === "ok" ? 0.75 : 1.1); this.k = K0; }
-      const tom = q[o + 20], hl = clamp(l * 0.35, -1.2, 0.45) + (l > 1 ? 0.35 : 0) + Math.abs(tom) * 0.45, hY: V3 = l < -1 ? tY : [0, Math.cos(hl), Math.sin(hl)], hZ: V3 = l < -1 ? tZ : [0, -Math.sin(hl), Math.cos(hl)], neck = at(0, 0.56, 0);
+      const tom = q[o + 20], hl = clamp(l * 0.35, -1.2, 0.45) + (l > 1 ? 0.35 : 0) + Math.abs(tom) * 0.45 + (this.ativo[i] ? this.soc[i * NS + 4] : 0), hY: V3 = l < -1 ? tY : [0, Math.cos(hl), Math.sin(hl)], hZ: V3 = l < -1 ? tZ : [0, -Math.sin(hl), Math.cos(hl)], neck = at(0, 0.56, 0);
       const ya = this.hy[i], ca = Math.cos(ya), sa = Math.sin(ya), yr = (v: V3): V3 => [v[0] * ca + v[2] * sa, v[1], -v[0] * sa + v[2] * ca], hX1 = yr(up ? tX : X), hY1 = yr(hY), hZ2 = yr(hZ), ci = Math.cos(tom), si = Math.sin(tom), tomba = (a: V3, b: V3, c: number, d: number): V3 => [a[0] * c + b[0] * d, a[1] * c + b[1] * d, a[2] * c + b[2] * d], hY2 = tom ? tomba(hY1, hX1, ci, si) : hY1, hX = tom ? tomba(hX1, hY1, ci, -si) : hX1, hX0 = tom ? hX : yr(X); // a cabeça vira para onde ele olha
       if (s.scar !== this.had[i]) { this.had[i] = s.scar; this.wrapH.a.fill(0, i * 16, i * 16 + 16); this.wrapL.a.fill(0, i * 64, i * 64 + 64); }
       if (lost & 1) { this.put(this.stump.a, i * 5, at(0, 0.56, 0), tX, tY, tZ, 1.05); this.k = 0; }
@@ -702,32 +901,33 @@ export class Soldiers {
       if (s.scar & 1) { this.put(this.wrapH.a, i, neck, hX, hY2, hZ2); this.k = 0; }
       if (s.st === "dead" && s.seed < 0.6) this.put(pl.hat.a, j, [0.35, -0.12, neck[2] * 1.3], X, Y, Z); else this.put(pl.hat.a, j, neck, hX0, hY2, hZ2); this.k = full;
       const lie = py < 0.35 && Math.abs(l) > 0.75, kp: V3 = lie ? [l < 0 ? 0.3 : 1, l < 0 ? 1 : 0.05, 0] : s.up ? [0.75, 0.1, 1] : [0, 0.15, 1];
+      const livre = this.destro(s) ? 1 : 0, passa = this.ativo[i] > 0 && this.soc[i * NS + 21] > 0;
       for (let k = 0; k < 2; k++) {
-        const sd = k ? 1 : -1, H: V3 = [gi + 0.095 * sd, py - 0.02, pz], foot: V3 = [(s.up ? 0.33 : 0.11) * sd + (lie ? 0.06 * sd : 0), q[o + (k ? 7 : 5)] + 0.06, q[o + (k ? 6 : 4)]];
+        const sd = k ? 1 : -1, ct = k === livre ? this.cot : 0, H: V3 = [gi + 0.095 * sd, py - 0.02, pz], foot: V3 = [(s.up ? 0.33 : 0.11) * sd + (lie ? 0.06 * sd : 0), q[o + (k ? 7 : 5)] + 0.06, q[o + (k ? 6 : 4)]];
         if (k && passo > 0) { foot[0] += 0.32 * passo; foot[1] += 0.07 * Math.sin(Math.PI * passo); foot[2] += 0.05 * passo; }
         const [kn, ft] = this.ik(H, foot, TH, SH, lie || s.up ? [kp[0] * sd, kp[1], kp[2]] : k && passo > 0 ? [0.8 * passo, 0.15, 1] : kp); const noLeg = lost & (8 << k), noArm = lost & (2 << k), hL = half(s, 2 + k), hA = half(s, k); if (noLeg) { this.put(this.stump.a, i * 5 + 3 + k, hL ? kn : H, X, Y, Z, hL ? 1 : 1.35); if (!hL) this.k = 0; } this.bone(pl.thigh.a, j * 2 + k, H, kn, Z); if (s.scar & (8 << k)) { if (s.seed < 0.5) this.bone(this.wrapL.a, i * 4 + 2 + k, H, kn, Z, 1.14); else this.bone(this.wrapL.a, i * 4 + 2 + k, kn, ft, Z, 0.95); } if (noLeg) this.k = 0; this.bone(pl.shin.a, j * 2 + k, kn, ft, lie ? [0, l < 0 ? 1 : -0.6, 0.4] : Z); this.k = full;
         const Sh = at(0.205 * sd, 0.47, 0), hp: V3 = k ? [q[o + 11], q[o + 12], q[o + 13]] : [q[o + 8], q[o + 9], q[o + 10]], ou = this.corpo[i * 4 + 2 + k];
         let polo: V3 | null = null; if (serve && !lost) {
-          const g: V3 = k ? [this.tgt[11], this.tgt[12], this.tgt[13]] : [this.tgt[8], this.tgt[9], this.tgt[10]], L = (this.novo ? 0.1 : 0.12) * sd, orelha: V3 = [neck[0] + hX[0] * L + hY2[0] * 0.113 - hZ2[0] * 0.012, neck[1] + hX[1] * L + hY2[1] * 0.113 - hZ2[1] * 0.012, neck[2] + hX[2] * L + hY2[2] * 0.113 - hZ2[2] * 0.012], tapa = this.jeito[2 + k] > 0.5;
+          const g: V3 = k ? [this.tgt[11], this.tgt[12], this.tgt[13]] : [this.tgt[8], this.tgt[9], this.tgt[10]], L = (this.nova ? 0.1 : 0.12) * sd, orelha: V3 = [neck[0] + hX[0] * L + hY2[0] * 0.113 - hZ2[0] * 0.012, neck[1] + hX[1] * L + hY2[1] * 0.113 - hZ2[1] * 0.012, neck[2] + hX[2] * L + hY2[2] * 0.113 - hZ2[2] * 0.012], tapa = this.jeito[2 + k] > 0.5;
           if (tapa) for (let e = 0; e < 3; e++) g[e] = orelha[e]; else if (this.mw[k] > 0) for (let e = 0; e < 3; e++) g[e] += (this.mv[k][e] - g[e]) * this.mw[k];
           const rit = tapa ? 1.05 + s.seed * 0.2 : s.act === "idle" ? 1.1 + s.seed * 0.25 : s.act === "ram" || s.act === "hold" || s.act === "staff" ? 0.75 : s.act === "lid" || s.act === "take" ? 0.85 : 0.95;
           const [m, c] = this.bracos.mover(i, k, frozen ? 0 : dt, g, outro, s.act === "cord" || s.act === "signal" || this.mw[k] > 0.5, rit, Sh, { hip, X: tX, Y: tY, Z: tZ, nuca: neck, topo: hY2 }, (() => { const w = clamp((hp[1] - Sh[1] + 0.4) / 0.45, 0, 1), u = w * w * (3 - 2 * w); return tapa || u > 0.6 || (s.act === "idle" && s.v < 0.25) ? [(0.22 + 0.14 * u) * sd, -0.8 - 0.1 * u, -0.6 + 0.94 * u] as V3 : [0.7 * sd, -0.8, -0.35] as V3; })()); // com o braço baixo, o cotovelo fica atrás; com a mão no alto, embaixo dela
           polo = c; for (let e = 0; e < 3; e++) { hp[e] = m[e]; q[o + 8 + k * 3 + e] = m[e]; } const perto = Math.hypot(m[0] - orelha[0], m[1] - orelha[1], m[2] - orelha[2]); this.corpo[i * 4 + 2 + k] = perto < 0.24 ? 1 - clamp((perto - 0.03) / 0.21, 0, 1) : 0;
           const H = s.gun ? VARA.get(s.gun) : undefined; if (H && H.de === s) { H.w[k] = this.mw[k] * clamp((this.bracos.chegou - 0.3) / 0.695, 0, 1); }
         } else { if (!k) this.bracos.esquece(i); if (this.mw[k] > 0.02) for (let e = 0; e < 3; e++) hp[e] += (this.mv[k][e] - hp[e]) * this.mw[k]; }
-        if (ou > 0.02 && !polo) { const L = (this.novo ? 0.1 : 0.12) * sd; for (let e = 0; e < 3; e++) hp[e] += (neck[e] + hX[e] * L + hY2[e] * 0.113 - hZ2[e] * 0.012 - hp[e]) * ou; } // a palma vai à orelha, onde quer que a cabeça esteja
-        const [el, hd] = this.ik(Sh, hp, UA, FA, polo ?? (lie && l > 0 ? [sd, 0.1, -0.1] : k === 0 && tom && !lie ? [-0.95, -0.55, -0.3] : [sd * (0.7 - 0.2 * ou), -0.8 + 0.1 * ou, -0.35 + 0.85 * ou])); if (noArm) { this.put(this.stump.a, i * 5 + 1 + k, hA ? el : Sh, X, Y, Z, hA ? 0.8 : 1); if (!hA) this.k = 0; } this.bone(pl.uarm.a, j * 2 + k, Sh, el, Z); if (s.scar & (2 << k)) { if (s.seed < 0.6) this.bone(this.wrapL.a, i * 4 + k, Sh, el, Z, 0.82); else this.bone(this.wrapL.a, i * 4 + k, el, hd, Z, 0.72); } if (noArm) this.k = 0; this.bone(pl.farm.a, j * 2 + k, el, hd, Z); this.put(this.hand.a, i * 2 + k, hd, X, Y, Z); this.k = full;
-        if (k === (this.destro(s) ? 0 : 1)) { const K0 = this.k; if (s.act !== "rest" || s.mood || s.st !== "ok") this.k = 0; this.put(this.cig.a, i, hd, X, Y, Z); this.k = K0; }
+        if (ou > 0.02 && !polo) { const L = (this.nova ? 0.1 : 0.12) * sd; for (let e = 0; e < 3; e++) hp[e] += (neck[e] + hX[e] * L + hY2[e] * 0.113 - hZ2[e] * 0.012 - hp[e]) * ou; } // a palma vai à orelha, onde quer que a cabeça esteja
+        const [el, hd] = this.ik(Sh, hp, UA, FA, polo ?? (lie && l > 0 ? [sd, 0.1, -0.1] : k === 0 && tom && !lie ? [-0.95, -0.55, -0.3] : [sd * (0.7 - 0.2 * ou - 0.38 * ct), -0.8 + 0.1 * ou - 0.1 * ct, -0.35 + 0.85 * ou - 0.15 * ct])); if (noArm) { this.put(this.stump.a, i * 5 + 1 + k, hA ? el : Sh, X, Y, Z, hA ? 0.8 : 1); if (!hA) this.k = 0; } this.bone(pl.uarm.a, j * 2 + k, Sh, el, Z); if (s.scar & (2 << k)) { if (s.seed < 0.6) this.bone(this.wrapL.a, i * 4 + k, Sh, el, Z, 0.82); else this.bone(this.wrapL.a, i * 4 + k, el, hd, Z, 0.72); } if (noArm) this.k = 0; this.bone(pl.farm.a, j * 2 + k, el, hd, Z); this.put(this.hand.a, i * 2 + k, hd, X, Y, Z); this.k = full;
+        if (k === (passa ? livre : 1 - livre)) { const K0 = this.k; if (!passa && (s.act !== "rest" || s.mood || s.st !== "ok")) this.k = 0; const w = passa ? 0.06 / FA : 0; const cart = passa && this.soc[i * NS + 21] === 2; if (!cart && passa) { this.k = 0; this.put(this.cart.a, i, hd, X, Y, Z); this.k = K0; } this.put((cart ? this.cart : this.cig).a, i, w ? [hd[0] + (hd[0] - el[0]) * w, hd[1] + (hd[1] - el[1]) * w - 0.02, hd[2] + (hd[2] - el[2]) * w] : hd, X, Y, Z); this.k = K0; } // o cigarro na boca do trincheirado, ou o que ele passa ao camarada
       }
       const gp = q[o + 17], gw = q[o + 18], cp = Math.cos(gp), spn = Math.sin(gp), cw = Math.cos(gw), sw = Math.sin(gw), gZ: V3 = [sw * cp, spn, cw * cp], gY: V3 = [-sw * spn, cp, -cw * spn], gX: V3 = [cw, 0, -sw], gO: V3 = [q[o + 14], q[o + 15], q[o + 16]];
       const dig = s.act === "dig" && s.st === "ok", sack = s.act === "bag" && s.st === "ok" && (T0 + s.seed * 50) * 0.42 % 1 < 0.82, off = s.rank === 1, flag = s.rank === 2 && s.st === "ok";
       const K = this.k, show = (p: Pool, on: boolean) => { this.k = on ? K : 0; this.put(p.a, i, on ? gO : hide, gX, gY, gZ); this.k = K; };
       show(this.sack, sack); show(this.crate, s.porter && s.act === "haul" && s.st === "ok"); show(this.rifle, !dig && s.act !== "bag" && !off && !flag && !s.medic && !s.up && !s.gun && !s.c.band && s.lift < 0.05 && s.st !== "evac"); show(this.shovel, dig); show(this.sabre, off && !s.c.band && !dig && s.act !== "bag" && s.st !== "down"); if (s.c.cav) { this.k = s.up && !off && !flag ? K : 0; this.put(this.lance.a, j, gO, gX, gY, gZ); this.k = K; }
       if (s.c.band) { const m = INSTR.indexOf(PLAYS[j % PLAYS.length]); if (s.lift > 0.05 || s.st === "evac") this.k = 0; this.put(this.instr[m].a, j, gO, gX, gY, gZ); if ((m !== 1 && m !== 2 && m !== 4) || s.st !== "ok") this.k = 0; for (const h of [0, 1]) { if (h === 0 && m !== 2) { const K0 = this.k; this.k = 0; this.put(this.stick.a, j * 2, hide, X, Y, Z); this.k = K0; continue; } const a = h ? 0.35 : -0.35, c1 = Math.cos(0.45), s1 = Math.sin(0.45); this.put(this.stick.a, j * 2 + h, [q[o + (h ? 11 : 8)], q[o + (h ? 12 : 9)], q[o + (h ? 13 : 10)]], [Math.cos(a), 0, Math.sin(a)], [-Math.sin(a) * s1, c1, Math.cos(a) * s1], [-Math.sin(a) * c1, -s1, Math.cos(a) * c1]); } this.k = K; }
-      if (s.st === "dead") this.birth(s);
+      if (s.st === "dead") this.birth(s); s.v = v0;
     }
     for (const p of this.pool) for (const k of Object.values(p)) (k as Pool).im.instanceMatrix.needsUpdate = true;
     if (this.hairOn) for (const p of this.hair) p.im.instanceMatrix.needsUpdate = true;
-    for (const p of [this.stain, this.sack, this.crate, this.cig, this.head, this.hand, this.rifle, this.shovel, this.sabre, this.wrapH, this.wrapL, this.lance, this.stick, ...this.instr]) p.im.instanceMatrix.needsUpdate = true;
+    for (const p of [this.stain, this.sack, this.crate, this.cig, this.cart, this.head, this.hand, this.rifle, this.shovel, this.sabre, this.wrapH, this.wrapL, this.lance, this.stick, ...this.instr]) p.im.instanceMatrix.needsUpdate = true;
   }
 }

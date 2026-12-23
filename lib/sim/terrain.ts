@@ -240,18 +240,16 @@ export class Terrain {
 
   /** Trecho que passa diante dos canos de uma vala amiga. */
   crosses(ax: number, az: number, bx: number, bz: number, side: number) { const L = Math.hypot(bx - ax, bz - az); let n = 0; for (let q = 0; q < L; q += 2) if (this.front[side][(((az + ((bz - az) * q) / L) / NC) | 0) * NW + (((ax + ((bx - ax) * q) / L) / NC) | 0)]) n += 2; return n; }
-  /** Campo de fluxo até (tx,tz). Com `threats`, evita terreno batido pelas vistas do inimigo. */
-  flow(tx: number, tz: number, threats?: { x: number; z: number }[], caution = 2.5, side = -1, shy?: Float32Array): Int32Array {
-    const n = NW * ND, dist = new Float64Array(n).fill(1e9), next = new Int32Array(n).fill(-1), extra = new Float32Array(n);
-    if (threats?.length) for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
-      const cx = x * NC + 2, cz = z * NC + 2; let e = 0;
-      for (const t of threats) {
-        const d = Math.hypot(t.x - cx, t.z - cz); if (d > 230) continue;
-        if (this.vis(t.x, t.z, this.at(t.x, t.z) + 1.5, cx, cz, this.at(cx, cz), 1.7) > 0.3) e += caution * (1 - d / 260);
-        if (d < 45) e += caution * 1.5;
-      }
-      extra[z * NW + x] = e;
+  /** Soma em `batido` o terreno que este inimigo vê. É conta pesada: quem chama faz um inimigo por passo. */
+  bate(t: { x: number; z: number }, batido: Float32Array, caution = 2.5) {
+    const y = this.at(t.x, t.z) + 1.5; for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
+      const cx = x * NC + 2, cz = z * NC + 2, d = Math.hypot(t.x - cx, t.z - cz); if (d > 230) continue;
+      batido[z * NW + x] += (this.vis(t.x, t.z, y, cx, cz, this.at(cx, cz), 1.7) > 0.3 ? caution * (1 - d / 260) : 0) + (d < 45 ? caution * 1.5 : 0);
     }
+  }
+  /** Campo de fluxo até (tx,tz). Com `batido`, evita o terreno que o inimigo vê. */
+  flow(tx: number, tz: number, batido?: Float32Array, side = -1, shy?: Float32Array): Int32Array {
+    const n = NW * ND, dist = new Float64Array(n).fill(1e9), next = new Int32Array(n).fill(-1), extra = batido ?? new Float32Array(n);
     if (side >= 0) { const f = this.front[side]; for (let i = 0; i < n; i++) extra[i] += f[i]; }
     if (shy) for (let i = 0; i < n; i++) extra[i] += shy[i];
     const heap: number[] = [], key: number[] = [];

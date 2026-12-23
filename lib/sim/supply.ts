@@ -15,7 +15,7 @@ export class Supply {
   private sim: Sim; private clock = 0; private ids = 1;
   constructor(sim: Sim, side: Side, c: Company) {
     this.sim = sim; this.side = side; this.c = c; const d = DEPOT[side];
-    this.depot = { id: 0, side, x: d.x, z: d.z, face: side ? 0 : Math.PI, n: Infinity, trench: null, flow: sim.ter.flow(d.x, d.z, undefined, 0, side), was: 0 };
+    this.depot = { id: 0, side, x: d.x, z: d.z, face: side ? 0 : Math.PI, n: Infinity, trench: null, flow: sim.ter.flow(d.x, d.z, undefined, side), was: 0 };
   }
   get alive() { return this.crew.filter((p) => p.s.st === "ok").length; }
   get busy() { return this.crew.filter((p) => p.s.st === "ok" && p.box).length; }
@@ -27,7 +27,7 @@ export class Supply {
   }
   private slot(runner: boolean) { const L = this.c.men.filter((m) => m.runner === runner); return L.find((m) => m.st === "gone") ?? L.find((m) => m.st === "dead"); }
   private enlist(s: Soldier, q: { x: number; z: number }) {
-    this.sim.bury(s); Object.assign(s, { st: "ok", act: "idle", pose: 0, hp: 1, hits: 0, v: 0, crawl: false, stab: false, lift: 0, carrier: null, helper: null, foe: null, hitT: -99, spotT: -99, x: q.x, z: q.z, px: q.x, pz: q.z, gx: q.x, gz: q.z, face: this.depot.face, pface: this.depot.face }); this.version++;
+    if (s.st === "gone" && s.gib) this.sim.recruta(s); this.sim.bury(s); Object.assign(s, { st: "ok", act: "idle", pose: 0, hp: 1, hits: 0, v: 0, crawl: false, stab: false, lift: 0, carrier: null, helper: null, foe: null, hitT: -99, spotT: -99, x: q.x, z: q.z, px: q.x, pz: q.z, gx: q.x, gz: q.z, face: this.depot.face, pface: this.depot.face }); this.version++;
   }
   get handing() { return this.runners.filter((r) => r.s.st === "ok").length; }
   /** Um entregador: tira cartuchos das caixas e leva até a mão de cada soldado. */
@@ -37,10 +37,10 @@ export class Supply {
   }
   /** Há entregador a serviço desta companhia? */
   expects(c: Company) { return this.runners.some((r) => r.c === c && r.s.st === "ok"); }
-  refresh(b: Box) { b.flow = this.sim.ter.flow(b.x, b.z, undefined, 0, this.side); }
+  refresh(b: Box) { b.flow = this.sim.ter.flow(b.x, b.z, undefined, this.side); }
   place(p: BoxPlan): Box | null {
     if (!p.ok) return null; const T = this.sim.ter, i = T.idx(p.x, p.z);
-    const b: Box = { id: this.ids++, side: this.side, x: p.x, z: p.z, face: p.face, n: 0, trench: p.trench, flow: T.flow(p.x, p.z, undefined, 0, this.side), was: T.cov[i] }; T.cov[i] = Math.max(T.cov[i], 0.6); this.boxes.push(b); this.version++; return b;
+    const b: Box = { id: this.ids++, side: this.side, x: p.x, z: p.z, face: p.face, n: 0, trench: p.trench, flow: T.flow(p.x, p.z, undefined, this.side), was: T.cov[i] }; T.cov[i] = Math.max(T.cov[i], 0.6); this.boxes.push(b); this.version++; return b;
   }
   remove(b: Box) { this.boxes = this.boxes.filter((q) => q !== b); this.sim.ter.cov[this.sim.ter.idx(b.x, b.z)] = b.was; this.forget(b); this.version++; }
   private forget(b: Box) { for (const p of this.crew) if (p.box === b) p.box = null; for (const s of this.sim.men) if (s.box === b) s.box = null; for (const r of this.runners) if (r.box === b) { r.box = null; r.st = "wait"; } }
@@ -88,7 +88,7 @@ export class Supply {
       if (r.s.st !== "ok" || r.st === "take" || r.st === "give") continue; const lack = (c: Company) => c.men.reduce((a, m) => a + (m.st === "ok" && m.ammo <= 14 ? AMMO - m.ammo : 0), 0);
       if (r.c && r.c.active && lack(r.c) > 5 && r.c.order.k !== "charge") continue; r.c = null; r.w = null; let bs = 0;
       for (const c of this.sim.cos) {
-        if (c.side !== this.side || !c.active || c.order.k === "charge" || c.cd < 18) continue; const n = this.runners.filter((q) => q !== r && q.c === c).length, v = (lack(c) / (1 + n * 2)) / (50 + Math.hypot(c.cx - r.s.x, c.cz - r.s.z)); if (v > bs && lack(c) > 24) { bs = v; r.c = c; }
+        if (c.side !== this.side || !c.active || c.order.k === "charge" || c.cd < 18) continue; const n = this.runners.filter((q) => q !== r && q.c === c).length, v = (((this.sim.mente.planos.cartucho.get(c.id) ?? -1) > this.sim.t ? 2.5 : 1) * lack(c) / (1 + n * 2)) / (50 + Math.hypot(c.cx - r.s.x, c.cz - r.s.z)); if (v > bs && lack(c) > 24) { bs = v; r.c = c; }
       }
       if (!r.c && r.st === "go") r.st = "wait";
     }

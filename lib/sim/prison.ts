@@ -13,9 +13,9 @@ export class Prison {
   side: Side; x: number; z: number; gate: { x: number; z: number; flow: Int32Array }; list = new Map<Soldier, Held>(); private sim: Sim;
   constructor(sim: Sim, side: Side) {
     this.sim = sim; this.side = side; const p = PEN[side], z = p.z + (side ? 1 : -1) * (YARD.d / 2 + 1); this.x = p.x; this.z = p.z; // a entrada fica do lado do campo
-    this.gate = { x: p.x, z, flow: sim.ter.flow(p.x, z, undefined, 0, side) };
+    this.gate = { x: p.x, z, flow: sim.ter.flow(p.x, z, undefined, side) };
   }
-  refresh() { this.gate.flow = this.sim.ter.flow(this.gate.x, this.gate.z, undefined, 0, this.side); }
+  refresh() { this.gate.flow = this.sim.ter.flow(this.gate.x, this.gate.z, undefined, this.side); }
   get inside() { let n = 0; for (const h of this.list.values()) if (h.st !== "go") n++; return n; }
   get coming() { return this.list.size - this.inside; }
   private spot(i: number) {

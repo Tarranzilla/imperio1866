@@ -53,7 +53,7 @@ export class Commander {
       // o Brasil conhece o alcance da Minié: ocupa a posição livre e cava antes do choque
       if (!m && (o.owner === this.side || (this.side === 0 && this.force(o.x, o.z, 130, 1) < 8))) { this.defend(b, o); return; }
       let tc: Company | null = null, bd = 95; // tropa vista perto do objetivo vira alvo do assalto
-      for (const c of S.cos) if (c.side !== this.side && c.active > 3 && S.seen(c, this.side)) { const d = Math.hypot(c.cx - o.x, c.cz - o.z) + c.active * 0.6; if (d < bd) { bd = d; tc = c; } }
+      for (const c of S.cos) if (c.side !== this.side && c.active > 3 && this.sabe(c)) { const d = Math.hypot(c.cx - o.x, c.cz - o.z) + c.active * 0.6; if (d < bd) { bd = d; tc = c; } }
       S.orderBat(b, "attack", tc ? tc.cx : o.x, tc ? tc.cz : o.z, { tc });
       this.mem.set(b.id, { aim: o.id, kind: "attack", t: S.t });
     });
@@ -91,7 +91,7 @@ export class Commander {
   private riders(c: Company) {
     const S = this.sim; if (c.order.k === "charge" || c.moving || S.cav.waiting(c)) return; const ready = c.fat < 0.3 && S.t - c.chargeT > 60 && c.mor > 50; let best: { x: number; z: number; tc: Company | null } | null = null, bv = 0.55;
     if (ready) {
-      for (const f of S.cos) { if (f.side === this.side || f.active < 3 || !S.seen(f, this.side)) continue; const d = Math.hypot(f.cx - c.cx, f.cz - c.cz); if (d > 210) continue; const v = (f.routing > f.active * 0.4 ? 0.6 : 0) + f.sup * 0.6 + (f.cur === "atiradores" ? 0.35 : 0) + (f.stage === "fight" ? 0.25 : 0) + (f.shaky ? 0.4 : 0) - (f.trench ? 0.8 : 0) - d / 500 - Math.max(0, f.active - c.active) / 40; if (v > bv) { bv = v; best = { x: f.cx, z: f.cz, tc: f }; } }
+      for (const f of S.cos) { if (f.side === this.side || f.active < 3 || !this.sabe(f) || !S.seen(f, this.side)) continue; const d = Math.hypot(f.cx - c.cx, f.cz - c.cz); if (d > 210) continue; const v = (f.routing > f.active * 0.4 ? 0.6 : 0) + f.sup * 0.6 + (f.cur === "atiradores" ? 0.35 : 0) + (f.stage === "fight" ? 0.25 : 0) + (f.shaky ? 0.4 : 0) - (f.trench ? 0.8 : 0) - d / 500 - Math.max(0, f.active - c.active) / 40; if (v > bv) { bv = v; best = { x: f.cx, z: f.cz, tc: f }; } }
       for (const g of S.art.guns) { if (g.side === this.side || g.wreck || !S.art.alive(g) || S.t - g.fireT > 60) continue; const d = Math.hypot(g.x - c.cx, g.z - c.cz); if (d < 190 && this.force(g.x, g.z, 45, 1) < 10 && 0.9 - d / 500 > bv) { bv = 0.9 - d / 500; best = { x: g.x, z: g.z, tc: null }; } }
     }
     if (best) { S.order(c, "attack", best.x, best.z, { tc: best.tc, form: "linha" }); return; }
@@ -110,14 +110,16 @@ export class Commander {
     }
   }
   private defend(b: Battalion, o: Objective) {
-    const S = this.sim; let tx = 0, tz = 0, w = 0; for (const s of S.known[this.side]) { tx += s.x; tz += s.z; w++; }
+    const S = this.sim; let tx = 0, tz = 0, w = 0; if (S.mente.on.noticia) for (const f of S.mente.noticia.doComando(this.side)) { tx += f.x * f.n; tz += f.z * f.n; w += f.n; } else for (const s of S.known[this.side]) { tx += s.x; tz += s.z; w++; }
     const f = w > 6 ? Math.atan2(tx / w - o.x, tz / w - o.z) : this.side ? 0 : Math.PI, off = o.id === 0 ? 0 : 9;
     S.orderBat(b, o.id === 0 ? "hold" : "entrench", o.x + Math.sin(f) * off, o.z + Math.cos(f) * off, { face: f, width: 120 });
     this.mem.set(b.id, { aim: o.id, kind: "dig", t: S.t });
   }
+  /** Tem notícia dessa companhia inimiga. */
+  private sabe(c: Company) { const S = this.sim; return S.mente.on.noticia ? S.mente.noticia.sei(this.side, c) : S.seen(c, this.side); }
   private force(x: number, z: number, r: number, foe: 0 | 1) {
     let n = 0; const S = this.sim;
-    if (foe) { for (const s of S.known[this.side]) if (Math.hypot(s.x - x, s.z - z) < r) n++; }
+    if (foe && S.mente.on.noticia) { for (const f of S.mente.noticia.doComando(this.side)) if (Math.hypot(f.x - x, f.z - z) < r + 8) n += f.n; } else if (foe) { for (const s of S.known[this.side]) if (Math.hypot(s.x - x, s.z - z) < r) n++; }
     else for (const c of S.cos) if (c.side === this.side && Math.hypot(c.cx - x, c.cz - z) < r) n += c.active;
     return n;
   }

@@ -15,11 +15,11 @@ export class MedCorps {
   private sim: Sim; home: Int32Array; private postFlow: Int32Array | null = null; private clock = 0; private back = 0; private backT = 0;
 
   constructor(sim: Sim, side: Side, c: Company) {
-    this.sim = sim; this.side = side; this.c = c; const h = HOSPITAL[side]; this.home = sim.ter.flow(h.x, h.z, undefined, 0, this.side);
+    this.sim = sim; this.side = side; this.c = c; const h = HOSPITAL[side]; this.home = sim.ter.flow(h.x, h.z, undefined, this.side);
     for (let i = 0; i < TEAMS; i++) this.teams.push({ id: i, a: c.men[i * 2], b: c.men[i * 2 + 1], st: "wait", hideT: 0, look: i * 0.04, risk: 0, nerve: 0.75 + ((i * 0.618) % 1) * 0.6, w: null, flow: null, t: 0, still: false, fx: 0, fz: 0 });
     for (const t of this.teams) { const p = this.spot(t); t.a.x = t.a.px = p.x; t.a.z = t.a.pz = p.z; t.b.x = t.b.px = p.x; t.b.z = t.b.pz = p.z + (side ? -2 : 2); }
   }
-  setPost(x: number, z: number) { this.post = { x: clamp(x, 8, W - 8), z: clamp(z, 8, D - 8) }; this.postFlow = this.sim.ter.flow(this.post.x, this.post.z, undefined, 0, this.side); }
+  setPost(x: number, z: number) { this.post = { x: clamp(x, 8, W - 8), z: clamp(z, 8, D - 8) }; this.postFlow = this.sim.ter.flow(this.post.x, this.post.z, undefined, this.side); }
   clearPost() { this.post = null; this.postFlow = null; }
   get waiting() { let n = 0; for (const s of this.sim.men) if (s.side === this.side && s.st === "down" && !s.carrier) n++; return n; }
   get onWay() { return this.teams.filter((t) => t.w).length; }
@@ -28,7 +28,7 @@ export class MedCorps {
   private spot(t: Team) { const b = this.post ?? HOSPITAL[this.side], f = this.side ? 1 : -1; return { x: clamp(b.x + (t.id - (TEAMS - 1) / 2) * 2.8, 3, W - 3), z: clamp(b.z + (this.post ? 0 : f * 10), 3, D - 3) }; }
   bed(i: number) { const h = HOSPITAL[this.side]; return { x: h.x + ((i % COLS) - (COLS - 1) / 2) * 1.7, z: clamp(h.z + (this.side ? -1 : 1) * (Math.floor(i / COLS) * 2.7 - 4), 4, D - 4) }; }
 
-  refresh() { const h = HOSPITAL[this.side]; this.home = this.sim.ter.flow(h.x, h.z, undefined, 0, this.side); if (this.post) this.postFlow = this.sim.ter.flow(this.post.x, this.post.z, undefined, 0, this.side); }
+  refresh() { const h = HOSPITAL[this.side]; this.home = this.sim.ter.flow(h.x, h.z, undefined, this.side); if (this.post) this.postFlow = this.sim.ter.flow(this.post.x, this.post.z, undefined, this.side); }
   private drop(t: Team) { t.still = false; if (t.w) { t.w.carrier = null; t.w.lift = 0; } t.w = null; t.flow = null; t.st = "wait"; t.hideT = 0; t.a.low = t.b.low = false; t.a.act = t.b.act = "idle"; }
   private lead(t: Team, x: number, z: number, flow: Int32Array | null, pace: number, dt: number, far = 9) {
     const a = t.a, b = t.b, d = Math.hypot(x - a.x, z - a.z); let gx = x, gz = z;
@@ -118,7 +118,7 @@ export class MedCorps {
     while (half.length > 1) { const p = half.pop()!, q = half.pop()!, x = p.a.st === "ok" ? "b" : "a", y = q.a.st === "ok" ? "a" : "b", dead = p[x]; p[x] = q[y]; q[y] = dead; p.still = q.still = false; }
     if ((this.fillT -= 0.5) > 0 || !this.reserve) return; this.fillT = 40; const m = this.c.men.find((q) => q.st === "dead"); if (!m) return; const h = HOSPITAL[this.side]; this.reserve--; this.lost++; S.bury(m);
     for (const o of S.men) { if (o.target === m) o.target = null; if (o.foe === m) o.foe = null; if (o.help === m) o.help = null; if (o.fin === m) o.fin = null; }
-    Object.assign(m, { x: h.x, z: h.z, px: h.x, pz: h.z, gx: h.x, gz: h.z, bleed: 0, lift: 0, carrier: null, helper: null, help: null, target: null, fin: null, hitT: -99, spotT: -99, fireT: -99, run: 0, v: 0 }); S.discharge(m); m.hp = 1; m.scar = m.hurt = m.tours = 0; m.name += 1013;
+    Object.assign(m, { x: h.x, z: h.z, px: h.x, pz: h.z, gx: h.x, gz: h.z, bleed: 0, lift: 0, carrier: null, helper: null, help: null, target: null, fin: null, hitT: -99, spotT: -99, fireT: -99, run: 0, v: 0 }); S.discharge(m); m.hp = 1; m.scar = m.hurt = m.tours = 0;
   }
   private free(w: Soldier) { let i = this.beds.indexOf(w); if (i < 0) i = this.beds.indexOf(null); if (i < 0) { i = this.beds.length; this.beds[i] = null; } return i; }
   /** Deita o ferido numa esteira, venha ele na padiola ou arrastando-se. */
@@ -126,7 +126,7 @@ export class MedCorps {
     const i = this.free(w), p = this.bed(i); this.beds[i] = w; w.st = "evac"; w.x = p.x; w.z = p.z; w.face = this.side ? 0 : Math.PI; w.lift = 0; w.carrier = null; w.crawl = false; w.recT = this.sim.rng.range(40, 80);
     if (w.helper) { w.helper.help = null; w.helper = null; }
   }
-  private aim(t: Team, w: Soldier) { t.flow = this.sim.ter.flow(w.x, w.z, undefined, 0, this.side); t.fx = w.x; t.fz = w.z; }
+  private aim(t: Team, w: Soldier) { t.flow = this.sim.ter.flow(w.x, w.z, undefined, this.side); t.fx = w.x; t.fz = w.z; }
   private danger(x: number, z: number, r: number) { for (const e of this.sim.known[this.side]) if (e.st === "ok" && Math.hypot(e.x - x, e.z - z) < r) return true; return false; }
   private assign() {
     this.refill(); const now = this.sim.t; for (const [w, u] of this.later) if (u < now || w.st !== "down") this.later.delete(w);
@@ -136,7 +136,7 @@ export class MedCorps {
       if (w.side !== this.side || w.st !== "down" || w.carrier || this.later.has(w) || this.danger(w.x, w.z, 13)) continue;
       const life = w.bleed / (w.stab ? 0.4 : 1), hd = Math.hypot(h.x - w.x, h.z - w.z); if (w.crawl && hd < 16) continue; // este chega sozinho
       for (const t of free) { if (Math.hypot(t.a.x - w.x, t.a.z - w.z) / 3.2 > life) continue; // não chegariam a tempo
-        const d = Math.hypot(t.a.x - w.x, t.a.z - w.z) + Math.hypot(h.x - w.x, h.z - w.z) * 0.3 + (w.stab ? 25 : 0) + (w.crawl ? 45 : 0); if (d < bd) { bd = d; best = w; bt = t; } }
+        const d = Math.hypot(t.a.x - w.x, t.a.z - w.z) + Math.hypot(h.x - w.x, h.z - w.z) * 0.3 + (w.stab ? 25 : 0) + (w.crawl ? 45 : 0) - ((this.sim.mente.planos.medico.get(w.c.id) ?? -1) > now ? 60 : 0); if (d < bd) { bd = d; best = w; bt = t; } }
     }
     if (best && bt) { // antes de sair: o lugar e a chegada estão ao alcance de quantos?
       const v = Math.max(this.risk(best.x, best.z, 0.6), this.risk(best.x + (h.x - best.x) * 0.12, best.z + (h.z - best.z) * 0.12) * 0.8); if (v > bt.nerve) { this.later.set(best, now + 8 + this.sim.rng.next() * 6); this.refused++; return; }

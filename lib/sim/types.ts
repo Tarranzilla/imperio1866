@@ -5,8 +5,8 @@ export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
 export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid";
 /** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
-/** `obra`: ajeitando a trincheira; `roda`: convivendo. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
-export interface Off { k: "dormir" | "comer" | "obra" | "roda"; st: "go" | "on"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number }
+/** `obra`: ajeitando a trincheira; `roda`: convivendo; `espia`: foi ver algo de perto; `recado`: mensageiro entre companhias. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
+export interface Off { k: "dormir" | "comer" | "obra" | "roda" | "espia" | "recado"; st: "go" | "on" | "up"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number }
 export type OrderKind = "hold" | "move" | "attack" | "entrench" | "charge" | "retreat";
 export type Form = "linha" | "atiradores" | "coluna" | "fila"; // fila: um atrás do outro, por dentro da trincheira
 export type FireMode = "livre" | "perto" | "salva";
@@ -79,7 +79,7 @@ export interface Company {
   watch: "turnos" | "todos" | "vigilia"; sleep: number; food: number; asleep: number; eating: number; nap: boolean; // quem pode descansar; médias; quantos dormem e comem; esquadrão apeado para dormir
   queue: Step[]; // ordens que esperam a vez
   works: Trench[]; // obras já traçadas, à espera de serem cavadas em sequência
-  chargeT: number; noTrench: number; flowReq: { x: number; z: number; stealth: boolean } | null;
+  chargeT: number; noTrench: number; flowReq: { x: number; z: number; stealth: boolean; /** Marcha encoberta: inimigos ainda por contar e o terreno que os outros já batem. */ falta?: { x: number; z: number }[]; batido?: Float32Array } | null;
   vx: number; vz: number; hot: boolean; // passo da guia agora (m/s); o mapa de caminho dela tem custos que o terreno não mostra (vista do inimigo, valas a evitar)
 }
 export interface Battalion { id: number; side: Side; name: string; short: string; co: Company[]; task: string; tx: number; tz: number; taskT: number; reserveT: number; n0: number; eng: boolean; cav: boolean; band: boolean }
@@ -87,7 +87,7 @@ export interface Objective { id: number; name: string; x: number; z: number; own
 export type Ev =
   | { k: "shot"; s: Soldier; x: number; y: number; z: number; tx: number; ty: number; tz: number; life: number }
   | { k: "impact"; x: number; y: number; z: number; dx: number; dz: number; on: Surface }
-  | { k: "hit"; x: number; y: number; z: number } | { k: "clash"; x: number; z: number } | { k: "body"; id: number } | { k: "fall"; id: number; dx: number; dz: number; f: number } | { k: "gib"; id: number; mask: number; x: number; y: number; z: number; dx: number; dz: number; force: number } | { k: "burn"; id: number; x: number; z: number; dead: boolean } | { k: "horse"; x: number; z: number } | { k: "wreck"; id: number; x: number; z: number } | { k: "rocket"; x: number; z: number } | { k: "horn"; side: Side; x: number; z: number }
+  | { k: "hit"; x: number; y: number; z: number } | { k: "clash"; x: number; z: number } | { k: "body"; id: number; seed: number } | { k: "novo"; id: number } | { k: "fall"; id: number; dx: number; dz: number; f: number } | { k: "gib"; id: number; mask: number; x: number; y: number; z: number; dx: number; dz: number; force: number } | { k: "burn"; id: number; x: number; z: number; dead: boolean } | { k: "horse"; x: number; z: number } | { k: "wreck"; id: number; x: number; z: number } | { k: "rocket"; x: number; z: number } | { k: "horn"; side: Side; x: number; z: number }
   | { k: "gun"; x: number; y: number; z: number; face: number; el: number; metal: boolean } | { k: "boom"; x: number; y: number; z: number; on: "terra" | "agua" | "ar" } | { k: "skip"; x: number; y: number; z: number; dx: number; dz: number } | { k: "dud"; x: number; y: number; z: number; wet: boolean }
   | { k: "smash"; item: Item; y: number; dx: number; dz: number; f: number; all: boolean } // peça de trincheira: inteira em pedaços (`all`) ou só lascas
   | { k: "msg"; side: Side | -1; text: string; x: number; z: number; t: number };

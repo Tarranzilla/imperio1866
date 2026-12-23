@@ -182,6 +182,8 @@ export class Corpos {
   cabo: { d: { x: number; y: number; z: number }; m: { x: number; y: number; z: number }[]; w: number[]; pol: number[] } | null = null;
   /** Quanto a mão direita está em aceno: braço no alto com a palma para a frente; ao descer, palma para o chão. */
   aceno = 0;
+  /** Quanto a mão direita está pousada em algo (o ombro de um camarada): o pulso dobra e a palma se deita sobre ele. */
+  pousa = 0;
   /** Quanto o pé esquerdo está adiantado para o lado, de apoio: a ponta se vira para lá. */
   pisa = 0;
   /** A mão direita soca a carga: fecha-se na vareta, paralela ao cano. */
@@ -238,6 +240,7 @@ export class Corpos {
         } else {
           let r = 0.2; const w = this.orelha[e]; if (w > 0.02 && cab) { const cx = h[ho] * i, cy = h[ho + 1] * i, cz = h[ho + 2] * i; r += (Math.min(1.45, Math.max(-1.45, giro(cy * yz - cz * yy, cz * yx - cx * yz, cx * yy - cy * yx))) - r) * w; } { const q = this.cabo, u = q ? ss(0, 1, q.w[e]) : 0; if (q && u > 0.01) r += (giro(q.d.x * q.pol[e], q.d.y * q.pol[e], q.d.z * q.pol[e]) - r) * u; if (q) r = manso(r); else if (this.rolo.size) this.rolo.delete(lugar * 2 + e); } vira(r); // sobre a orelha, só o resto do giro que falta
           const m = e ? this.aceno : 0; if (m > 0.02) { wx += (-Xx * d - wx) * m; wy += (-Xy * d - wy) * m; wz += (-Xz * d - wz) * m; }
+          const po = e ? this.pousa : 0; if (po > 0.02) { yy += (0.3 - yy) * po; const q = Math.hypot(yx, yy, yz) || 1; yx /= q; yy /= q; yz /= q; }
         }
         const Hx = J[6], Hy = J[7], Hz = J[8], ox = J[3] - dx, oy = J[4] - dy, oz = J[5] - dz, jx = J[0], jy = J[1], jz = J[2]; this.eixos(Hx, Hy, Hz, sx - jx, sy - jy, sz - jz); this.grava(q, sx, sy, sz, k); this.eixos(Hx, Hy, Hz, jx - J[3], jy - J[4], jz - J[5]); this.grava(q + 1, jx, jy, jz, k);
         l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l; const a = (wx * yx + wy * yy + wz * yz) * (punho ? 0.93 : 1); wx -= yx * a; wy -= yy * a; wz -= yz * a; l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l; const b = yx * wx + yy * wy + yz * wz; yx -= wx * b; yy -= wy * b; yz -= wz * b; l = Math.hypot(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l;

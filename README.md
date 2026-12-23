@@ -94,6 +94,22 @@ A capa mostra primeiro a foto (`public/inicio/capa.webp`) e depois a mesma cena 
 - Escolher tropa, obra ou canhão faz um estalo. Dar uma ordem toca duas batidas de caixa e marca o chão com um anel dourado. Uma ordem impossível faz um zumbido baixo e mostra o motivo. O volume fica em **Som → Cliques e ordens**.
 - Quem chega a um lugar já ocupado se acomoda ao lado ou atrás, sem tirar quem já está ali. Clique direito numa trincheira guarnecida manda a nova companhia ocupar os vãos. Se não houver vão, a guarnição se aperta até 62 cm por homem e o resto fica em fila logo atrás. **H** (entregar a obra) continua trocando a guarnição.
 
+## Soldados com cabeça própria
+
+As cinco fases do [estudo de inteligência](docs/estudo-inteligencia.md) estão em `lib/sim/mente.ts`, que junta as partes. Cada uma tem a sua chave em `sim.mente.on` e nas opções do jogo; desligada, a batalha sai como se ela não existisse. Os sorteios das mentes são próprios (`sorte()`), e a mesma semente dá sempre a mesma batalha.
+
+- **Gente** (`gente.ts`): nome, jeito, três amigos e diário. De folga, os homens conversam.
+- **Amigos** (`mente.ts`): perto dos amigos o homem é mais firme; quando um cai, vem luto ou raiva. O que um lado ganha ou perde com isso soma zero: muda quem sente, não quanto o exército sente. De folga, o curioso vai olhar o que há por perto. Os homens também dividem cartuchos, buscam o amigo caído e cobrem quem o carrega.
+- **Notícia** (`noticia.ts`): cada homem sabe só o que viu ou ouviu. No silêncio, a voz alcança de 9 a 40 m; o tiroteio a abafa. A companhia age pelo que sabe o capitão; se ele dorme ou cai, pelo que sabem os vigias e quatro homens. O comandante age pelo que os estafetas levam. Com a névoa (J), o mapa marca onde cada companhia foi vista e há quanto tempo.
+- **Planos** (`planos.ts`): um mensageiro leva a proposta ao capitão vizinho, que aceita ou diz por que não. Na **carga combinada**, as duas saem ao toque da corneta, e o inimigo que a ouve se firma. No **fogo cruzado**, as duas atiram na mesma companhia. Cada exército combina uma carga por vez, com um intervalo até a próxima. Há ainda pedidos de reforço, padioleiros e cartuchos, e cobertura para a companhia desfalcada que recua. Nas companhias do jogador, plano e reforço só acontecem com o botão, e uma ordem nova desfaz o combinado.
+- **Boato** (`boato.ts`): o vulto na noite e o exagero de quem foge. O susto tem teto por companhia e não baixa a moral até a debandada. Quem é firme desmente em alguns segundos. Depende da notícia.
+
+    npm run mente               # testes das mentes, cada caso num processo
+    npm run mente -- plano      # um caso só: gente, noticia, vigia, acordo, plano, botao, fogo, mensageiro, boato
+    npm run repete              # mesma semente, mesma batalha; diário e gestos não mudam nada nela
+    npm run painel -- padrao 40 # 40 batalhas do computador contra ele mesmo, várias ao mesmo tempo
+    npm run painel -- nada,gente+amigos,padrao 40   # compara variantes
+
 ## Gráficos
 
 Em **Opções → Gráficos** há três níveis, e a troca vale na hora, sem reiniciar a batalha:

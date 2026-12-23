@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start -p 3466",
     "typecheck": "tsc --noEmit",
-    "sim": "node scripts/sim.mts"
+    "sim": "node scripts/sim.mts",
+    "painel": "node scripts/painel.mts",
+    "repete": "node scripts/repete.mts",
+    "mente": "node scripts/mente.mts"
   },
   "dependencies": {
     "@fontsource/archivo-narrow": "^5.3.1",

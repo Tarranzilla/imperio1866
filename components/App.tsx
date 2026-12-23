@@ -6,10 +6,12 @@ import { WORKS, type Kind } from "@/lib/sim/terrain";
 import { SOUND, TUNES, type Tune } from "@/lib/sim/band";
 import { LESSONS, type Tutorial } from "@/lib/tutorial";
 import { LEAD } from "@/lib/sim/sim";
-import { nameOf, stateOf, statusOf, story } from "@/lib/names";
-import { DEFAULTS, TRACKS, load, save, type Options, type Track } from "@/lib/settings";
+import { clock, esta, fatoEm, jeitoDe, nameOf, porque, situacao, stateOf, statusOf, story } from "@/lib/names";
+import { historias } from "@/lib/historias";
+import { PARTES } from "@/lib/sim/mente";
+import { DEFAULTS, MENTES, TRACKS, load, save, type Options, type Track } from "@/lib/settings";
 import Inicio from "@/components/Inicio";
-import type { Company, FireMode, Form, OrderKind, Side } from "@/lib/sim/types";
+import type { Company, FireMode, Form, OrderKind, Side, Soldier } from "@/lib/sim/types";
 
 const ORDERS: { k: OrderKind; key: string; name: string; tip: string }[] = [
   { k: "move", key: "Z", name: "Marchar", tip: "Clique no destino. Arraste para definir frente e largura da linha." },
@@ -22,7 +24,6 @@ const ORDERS: { k: OrderKind; key: string; name: string; tip: string }[] = [
 const BUILD: [Kind, string][] = [[0, "Vala, cavada três vezes mais depressa que pela infantaria."], [1, "Gabiões de vime cheios de terra: abrigo sobre o chão, onde não dá tempo ou não convém cavar."], [2, "Estacas apontadas: quem carrega contra elas perde quase todo o passo. Ponha diante de uma trincheira."], [3, "Arraste de uma margem à outra. A tropa atravessa a seco."]];
 const FORMS: [Form, string][] = [["linha", "Linha"], ["atiradores", "Atiradores"], ["coluna", "Coluna"]];
 const FIRES: [FireMode, string, string][] = [["livre", "À vontade", "Cada um atira quando tem alvo."], ["perto", "De perto", "Segura o fogo até 55 m."], ["salva", "Por salva", "Todos esperam a ordem de fogo (G)."]];
-const clock = (h: number) => { const m = Math.floor(h * 60 + 1e-6) % 1440; return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; }; // a batalha começa às 11h55, quando subiu o foguete de sinal
 const phase = (l: number, h: number) => (l < 0.1 ? "noite" : l > 0.9 ? "dia" : h < 12 ? "amanhece" : "anoitece");
 
 type Mode = "normal" | "infinita" | "treino";
@@ -37,6 +38,7 @@ export default function App() {
 /** Opções do jogo: na tela inicial e no menu da batalha. */
 function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Options) => void; hear?: (k: Track) => void; muted?: boolean }) {
   const pick = <T,>(name: string, list: [T, string][], v: T, set: (v: T) => Options, note: string) => <div className="opt" role="group" aria-label={name}><span>{name}</span><div>{list.map(([k, n]) => <button key={n} aria-pressed={v === k} onClick={() => change(set(k))}>{n}</button>)}</div><small>{note}</small></div>;
+  const chave = (name: string, note: string, on: boolean, set: (v: boolean) => Options) => <button key={name} className="layer" role="switch" aria-checked={on} onClick={() => change(set(!on))}><i /><span>{name}<small>{note}</small></span></button>;
   return (
     <div className="opts">
       {pick("Gráficos", [["baixo", "Baixo"], ["medio", "Médio"], ["alto", "Alto"]] as [Options["gfx"], string][], opt.gfx, (gfx) => ({ ...opt, gfx }), opt.gfx === "alto" ? "Tudo do médio, mais barba e cabelo variados, o dobro de capim, brilho no fogo e nos clarões, sombra mais nítida e imagem mais fina. Pede uma boa placa de vídeo." : opt.gfx === "medio" ? "Soldados, canhões e cavalos detalhados, sombra suave e sombreado nos cantos. Pede mais da placa de vídeo." : "Modelos simples e sombra dura. Para computadores mais fracos.")}
@@ -57,6 +59,11 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
             {hear && (k === "vento" ? <span /> : <button disabled={off || v <= 0} aria-label={`Ouvir: ${n}`} onClick={() => hear(k)}>Ouvir</button>)}
           </div>); })}
         <div className="mixfoot"><small>{muted ? "O som do jogo está desligado no botão Sem som, no alto da tela." : "100% é o volume normal de cada faixa."}</small><button onClick={() => change({ ...opt, volume: DEFAULTS.volume, mix: { ...DEFAULTS.mix }, off: [] })}>Restaurar áudio</button></div>
+      </section>
+      <section className="mente" aria-labelledby="mente-t">
+        <h3 id="mente-t">Soldados com cabeça própria</h3>
+        <div>{MENTES.map(([k, n, note]) => chave(n, k === "boato" && !opt.mente.noticia ? "Sem efeito agora: o boato corre pela mesma boca que a notícia. Ligue “Cada um sabe só o que viu ou ouviu”." : PARTES[k] ? note : `${note} Ainda em preparo.`, opt.mente[k], (v) => ({ ...opt, mente: { ...opt.mente, [k]: v } })))}{chave("Falas na tela", "Com a câmera perto, mostra o que os soldados dizem. Muda na hora.", opt.falas, (falas) => ({ ...opt, falas }))}</div>
+        <small>Menos as falas, o que mudar aqui vale a partir da próxima partida.</small>
       </section>
     </div>
   );
@@ -113,6 +120,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
 
           <div className="feed"><Sent g={g} click={click} /><ol className="log" aria-live="polite">{g.msgs.filter((m) => S.t - m.t < 22).slice(-6).map((m) => <li key={m.id} className={m.tone}><button onClick={click(() => g.look(m.x, m.z))}>{m.text}</button></li>)}</ol></div>
 
+          <Pedidos g={g} click={click} />
           <aside className="side-panel sup">
             <h3>Suprimentos</h3>
             <p>{S.supply[side].alive} carregadores, {S.supply[side].busy} em viagem</p>
@@ -136,7 +144,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
           {g.placing && <p className="hint">Clique onde quer a caixa. Perto de uma trincheira, ela encosta sozinha. Shift põe várias. <kbd>Esc</kbd> cancela.</p>}
 
           {sel.length > 0 && <Troop g={g} sel={sel} />}
-          {sel.length === 0 && g.man && !g.gunSel.size && <aside className="troop" aria-label="Soldado"><Man g={g} /></aside>}
+          {g.man && !g.gunSel.size && (sel.length === 0 || sel.includes(g.man.s.c)) && <Man g={g} click={click} />}
           {g.gunSel.size > 0 && <Battery g={g} />}
           {g.prize && <Prize g={g} />}
           {g.groups.some((q) => q.some((c) => c.active)) && <div className="groups">{g.groups.map((q, i) => { const n = q.filter((c) => c.active).length; return n ? <button key={i} data-on={sel.length === n && q.every((c) => !c.active || g.sel.has(c))} onClick={click(() => g.pickGroup(i))}><kbd>{i + 7}</kbd>{n} {n === 1 ? "companhia" : "companhias"}</button> : null; })}</div>}
@@ -180,9 +188,9 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
 
           {g.menu && <div className="end"><section className="sheet menu" role="dialog" aria-modal="true" aria-label="Menu">
             <h2>Menu</h2><Settings opt={opt} change={change} hear={(k) => g.audio.sample(k)} muted={g.audio.muted} /><p>{g.bodies} {g.bodies === 1 ? "corpo" : "corpos"} no campo agora.</p>
-            <div className="acts"><button className="primary" autoFocus onClick={click(() => { g.menu = false; })}>{g.drill ? "Voltar ao tutorial" : "Voltar ao combate"}</button><button onClick={again}>Recomeçar</button>{!g.drill && <button aria-pressed={S.endless} onClick={click(() => { S.goOn(!S.endless); g.menu = false; })}>{S.endless ? "Desligar reforços" : "Ligar Batalha Infinita"}</button>}{!g.drill && <button onClick={() => begin(0, "treino")}>Sair e abrir o tutorial</button>}<button onClick={click(() => { window.open("/referencia", "_blank"); })}>Abrir a referência</button><button onClick={quit}>{g.drill ? "Sair do tutorial" : "Sair para o início"}</button></div>
+            <div className="acts"><button className="primary" autoFocus onClick={click(() => { g.menu = false; })}>{g.drill ? "Voltar ao tutorial" : "Voltar ao combate"}</button><button onClick={again}>Recomeçar</button>{!g.drill && <button aria-pressed={S.endless} onClick={click(() => { g.segue(!S.endless); g.menu = false; })}>{S.endless ? "Desligar reforços" : "Ligar Batalha Infinita"}</button>}{!g.drill && <button onClick={() => begin(0, "treino")}>Sair e abrir o tutorial</button>}<button onClick={click(() => { window.open("/referencia", "_blank"); })}>Abrir a referência</button><button onClick={quit}>{g.drill ? "Sair do tutorial" : "Sair para o início"}</button></div>
           </section></div>}
-          {S.winner >= 0 && !hidden && <End g={g} side={side} again={again} quit={quit} see={() => setHidden(true)} on={(more) => { S.goOn(more); setHidden(false); tick((n) => n + 1); }} />}
+          {S.winner >= 0 && !hidden && <End g={g} side={side} again={again} quit={quit} see={() => setHidden(true)} go={(s) => { g.vai(s); setHidden(true); }} on={(more) => { g.segue(more); setHidden(false); tick((n) => n + 1); }} />}
           {S.winner >= 0 && hidden && <button className="reopen" onClick={() => setHidden(false)}>Ver relatório</button>}
         </>
       )}
@@ -190,7 +198,6 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
   );
 }
 
-/** Quem é o soldado escolhido e o que ele já passou. */
 /** Ordens dadas na partida: a mais nova em cima; clicar leva a câmera ao ponto. */
 function Sent({ g, click }: { g: Game; click: (f: () => void) => (e: React.MouseEvent<HTMLElement>) => void }) {
   const L = g.sent, last = L[L.length - 1];
@@ -202,7 +209,31 @@ function Sent({ g, click }: { g: Game; click: (f: () => void) => (e: React.Mouse
   );
 }
 
-function Man({ g }: { g: Game }) { const s = g.man?.s; return s ? <p className="who"><b>{nameOf(s)}.</b> {stateOf(s)}. Sono {Math.round(s.sleep * 100)}%, comida {Math.round(s.food * 100)}%. {story(s)}</p> : null; }
+/** Pedidos das companhias, com botões: os dois mais novos, que somem sozinhos quando passa a hora. */
+function Pedidos({ g, click }: { g: Game; click: (f: () => void) => (e: React.MouseEvent<HTMLElement>) => void }) {
+  const L = g.pedidos, t = g.sim.t; return (
+    <ol className="pedidos" aria-label="Pedidos das companhias" aria-live="polite">{L.map((q) => <li key={q.id}>
+      <button className="txt" title="Ver no campo" onClick={click(() => g.look(q.x, q.z))}>{q.texto.replace(/\.\.$/, ".")}</button>
+      <div>{q.botoes.map((b, i) => <button key={b.r} data-first={i === 0} onClick={click(() => g.atende(q, b.r))}>{b.rotulo}</button>)}</div>
+      <i aria-hidden="true"><b style={{ width: `${Math.max(0, Math.min(100, (100 * (q.fim - t)) / (q.fim - q.t)))}%` }} /></i>
+    </li>)}</ol>
+  );
+}
+
+/** Quem é o soldado escolhido: o jeito, os amigos, por que faz o que faz e o que já passou. */
+function Man({ g, click }: { g: Game; click: (f: () => void) => (e: React.MouseEvent<HTMLElement>) => void }) {
+  const s = g.man?.s; if (!s) return null; const S = g.sim, p = S.mente.gente.de(s), jeito = jeitoDe(s, p), agora = porque(s, S), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).slice(0, 5);
+  return (
+    <aside className="troop homem" aria-label="Soldado">
+      <h3>{nameOf(s)}<button className="x" aria-label="Fechar a ficha" onClick={click(() => { g.man = null; })}>×</button></h3>
+      <p>{p.de.replace(/\.$/, "")}. {stateOf(s, S.mente.on.noticia && S.mente.noticia.vigias.has(s.id))}.{jeito.length > 0 && ` ${jeito[0].charAt(0).toUpperCase()}${jeito.join(" e ").slice(1)}.`}</p>
+      {agora && <p className="agora"><b>Agora:</b> {agora}{/[.!?]$/.test(agora) ? "" : "."}</p>}
+      <p className="why">{vivo && `Sono ${Math.round(s.sleep * 100)}%, comida ${Math.round(s.food * 100)}%. `}{story(s)}</p>
+      {p.amigos.length > 0 && <ul className="amigos" aria-label="Amigos">{p.amigos.slice(0, 3).map((i) => { const o = S.men[i], q = situacao(o, s); return <li key={i}><button disabled={o.st === "gone"} onClick={click(() => g.vai(o))}><span>{nameOf(o)}</span><em data-mal={o.st !== "ok"}>{q}</em></button></li>; })}</ul>}
+      {D.length > 0 && <ol className="diario" aria-label="Diário">{D.map((f, i) => <li key={`${f.t}${f.k}${i}`}><time>{clock(f.h)}</time><span>{fatoEm(f)}</span></li>)}</ol>}
+    </aside>
+  );
+}
 
 /** Texto de lição: o que está entre colchetes vira tecla. */
 const keys = (s: string) => s.split(/(\[[^\]]+\])/).map((q, i) => (q.startsWith("[") ? <kbd key={i}>{q.slice(1, -1)}</kbd> : q));
@@ -257,6 +288,7 @@ function Troop({ g, sel }: { g: Game; sel: Company[] }) {
   const n = L.reduce((a, c) => a + c.active, 0), avg = (f: (c: Company) => number) => L.reduce((a, c) => a + f(c) * c.active, 0) / n, one = L.length === 1 ? L[0] : null;
   const worst = [...L].sort((a, b) => a.mor - b.mor)[0], mor = avg((c) => c.mor), out = L.reduce((a, c) => a + c.routing, 0), none = L.filter((c) => !c.cap).length, wait = Math.max(0, ...L.map((c) => c.queue.length + c.works.length)), why = S.mood(worst).slice(0, 3), steel = worst.cd < 20, call = L.some((c) => c.rallyT > S.t), near = Math.max(...L.map((c) => S.strays(c)));
   const bar = (name: string, v: number, text: string, bad: boolean) => <div className="gauge" data-bad={bad}><span>{name}</span><i><b style={{ width: `${Math.min(100, Math.max(0, v * 100))}%` }} /></i><em>{text}</em></div>;
+  const pl = one && S.mente.on.planos ? S.mente.planos.de(one) : null, par = pl && (pl.a === one ? pl.b : pl.est === "recado" ? null : pl.a); // quem ainda não recebeu o recado não sabe do plano
   const riders = L.filter((c) => c.cav), vets = L.reduce((a, c) => a + c.men.filter((m) => m.tours && m.st === "ok").length, 0), up = riders.some((c) => c.up);
   const sup = avg((c) => c.sup), fat = avg((c) => c.fat), zz = avg((c) => c.sleep), food = avg((c) => c.food), en = (zz + food) / 2, bed = L.reduce((a, c) => a + c.asleep, 0), eat = L.reduce((a, c) => a + c.eating, 0);
   return (
@@ -268,9 +300,9 @@ function Troop({ g, sel }: { g: Game; sel: Company[] }) {
       {bar("Cansaço", fat, fat < 0.2 ? "Descansada" : fat < 0.5 ? "Cansada" : "Exausta", fat >= 0.5)}
       {bar("Sob fogo", sup, sup < 0.08 ? "Não" : sup < 0.3 ? "Pouco" : sup < 0.55 ? "Muito" : "Pregada ao chão", sup >= 0.45)}
       <p>{one ? (one.cap ? (one.cap === one.men[0] ? "Capitão no comando." : "Um sargento comanda no lugar do capitão.") : one.active > 3 ? `Sem comando. Um sargento assume em ${Math.max(1, Math.ceil(LEAD.wait - one.leadT))} s.` : "Sem comando.") : none ? `${none} sem comando.` : "Todas com comando."}{out > 0 ? ` ${out} ${out === 1 ? "homem em fuga" : "homens em fuga"}.` : ""}{one?.shaky ? " Corre risco de debandar." : ""}{vets ? ` ${vets} ${vets === 1 ? "voltou" : "voltaram"} do hospital.` : ""}{riders.length ? ` ${riders.reduce((a, c) => a + S.cav.mounted(c), 0)} a cavalo.` : ""}</p>
+      {pl && par && <p className="combinado"><b>Combinado:</b> {pl.k === "fogo" ? <>atirar com {esta(par)} no mesmo alvo.</> : <>carregar com {esta(par)} ao toque.</>}{pl.est === "recado" ? " O mensageiro está a caminho." : ""}</p>}
       {(bed > 0 || eat > 0) && <p>{[bed ? `${bed} dormindo ou a caminho da barraca` : "", eat ? `${eat} comendo` : ""].filter(Boolean).join(", ")}.</p>}
       <div className="do" role="group" aria-label="Descanso">{([["turnos", "Por turnos", "Uma parte dorme e come enquanto o resto vigia; à noite, até metade. Com inimigo perto, dormem na própria trincheira."], ["todos", "Todos", "Todos vão dormir e comer, se não houver inimigo perto. Deixa a posição quase vazia."], ["vigilia", "Vigília", "Ninguém sai do posto. Quem passar do limite cai de sono."]] as const).map(([k, n, tip]) => <button key={k} title={tip} data-on={L.every((c) => c.watch === k)} onClick={(e) => { g.setWatch(k); e.currentTarget.blur(); }}>{n}</button>)}</div>
-      {g.man && L.includes(g.man.s.c) && <Man g={g} />}
       {L.some((c) => c.band) && <><p>{S.band.playing ? `${S.band.heard()} companhias ouvem. Efeito inteiro até ${SOUND.full} m, some em ${SOUND.end} m.` : S.band.on ? "Parou de tocar: faltam músicos de pé." : "Em silêncio."}</p>
         <div className="do">{(Object.keys(TUNES) as Tune[]).map((k) => <button key={k} data-on={S.band.on && S.band.tune === k} title={TIPS[k]} onClick={(e) => { g.setTune(k); e.currentTarget.blur(); }}>{TUNES[k].name}</button>)}<button data-on={!S.band.on} onClick={(e) => { g.setTune(null); e.currentTarget.blur(); }}>Calar</button></div><p className="why">{TIPS[S.band.tune]} <kbd>R</kbd> troca o toque.</p></>}
       {(one ? why.length > 0 || steel : worst.mor < 62) && <p className="why">{one ? "Pesa na moral: " : `Mais abalada: ${worst.name} do ${worst.b.short}. `}{[...(steel ? ["inimigo à baioneta"] : []), ...why.map((q) => `${q.k} ${q.v > 0 ? "+" : "−"}${Math.abs(Math.round(q.v))}`)].join(", ")}</p>}
@@ -281,17 +313,19 @@ function Troop({ g, sel }: { g: Game; sel: Company[] }) {
   );
 }
 
-function End({ g, side, again, quit, see, on }: { g: Game; side: Side; again: () => void; quit: () => void; see: () => void; on: (more: boolean) => void }) {
-  const S = g.sim, win = S.winner === side, r = [S.counts(0), S.counts(1)];
+function End({ g, side, again, quit, see, go, on }: { g: Game; side: Side; again: () => void; quit: () => void; see: () => void; go: (s: Soldier) => void; on: (more: boolean) => void }) {
+  const [H] = useState(() => historias(g.sim)), S = g.sim, win = S.winner === side, r = [S.counts(0), S.counts(1)];
   const ace = S.men.filter((m) => m.side === side).sort((a, b) => b.kills - a.kills)[0];
   const rows: [string, (c: (typeof r)[0]) => number][] = [["Em combate", (c) => c.ok], ["Mortos", (c) => c.dead], ["Feridos no campo", (c) => c.down], ["No hospital", (c) => c.evac], ["Prisioneiros", (c) => c.sur], ["Dispersos", (c) => c.rout + c.gone]];
   return (
-    <div className="end"><section className="sheet">
+    <div className="end"><section className="sheet fim" data-h={H.length > 0}>
       <h2>{win ? "Vitória" : "Derrota"} {S.winner === 0 ? "· o campo é do Império" : "· o campo é do Paraguai"}</h2>
-      <p>{S.reason} A ação durou {Math.floor(S.t / 60)} min e {Math.floor(S.t % 60)} s.</p>
+      <div className="saldo"><p>{S.reason} A ação durou {Math.floor(S.t / 60)} min e {Math.floor(S.t % 60)} s.</p>
       <table><thead><tr><th></th><th>Brasil</th><th>Paraguai</th></tr></thead><tbody>{rows.map(([n, f]) => <tr key={n}><th>{n}</th><td>{f(r[0])}</td><td>{f(r[1])}</td></tr>)}</tbody></table>
-      <p>{ace.kills > 1 ? `Destaque: ${nameOf(ace)}, ${ace.c.cav ? "do" : "da"} ${ace.c.name} do ${ace.c.b.name}, pôs ${ace.kills} adversários fora de combate. ` : ""}O plano inimigo era: {S.commanders[0]?.plan.name}.</p>
-      <p>Continuar: só quem está em campo, sem reforços, até um lado ser destruído; você decide quando parar. Batalha Infinita: chegam tropas novas dos dois lados, sem fim.</p>
+      <p>{ace.kills > 1 ? `Destaque: ${nameOf(ace)}, ${ace.c.id < 0 ? "da Artilharia" : `${ace.c.cav ? "do" : "da"} ${ace.c.name} do ${ace.c.b.name}`}, pôs ${ace.kills} adversários fora de combate. ` : ""}O plano inimigo era: {S.commanders[0]?.plan.name}.</p>
+      <p>Continuar: só quem está em campo, sem reforços, até um lado ser destruído; você decide quando parar. Batalha Infinita: chegam tropas novas dos dois lados, sem fim.</p></div>
+      {H.length > 0 && <section className="historias" aria-labelledby="hist-t"><h3 id="hist-t">{["Uma história", "Duas histórias", "Três histórias", "Quatro histórias"][H.length - 1] ?? "Cinco histórias"} desta batalha</h3>
+        <ol tabIndex={0}>{H.map((q, i) => <li key={i} className={q.side ? "py" : "br"}>{q.s ? <button onClick={() => go(q.s!)} title="Ver no campo">{q.nome}</button> : <strong>{q.nome}</strong>}<small>{q.side ? "Paraguai" : "Brasil"}, {q.de}</small><p>{q.texto}</p></li>)}</ol></section>}
       <div className="acts">{S.wiped < 0 && <button className="primary" onClick={() => on(false)}>Continuar o combate</button>}<button onClick={() => on(true)}>Batalha Infinita</button><button onClick={again}>Lutar de novo</button><button onClick={quit}>Sair para o início</button><button onClick={see}>Ver o campo</button></div>
     </section></div>
   );

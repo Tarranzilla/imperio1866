@@ -27,7 +27,7 @@ export default function Page() {
         <li><Link href="/referencia/sombras"><strong>Estudo de sombras</strong><span>O que faltava às sombras, o que mudou no jogo e quanto custa, com antes e depois.</span></Link></li>
         <li><Link href="/referencia/shaders"><strong>Estudo de shaders</strong><span>Onde a placa de vídeo gasta o tempo e como o jogo pode ficar mais bonito e mais leve.</span></Link></li>
         <li><Link href="/referencia/navegacao"><strong>Estudo de navegação</strong><span>Como a tropa anda, busca abrigo e ataca: problemas medidos, propostas e resultados.</span></Link></li>
-        <li><Link href="/referencia/inteligencia"><strong>Estudo da inteligência</strong><span>Como dar a cada soldado memória, voz, amigos e temperamento: o que ele sabe hoje, o que medimos e um plano em fases.</span></Link></li>
+        <li><Link href="/referencia/inteligencia"><strong>Estudo da inteligência</strong><span>Como dar a cada soldado memória, voz, amigos e temperamento: o que medimos, o plano em cinco fases e o que já foi construído.</span></Link></li>
         <li><Link href="/referencia/projeto"><strong>Projeto</strong><span>Pastas, comandos e testes. É o README do repositório.</span></Link></li>
       </ul>
       <section className="dois"><div><h2>Em estudo</h2><dl className="fatos">{ESTUDO.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl></div>

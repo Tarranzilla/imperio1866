@@ -1,6 +1,7 @@
 import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, scream, shellburst, shout, steel, wood, talk } from "./synth";
 import { BPM, Score } from "./music";
 import type { Tune } from "../sim/band";
+import type { Side } from "../sim/types";
 import { TRACKS, type Mix, type Track } from "../settings";
 
 export type Voice = "grito" | "gemido" | "dor" | "golpe" | "tosse" | "fala" | "ordem" | "carga";
@@ -82,9 +83,13 @@ export class Audio {
   /** Peça de madeira que se quebra; `f`: força do golpe. */
   crack(d: number, pan: number, f: number) { if (this.c && this.timber.length) this.count("madeira", this.play("canhoes", this.timber, (0.3 + 0.5 * f) / (1 + (d / 30) ** 1.2), pan, 13000 / (1 + d / 80), 0.12, { delay: Math.min(0.5, d / 340) })); }
   private steelAt(d: number, pan: number) { if (this.c) this.count("aço", this.play("aco", this.steel, 0.2 / (1 + d / 22), pan, 12000 / (1 + d / 60), 0.15)); }
-  /** Voz de um soldado; `seed` dá a cada homem o seu timbre. */
-  voice(k: Voice, side: number, d: number, pan: number, seed: number): boolean {
-    if (!this.c || this.level("vozes") <= 0) return false; const q = VOZ[k], n = this.live.get(k) ?? 0, vol = q.vol / (1 + (d / q.near) ** 1.35); if (n >= q.max || vol < 0.006) return false; const key = this.clips.has(k) ? k : k + side, clip = this.tape ? this.draw(key) : null, L = clip ? [this.tape!] : this.bank.get(k) ?? this.bank.get(k + side); if (!L) return false;
+  /** Há gravações: cada balão pode soar com a sua própria frase. */
+  get gravada() { return !!this.tape; }
+  /** A frase `n` do repertório de conversa ou de ordens. São duas gravações seguidas por frase; cada homem usa sempre a mesma. Sem o arquivo, cala. */
+  frase(side: Side, n: number, d: number, pan: number, seed: number, k: Voice = "fala") { const clip = this.tape && this.clips.get(`${k}${side}`)?.[2 * n + (seed < 0.5 ? 0 : 1)]; return clip ? this.voice(k, side, d, pan, seed, clip) : false; }
+  /** Voz de um soldado; `seed` dá a cada homem o seu timbre. `certo`: a gravação a tocar, em vez do sorteio. */
+  voice(k: Voice, side: number, d: number, pan: number, seed: number, certo?: { off: number; dur: number }): boolean {
+    if (!this.c || this.level("vozes") <= 0) return false; const q = VOZ[k], n = this.live.get(k) ?? 0, vol = q.vol / (1 + (d / q.near) ** 1.35); if ((n >= q.max && !certo) || vol < 0.006) return false; const key = this.clips.has(k) ? k : k + side, clip = certo ?? (this.tape ? this.draw(key) : null), L = clip ? [this.tape!] : this.bank.get(k) ?? this.bank.get(k + side); if (!L) return false;
     const ok = this.play("vozes", L, vol, pan, 9000 / (1 + (d / 70) ** 1.3), 0.08 + (0.5 * d) / (d + 90), { clip: clip ?? undefined, rate: clip ? 0.94 + seed * 0.08 : 0.9 + seed * 0.12, delay: Math.min(0.5, d / 340), end: () => this.live.set(k, (this.live.get(k) ?? 1) - 1) }); if (ok) this.live.set(k, n + 1); this.count(k, ok); return ok;
   }
   gallop(d: number, pan: number, n: number) { if (this.c) this.count("galope", this.play("cavalos", this.hoof, (0.5 * Math.min(1, n / 14)) / (1 + (d / 38) ** 1.3), pan, 3200 / (1 + d / 120), 0.1, { big: true })); }

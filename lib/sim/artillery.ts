@@ -57,7 +57,7 @@ export class Artillery {
   /** Caixas de um lado que podem receber granadas: assentadas junto de peça com gente, ou perdidas e à espera de outra. */
   chests(side: Side): Chest[] { return this.guns.filter((g) => g.side === side && !g.wreck && !g.to && g.box.st !== "leva" && this.hands(g) > 0).map((g) => g.box); }
   /** Assenta a caixa onde ela está, ou no lugar dela ao lado da peça, e recalcula o caminho dos carregadores. */
-  private settle(g: Gun, here = false) { const b = g.box; if (!here) Object.assign(b, this.spot(g, ...CAIXA), { face: g.face }); b.by = []; b.t = 0; b.flow = this.sim.ter.flow(b.x, b.z, undefined, 0, g.side); }
+  private settle(g: Gun, here = false) { const b = g.box; if (!here) Object.assign(b, this.spot(g, ...CAIXA), { face: g.face }); b.by = []; b.t = 0; b.flow = this.sim.ter.flow(b.x, b.z, undefined, g.side); }
   private lose(g: Gun) { g.box.n = 0; g.box.st = "sem"; g.box.tampa = 0; this.settle(g); }
   /** A caixa está assentada ao alcance de quem busca a carga. */
   private handy(g: Gun) { const b = g.box; return b.st === "chao" && !b.by.length && Math.hypot(b.x - g.x, b.z - g.z) < 3.9; }
@@ -134,8 +134,8 @@ export class Artillery {
   recruit(g: Gun): number {
     if (g.wreck) return 0; const S = this.sim, d = DEPOT[g.side]; let n = 0;
     for (let k = CREW - this.hands(g); k > 0; k--) {
-      const s = this.pool.find((q) => q.side === g.side && !q.gun && q.st === "gone") ?? this.pool.find((q) => q.side === g.side && q.st === "dead"); if (!s) break; S.bury(s); for (const q of this.guns) if (q.vara.de === s) this.larga(q);
-      Object.assign(s, { st: "ok", hp: 1, hits: 0, v: 0, gib: 0, burn: 0, char: 0, scar: 0, hurt: 0, tours: 0, kills: 0, name: s.name + 1013, stab: false, lift: 0, sup: 0, fat: 0, carrier: null, helper: null, hitT: -99, spotT: -99, x: d.x + 4 + n * 0.9, z: d.z, px: d.x + 4 + n * 0.9, pz: d.z, gun: null }); if (this.seat(g, s)) n++;
+      const s = this.pool.find((q) => q.side === g.side && !q.gun && q.st === "gone") ?? this.pool.find((q) => q.side === g.side && q.st === "dead"); if (!s) break; if (s.st === "gone" && s.gib) S.recruta(s); S.bury(s); for (const q of this.guns) if (q.vara.de === s) this.larga(q); // mutilado não volta: vem outro
+      Object.assign(s, { st: "ok", hp: 1, hits: 0, v: 0, stab: false, lift: 0, sup: 0, fat: 0, carrier: null, helper: null, hitT: -99, spotT: -99, x: d.x + 4 + n * 0.9, z: d.z, px: d.x + 4 + n * 0.9, pz: d.z, gun: null }); if (this.seat(g, s)) n++;
     }
     return n;
   }

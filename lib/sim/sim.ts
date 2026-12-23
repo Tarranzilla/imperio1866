@@ -13,6 +13,9 @@ import { Artillery } from "./artillery.ts";
 import { Band } from "./band.ts";
 import { CAV, Cavalry, RIDE, gait } from "./cavalry.ts";
 import { Wild } from "./wild.ts";
+import { feitio } from "./gente.ts";
+import { Mente } from "./mente.ts";
+import { art } from "./planos.ts";
 import { planTrench } from "./plan.ts";
 import type { Seg, TrenchPlan } from "./plan.ts";
 
@@ -47,7 +50,7 @@ export class Sim {
   /** Alcance da vista: à noite, um terço do normal. O clarão de um tiro se vê de longe. */
   get sight() { return 0.34 + 0.66 * this.light; }
   get endless() { return this.mode === "infinita"; }
-  events: Ev[] = []; known: [Soldier[], Soldier[]] = [[], []];
+  events: Ev[] = []; /** Os homens de cada lado, na ordem de sempre. */ lados: [Soldier[], Soldier[]] = [[], []]; mente: Mente; known: [Soldier[], Soldier[]] = [[], []];
   player: Side | -1; commanders: Commander[] = [];
   med: [MedCorps, MedCorps]; camp: [Camp, Camp]; homes: Homes; prison: [Prison, Prison]; supply: [Supply, Supply]; wild: Wild; art: Artillery; cav: Cavalry; band: Band;
   private bullets: { t: number; hit: Soldier | null; by: Soldier; x: number; y: number; z: number; nx: number; nz: number; dx: number; dz: number; on: Surface }[] = [];
@@ -72,13 +75,13 @@ export class Sim {
     this.med = [0, 1].map((k) => {
       const side = k as Side, t = this.bats[side * 3].co[0];
       const c: Company = { ...t, id: -1 - side, name: "Corpo de Saúde", b: { ...t.b, id: -1, name: "Corpo de Saúde", short: "Saúde", co: [] }, men: [], trench: null, threats: [], status: "De prontidão" };
-      for (let i = 0; i < 24; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, rank: 0, hp: 1, seed: this.rng.next() }; c.men.push(s); this.men.push(s); }
+      for (let i = 0; i < 24; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, rank: 0, hp: 1, ...this.proprio(side), seed: this.rng.next() }; c.men.push(s); this.men.push(s); }
       return new MedCorps(this, side, c);
     }) as [MedCorps, MedCorps];
     this.supply = [0, 1].map((k) => {
       const side = k as Side, t = this.bats[side * 3].co[0];
       const c: Company = { ...t, id: -3 - side, name: "carregador", b: { ...t.b, id: -2, name: "Suprimentos", short: "trem de suprimentos", co: [] }, men: [], trench: null, threats: [], status: "" };
-      for (let i = 0; i < SLOTS + RUNNERS; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, runner: i >= SLOTS, rank: 0, st: "gone", seed: this.rng.next() }; c.men.push(s); this.men.push(s); }
+      for (let i = 0; i < SLOTS + RUNNERS; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, runner: i >= SLOTS, rank: 0, st: "gone", ...this.proprio(side), seed: this.rng.next() }; c.men.push(s); this.men.push(s); }
       const q = new Supply(this, side, c); for (let i = 0; i < 4; i++) q.create(); q.hire(); q.hire(); return q;
     }) as [Supply, Supply];
     this.wild = new Wild(this.ter, seed);
@@ -86,19 +89,22 @@ export class Sim {
       const at = [[{ x: 238, z: 289 }, { x: 284, z: 289 }, { x: 330, z: 290 }], [{ x: 150, z: 24 }, { x: 318, z: 22 }, { x: 370, z: 22 }]], pool: Soldier[] = [];
       for (const side of [0, 1] as Side[]) {
         const t = this.bats[side * 3].co[0], c: Company = { ...t, id: -5 - side, name: "Guarnição", b: { ...t.b, id: -3, name: "Artilharia", short: "Artilharia", co: [] }, men: [], trench: null, threats: [], queue: [], works: [], status: "" };
-        for (let i = 0; i < 30; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, gunner: true, rank: 0, st: "gone", name: this.men.length * 7 + side, seed: (i * 0.381966 + 0.17) % 1 }; c.men.push(s); this.men.push(s); pool.push(s); }
+        for (let i = 0; i < 30; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, gunner: true, rank: 0, st: "gone", ...this.proprio(side), seed: (i * 0.381966 + 0.17) % 1 }; c.men.push(s); this.men.push(s); pool.push(s); }
       }
       this.art = new Artillery(this, pool, at, seed);
     }
     this.camp = ([0, 1] as Side[]).map((side) => {
       const t = this.bats[side * 3].co[0], c: Company = { ...t, id: -7 - side, name: "Cozinha", b: { ...t.b, id: -4, name: "Cozinha", short: "Rancho", co: [] }, men: [], trench: null, threats: [], queue: [], works: [], status: "" };
-      for (let i = 0; i < COOKS + BEARERS; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, cook: i < COOKS, rank: 0, st: "gone", name: this.men.length * 7 + side, seed: (i * 0.381966 + 0.31) % 1 }; c.men.push(s); this.men.push(s); } return new Camp(this, side, c);
+      for (let i = 0; i < COOKS + BEARERS; i++) { const s: Soldier = { ...t.men[2], id: this.men.length, c, medic: true, porter: true, cook: i < COOKS, rank: 0, st: "gone", ...this.proprio(side), seed: (i * 0.381966 + 0.31) % 1 }; c.men.push(s); this.men.push(s); } return new Camp(this, side, c);
     }) as [Camp, Camp];
     this.prison = [new Prison(this, 0), new Prison(this, 1)]; this.homes = new Homes(this, seed);
     this.cav = new Cavalry(this); this.band = new Band(this);
+    for (const s of this.men) this.lados[s.side].push(s); this.mente = new Mente(this);
     for (const s of [0, 1] as Side[]) if (s !== player) this.commanders.push(new Commander(this, s));
   }
 
+  /** Nome, coragem, perícia, sono e fome de quem serve na retaguarda: cada um os seus. */
+  private proprio(side: Side) { const n = this.men.length, f = feitio(n * 7 + side, side); return { name: n * 7 + side, brave: f.brave, skill: f.skill, sleep: 0.68 + 0.27 * ((n * 0.618034) % 1), food: 0.55 + 0.35 * ((n * 0.381966) % 1) }; }
   private addBattalion(side: Side, name: string, short: string, x: number, z: number, face: number, eng = false, cav = false, band = false) {
     const b: Battalion = { id: this.bats.length, side, name, short, co: [], task: "", tx: x, tz: z, taskT: 0, reserveT: 0, n0: 0, eng, cav, band };
     this.bats.push(b);
@@ -147,7 +153,7 @@ export class Sim {
     const left = c.trench;
     x = clamp(x, 6, W - 6); z = clamp(z, 6, D - 6);
     if (c.cav && c.up && (k === "move" || k === "retreat")) for (const t of this.ter.trenches) if (t.kind < 3 && this.ter.onTrench(t, x, z, 13)) { const fx = Math.sin(t.face), fz = Math.cos(t.face), m = t.a, q = (x - m.x) * fx + (z - m.z) * fz, w = (q > 1.5 ? 14 : -14) - q; x = clamp(x + fx * w, 6, W - 6); z = clamp(z + fz * w, 6, D - 6); } // forma ao lado da vala, não em cima dela
-    if (k !== "hold" && c.id >= 0) this.camp[c.side].recall(c);
+    if (k !== "hold" && c.id >= 0) this.camp[c.side].recall(c); else if (c.id >= 0) for (const s of c.men) if (s.off?.k === "espia") this.camp[c.side].back(s); // ordem de firmar também chama o curioso
     const ord: Order = { k, x, z, face: o.face ?? null, width: o.width ?? 0, tc: o.tc ?? null, via: o.via ?? null };
     c.order = ord; c.role = o.role ?? ""; if (o.form) c.form = o.form;
     c.stage = k === "attack" ? "approach" : ""; c.stageT = 0; c.sec = [0, 0]; c.boundT = 3; c.orderT = this.t; c.trench = null; c.route = null; c.used = []; c.trail = []; c.tail = 0; c.resume = null;
@@ -452,7 +458,7 @@ export class Sim {
   step() {
     if (this.winner >= 0) return;
     const dt = DT; this.t += dt; if (this.dayOn) this.hour = (this.hour + dt / this.hourLen) % 24;
-    for (const g of this.grid) g.length = 0;
+    for (const g of this.grid) if (g.length) g.length = 0; // escrever em lista já vazia custava 1 ms por passo
     for (const s of this.men) {
       s.px = s.x; s.pz = s.z; s.pface = s.face; s.attackers = 0;
       if (s.st !== "dead" && s.st !== "gone") this.grid[clamp((s.z / HC) | 0, 0, HD - 1) * HW + clamp((s.x / HC) | 0, 0, HW - 1)].push(s);
@@ -469,7 +475,10 @@ export class Sim {
     }
     this.jobs.shift()?.();
     const q = this.cos.find((c) => c.flowReq);
-    if (q?.flowReq) { const { x, z, stealth } = q.flowReq; q.flowReq = null; q.hot = stealth || q.up; q.flow = this.ter.flow(x, z, stealth ? this.threatPoints(q.side, 5) : undefined, 2.5, q.side, q.up ? this.shy(q) : undefined); }
+    if (q?.flowReq) {
+      const R = q.flowReq, { x, z, stealth } = R; if (stealth && !R.falta) { R.falta = this.threatPoints(q.side, 5); R.batido = new Float32Array(NW * ND); }
+      const t = R.falta?.shift(); if (t) this.ter.bate(t, R.batido!); if (!R.falta?.length) { q.flowReq = null; q.hot = stealth || q.up; q.flow = this.ter.flow(x, z, R.batido, q.side, q.up ? this.shy(q) : undefined); }
+    }
     for (const c of this.cos) { c.tickT -= dt; if (c.tickT <= 0) { c.tickT += 1; this.companyTick(c); } this.guide(c, dt); }
     for (const b of this.bats) this.batTick(b);
     for (const k of this.commanders) k.tick(dt);
@@ -477,7 +486,7 @@ export class Sim {
     for (const s of this.men) if ((!s.medic || s.st === "down") && !(s.gun && s.st === "ok")) this.soldier(s, dt);
     for (const m of this.med) m.tick(dt);
     for (const q of this.supply) q.tick(dt); for (const q of this.camp) q.tick(dt); this.homes.tick(dt); for (const q of this.prison) q.tick(dt);
-    this.art.tick(dt); this.cav.tick(dt); this.band.tick(dt);
+    this.art.tick(dt); this.cav.tick(dt); this.band.tick(dt); this.mente.tick();
   }
   /** Fogo no mato: corre, queima quem alcança e mata quem não consegue sair. */
   private fire() {
@@ -516,7 +525,7 @@ export class Sim {
       for (let k = 0; k < 2; k++) {
         const o = some(c), e = some(q); if (!o || !e) continue;
         const d = Math.hypot(o.x - e.x, o.z - e.z), v = T.vis(o.x, o.z, T.at(o.x, o.z) + 1.6, e.x, e.z, T.at(e.x, e.z), tall(e));
-        if (v > 0.06 + d * 0.0003) { for (const m of q.men) if (Math.hypot(m.x - e.x, m.z - e.z) < 22) m.spotT = this.t; break; }
+        if (v > 0.06 + d * 0.0003) { if (this.mente.on.noticia) this.mente.noticia.avista(o, e); for (const m of q.men) if (Math.hypot(m.x - e.x, m.z - e.z) < 22) m.spotT = this.t; break; }
       }
     }
   }
@@ -613,7 +622,9 @@ export class Sim {
   finish() { if (this.wiped >= 0) { this.winner = (1 - this.wiped) as Side; this.reason = this.wiped ? "Não restou um paraguaio de pé." : "Não restou um brasileiro de pé."; return; } this.winner = this.score[0] >= this.score[1] ? 0 : 1; this.reason = "Combate encerrado por ordem sua; leva quem somou mais pontos."; }
   readonly fallen: [number, number] = [0, 0]; // mortos cuja vaga já foi ocupada por um reforço
   /** A vaga de um morto vai ser ocupada por outro homem: o corpo fica no campo e continua na conta. */
-  bury(s: Soldier) { if (s.st !== "dead") return; if (!s.medic) this.fallen[s.side]++; this.events.push({ k: "body", id: s.id }); }
+  bury(s: Soldier) { if (s.st !== "dead") return; if (!s.medic) this.fallen[s.side]++; this.events.push({ k: "body", id: s.id, seed: s.seed }); if (s.medic) this.recruta(s); }
+  /** Outro homem na mesma vaga: outro nome, outro rosto, outro feitio. */
+  recruta(s: Soldier) { s.name += 1013; Object.assign(s, feitio(s.name, s.side), { scar: 0, tours: 0, hurt: 0, gib: 0, burn: 0, char: 0, kills: 0 }); this.events.push({ k: "novo", id: s.id }); }
   /** Até 30 homens novos para a companhia mais desfalcada, enquanto o lado tiver menos de 95% do efetivo. */
   private muster(side: Side) {
     const W8: Record<string, number> = { gone: 0, dead: 1, sur: 2 }; // quem saiu do campo primeiro; prisioneiros por último
@@ -623,9 +634,9 @@ export class Sim {
     L.forEach((s, i) => {
       this.bury(s); s.kills = 0;
       for (const o of this.men) { if (o.fin === s) o.fin = null; if (o.help === s) o.help = null; if (o.target === s) o.target = null; if (o.foe === s) o.foe = null; }
-      Object.assign(s, { x: H.x + (i % 9 - 4) * 1.3 + 22, z: side ? 5 + (i / 9 | 0) * 1.4 : D - 8 - (i / 9 | 0) * 1.4, bleed: 0, lift: 0, carrier: null, helper: null, help: null, target: null, fin: null, box: null, hitT: -99, spotT: -99, fireT: -99, run: 0, v: 0, face: side ? 0 : Math.PI }); s.px = s.x; s.pz = s.z; s.pface = s.face; this.discharge(s); s.hp = 1; s.fat = 0; s.mor = ARMS[side].mor; s.scar = s.hurt = s.tours = 0; s.name += 1013; s.gun = null; s.up = false; s.horse = null; this.cav.remonta(s);
+      Object.assign(s, { x: H.x + (i % 9 - 4) * 1.3 + 22, z: side ? 5 + (i / 9 | 0) * 1.4 : D - 8 - (i / 9 | 0) * 1.4, bleed: 0, lift: 0, carrier: null, helper: null, help: null, target: null, fin: null, box: null, hitT: -99, spotT: -99, fireT: -99, run: 0, v: 0, face: side ? 0 : Math.PI }); s.px = s.x; s.pz = s.z; s.pface = s.face; this.discharge(s); s.hp = 1; s.fat = 0; s.mor = ARMS[side].mor; s.scar = s.hurt = s.tours = 0; this.recruta(s); s.gun = null; s.up = false; s.horse = null; this.cav.remonta(s);
     });
-    this.msg(side, `Reforço: ${L.length} homens para a ${c.name} do ${c.b.short}`, H.x + 22, L[0].z);
+    this.msg(side, `Reforço: ${L.length} homens para ${art(c)} ${c.name} do ${c.b.short}`, H.x + 22, L[0].z);
   }
   strength(side: Side) { let a = 0, n = 0; for (const c of this.cos) if (c.side === side) { a += c.active; n += c.n0; } return a / n; }
 
@@ -658,7 +669,7 @@ export class Sim {
 
     // leitura da ameaça
     let nx: Soldier | null = null, nd = 1e9, wx = 0, wz = 0, w = 0, n = 0, fl = 0, es = 0, en = 0;
-    const K = this.known[c.side];
+    const N = this.mente.on.noticia ? this.mente.noticia : null, K = N ? N.conhece(c) : this.known[c.side];
     for (const e of K) {
       const dx = e.x - c.cx, dz = e.z - c.cz, d = Math.hypot(dx, dz); if (d > 240 || e.st !== "ok") continue;
       if (d < nd) { nd = d; nx = e; }
@@ -683,6 +694,7 @@ export class Sim {
     const [m0, a0] = c.past[0]; if (weak > 0.22 || (nd < 20 && (c.mor < m0 - 6 || c.active < a0 * 0.85))) c.alarm = this.t; c.shaky = this.t - c.alarm < 5; // quase toda debandada vem do choque: o sinal é a queda, não o nível
     if (c.shaky && this.t - c.warnT > 45) { c.warnT = this.t; this.msg(c.side, `${c.name} do ${c.b.short} vacila: ${this.why(c)}`, c.cx, c.cz); }
     if (this.mode !== "treino" && c.cap && c.cd > 50 && this.t >= c.rallyN && this.strays(c) > 2 && c.order.k !== "charge") this.rally(c); // longe do inimigo, o capitão chama sem esperar ordem
+    if (this.mente.on.planos) { this.mente.planos.precisa(c); if (nx) { this.mente.planos.pensa(c, nd); this.mente.planos.cruza(c, nd); } }
     if (this.advance(c)) return;
     this.room(c);
 
@@ -722,16 +734,17 @@ export class Sim {
         } else {
           c.status = "Fogo e movimento"; c.h += clamp(angDiff(c.h, Math.atan2(c.tx - c.cx, c.tz - c.cz)), -0.5, 0.5);
           if (!nx || nd > A.pref * 1.5) { if (c.stageT > 6) { this.leave(c); c.stage = "approach"; c.gx = c.cx; c.gz = c.cz; c.sec = [0, 0]; this.march(c, o.x, o.z, c.role === "flanco"); } break; }
-          if (nd < A.assault && ((c.stageT > 14 && c.ratio > (c.side ? 0.85 : 1.15)) || c.eSup > 0.42 || (c.role === "flanco" && c.stageT > 5)) && c.sup < 0.6 && this.fresh(c)) {
+          if (nd < A.assault && ((c.stageT > 14 && c.ratio > (c.side ? 0.85 : 1.15)) || c.eSup > 0.42 || (c.role === "flanco" && c.stageT > 5)) && c.sup < 0.6 && this.fresh(c) && !(this.mente.on.planos && this.mente.planos.segura(c))) {
             this.msg(c.side, `${c.name} do ${c.b.short}: baioneta!`, c.cx, c.cz); this.order(c, "charge", c.tx, c.tz, { tc: this.nearestFoe(c), role: c.role }); return;
           }
           if (c.ratio < 0.33 && c.active < c.n0 * 0.5) { this.fallBack(c); return; }
-          if (!c.trench && c.stageT < 4) this.seekTrench(c, true); // trincheira à mão: atira de dentro dela antes de seguir
-          if (c.trench) { c.status = "Atirando da trincheira"; if (c.stageT > (c.side ? 14 : 32) && c.sup < 0.4) { this.leave(c); c.noTrench = this.t + 40; } else break; }
+          const junta = this.mente.on.planos && this.mente.planos.segura(c); // combinou a carga: encosta até o ponto de partida e espera o toque
+          if (!c.trench && c.stageT < 4 && !junta) this.seekTrench(c, true); // trincheira à mão: atira de dentro dela antes de seguir
+          if (c.trench) { c.status = "Atirando da trincheira"; if (c.stageT > (junta ? 5 : c.side ? 14 : 32) && c.sup < 0.4) { this.leave(c); c.noTrench = this.t + 40; } else break; }
           // lanços alternados: uma seção avança, a outra cobre
           if (--c.boundT <= 0) {
-            c.boundT = c.side ? 4 : 7 + this.rng.int(3);
-            if (nd > (c.side ? 14 : c.eSup > 0.3 ? 16 : 48) && (c.ratio > 0.7 || c.eSup > 0.35 || c.side === 1) && c.sup < 0.55) {
+            c.boundT = c.side ? 4 : (junta ? 4 : 7) + this.rng.int(3);
+            if (nd > (junta ? A.assault + 8 : c.side ? 14 : c.eSup > 0.3 ? 16 : 48) && (junta || c.ratio > 0.7 || c.eSup > 0.35 || c.side === 1) && c.sup < 0.55) {
               const k = c.sec[0] <= c.sec[1] ? 0 : 1; c.sec[k] += Math.min(13, nd - 10);
               const m = Math.min(c.sec[0], c.sec[1]);
               if (m > 0) { const [fx, fz] = fwd(c.h); c.gx += fx * m; c.gz += fz * m; c.sec[0] -= m; c.sec[1] -= m; }
@@ -847,7 +860,7 @@ export class Sim {
     this.dropWorks(c);
     c.queue = [];
     const a = Math.atan2(c.cx - c.tx, c.cz - c.tz); this.msg(c.side, `${c.name} do ${c.b.short} recua`, c.cx, c.cz);
-    this.order(c, "retreat", c.cx + Math.sin(a) * 55, c.cz + Math.cos(a) * 55, { form: "atiradores" });
+    this.order(c, "retreat", c.cx + Math.sin(a) * 55, c.cz + Math.cos(a) * 55, { form: "atiradores" }); if (this.mente.on.planos) this.mente.planos.recuo(c);
   }
   /** Sob fogo, o capitão procura num raio curto o melhor desenfiamento que ainda permita atirar. */
   private shiftToCover(c: Company) {
@@ -933,7 +946,7 @@ export class Sim {
     const eq = A.mor * this.grip(c) * (0.38 + 0.62 * (c.active / c.n0)) - 34 * s.sup - 24 * c.flank + (c.order.k === "charge" ? 14 : 0) + (c.trench ? 8 : 0) + M.mor * mu + (s.brave - 0.5) * 22 - 55 * Math.max(0, 0.4 - energy(s));
     s.mor += (eq - s.mor) * dt * (eq < s.mor ? 0.05 : 0.035 * (1 + M.heal * mu));
 
-    if (s.off && this.camp[s.side].duty(s, dt)) return;
+    if (s.off && (s.off.k === "recado" ? this.mente.planos.corre(s, dt) : this.camp[s.side].duty(s, dt))) return;
     s.thinkT -= dt;
     if (s.thinkT <= 0) {
       s.thinkT = 0.35 + this.rng.next() * 0.25; s.follow = false;
@@ -973,7 +986,7 @@ export class Sim {
 
     if (s.act === "take") { s.workT -= dt; return; }
     if (s.act === "load") {
-      s.load += (dt / A.reload) * (s.pose === 2 ? 0.6 : 1) * (0.75 + 0.25 * s.skill) * (1 - s.sup * 0.45) * (c.eng ? 0.65 : 1);
+      s.load += (dt / A.reload) * (s.pose === 2 ? 0.6 : 1) * (0.75 + 0.25 * s.skill) * (1 - s.sup * 0.45) * (c.eng ? 0.65 : 1) * (this.mente.on.planos ? this.mente.planos.ritmo(c) : 1);
       if (s.load >= 1) { s.load = 1; s.act = "idle"; s.thinkT = 0; }
     } else if (s.act === "aim") {
       const t = s.target; if (!t || !aimable(t)) { s.act = "idle"; s.target = null; return; }
@@ -992,7 +1005,7 @@ export class Sim {
       const h = s.help; s.workT -= dt; h.bleed += dt;
       if (s.workT <= 0) {
         h.helper = null; s.help = null; s.act = "idle";
-        h.stab = true; // estancado; quem o tira dali é o padioleiro
+        h.stab = true; this.mente.tratou(s, h); // estancado; quem o tira dali é o padioleiro
       }
     }
   }
@@ -1000,11 +1013,11 @@ export class Sim {
   private look(s: Soldier) {
     const A = arm(s.c), t = this.ter, y = t.at(s.x, s.z) + 1.55;
     let b0: Soldier | null = null, b1: Soldier | null = null, d0 = 1e9, d1 = 1e9;
-    const sight = this.sight, lim = s.c.fire === "perto" ? Math.min(A.range, 55) : A.range;
-    for (const e of this.men) {
-      if (e.side === s.side || !aimable(e) || (e.st === "down" && s.ammo <= 8)) continue;
+    const N = this.mente.on.noticia ? this.mente.noticia : null, sight = N && this.light < 0.9 ? Math.min(1, this.sight * N.atento(s)) : this.sight, lim = s.c.fire === "perto" ? Math.min(A.range, 55) : A.range, alvo = this.mente.on.planos ? this.mente.planos.alvo(s.c) : null; // fogo cruzado: a companhia combinou em quem atirar
+    for (const e of this.lados[1 - s.side]) {
+      if (!aimable(e) || (e.st === "down" && s.ammo <= 8)) continue;
       const d = Math.hypot(e.x - s.x, e.z - s.z); if (d > (e.st === "down" ? 110 : 300) * (this.t - e.fireT < 4 ? 1 : sight)) continue;
-      const k = d + this.rng.next() * 28 + (e.st === "down" ? 80 : e.st === "rout" ? 40 : e.porter ? 30 : e.medic ? 45 : 0) + (this.t - e.spotT > 5 ? 25 : 0);
+      const k = d + this.rng.next() * 28 + (e.st === "down" ? 80 : e.st === "rout" ? 40 : e.porter ? 30 : e.medic ? 45 : 0) + (this.t - e.spotT > 5 ? 25 : 0) - (e.c === alvo ? 45 : 0);
       if (k < d0) { b1 = b0; d1 = d0; b0 = e; d0 = k; } else if (k < d1) { b1 = e; d1 = k; }
     }
     if (s.target && !aimable(s.target)) s.target = null;
@@ -1012,8 +1025,8 @@ export class Sim {
     for (const e of [b0, b1, s.target]) {
       if (!e) continue;
       const d = Math.hypot(e.x - s.x, e.z - s.z), v = t.vis(s.x, s.z, y, e.x, e.z, t.at(e.x, e.z), tall(e));
-      if (v * (e.v > 0.3 ? 1.6 : 1.2) > 0.06 + (d / 300) * 0.35 || (this.t - e.fireT < 2 && v > 0.03)) e.spotT = this.t;
-      if (v > 0.03 && d < lim && this.t - e.spotT < 5) { const q = e.st === "down" ? Math.max(0.021, (v / (30 + d)) * 6) : (v / (30 + d)) * 30 + (e === s.target ? 0.05 : 0); if (q > bs) { bs = q; best = e; } }
+      if (v * (e.v > 0.3 ? 1.6 : 1.2) > 0.06 + (d / 300) * 0.35 || (this.t - e.fireT < 2 && v > 0.03)) { e.spotT = this.t; N?.avista(s, e); }
+      if (v > 0.03 && d < lim && (N ? N.viu(s, e, 5) || N.cre(s, e) : this.t - e.spotT < 5)) { const q = e.st === "down" ? Math.max(0.021, (v / (30 + d)) * 6) : (v / (30 + d)) * 30 * (e.c === alvo ? 1.6 : 1) + (e === s.target ? 0.05 : 0); if (q > bs) { bs = q; best = e; } }
     }
     s.target = best;
   }
@@ -1049,7 +1062,7 @@ export class Sim {
       if (charge || s.mor > 30 || d < 2.4) {
         this.dropHelp(s);
         if (!s.up && s.load >= 1 && d < 9 && d > 2 && r.next() < 0.35) this.shoot(s, f);
-        s.foe = f.st === "ok" || f.st === "rout" ? f : null; s.pose = 0; s.pace = charge ? 4.3 : 3.2; s.gx = f.x; s.gz = f.z; return;
+        s.foe = f.st === "ok" || f.st === "rout" ? f : null; s.pose = 0; s.pace = charge ? 4.3 * this.mente.impeto(s) : 3.2; s.gx = f.x; s.gz = f.z; return;
       }
     }
     s.foe = null; if (s.act === "rest" && s.rest <= 0) s.act = "idle";
@@ -1063,7 +1076,7 @@ export class Sim {
       return;
     }
     if (o.k === "charge" && s.rank === 1) { s.pose = 0; s.pace = 3.4; const a = Math.atan2(c.tx - c.cx, c.tz - c.cz); s.gx = c.cx - Math.sin(a) * 6; s.gz = c.cz - Math.cos(a) * 6; return; } // o capitão conduz logo atrás
-    if (charge) { s.pose = 0; s.pace = 3.6; s.gx = o.x + s.ox; s.gz = o.z + s.oz; return; }
+    if (charge) { s.pose = 0; s.pace = 3.6 * this.mente.impeto(s); s.gx = o.x + s.ox; s.gz = o.z + s.oz; return; }
 
     if (s === c.cap && c.rallyT > this.t) { const [x, z] = this.slot(s); s.pose = 0; s.pace = 2.2; s.act = "idle"; s.gx = x; s.gz = z; return; } // chama de pé, à vista de todos
 
@@ -1129,12 +1142,12 @@ export class Sim {
     if (s.load < 1 && s.ammo > 0) { s.act = "load"; s.pose = ditch ? 1 : contact && s.cover > 0.5 ? s.hide : s.sup > 0.4 && !line ? 2 : line && s.sup < 0.2 && s.oz < 0 ? 0 : 1; return; }
     if (ditch && s.sup > 0.5 && r.next() < 0.65) { s.act = "idle"; s.pose = 1; return; } // abaixa a cabeça até o fogo aliviar
     if (s.target && s.load >= 1 && (s.rank === 0 || c.cd < 60)) {
-      const t = s.target, ty = this.ter.at(t.x, t.z), sy = this.ter.at(s.x, s.z), opts: (0 | 1 | 2)[] = ditch ? [0] : line ? (s.oz < 0 ? [0] : [1, 0]) : s.sup > 0.3 ? [2, 1, 0] : [1, 0];
-      const worth = Math.exp(-Math.hypot(t.x - s.x, t.z - s.z) / A.fall) * A.p0 > 0.008;
+      const t = s.target, ty = this.ter.at(t.x, t.z), sy = this.ter.at(s.x, s.z), calma = this.mente.paciencia(s), opts: (0 | 1 | 2)[] = ditch ? [0] : line ? (s.oz < 0 ? [0] : [1, 0]) : s.sup > 0.3 ? [2, 1, 0] : [1, 0];
+      const worth = Math.exp(-Math.hypot(t.x - s.x, t.z - s.z) / A.fall) * A.p0 > 0.008 * (0.5 + calma);
       for (const q of worth ? opts : []) if (this.ter.vis(s.x, s.z, sy + EYE[q], t.x, t.z, ty, tall(t)) > 0.03) {
         s.pose = q;
         if (!this.clear(s, t)) { s.coverT = 0; s.ox = clamp(s.ox + (r.next() - 0.5) * 1.6, s.home - 1.8, s.home + 1.8); s.act = "idle"; return; }
-        if (s.act !== "aim") { s.act = "aim"; s.aimT = r.range(0.8, 2.6); }
+        if (s.act !== "aim") { s.act = "aim"; s.aimT = r.range(0.8, 2.6) * (0.7 + 0.6 * calma) * (this.mente.on.planos ? this.mente.planos.pressa(c) : 1); }
         return;
       }
     }
@@ -1264,8 +1277,9 @@ export class Sim {
     const A = arm(s.c), T = this.ter, r = this.rng, d = Math.hypot(t.x - s.x, t.z - s.z), ty = T.at(t.x, t.z), y = T.at(s.x, s.z) + EYE[s.pose];
     const v = T.vis(s.x, s.z, y, t.x, t.z, ty, tall(t));
     s.load = 0; s.ammo--; if (s.ammo <= 0) s.dry = this.t; s.act = "idle"; s.fireT = this.t; s.thinkT = Math.max(s.thinkT, 0.5);
+    if (this.mente.on.noticia) this.mente.noticia.estampido(s.x, s.z);
     T.puff(s.x + Math.sin(s.face) * 2, s.z + Math.cos(s.face) * 2, 0.38);
-    const p = (s.c.eng ? 0.6 : 1) * A.p0 * Math.exp(-d / A.fall) * v * s.skill * (0.6 + 0.4 * s.hp) * (1 - s.sup * 0.6) * vigor(s) * (0.65 + 0.35 * this.light) * (1 - s.fat * 0.35) * (this.dugIn(s) ? 1.35 : s.pose ? 1.15 : 1) * (t.v > 5 ? 0.55 : t.v > 2 ? 0.75 : 1) * (t.st === "down" ? 0.4 : 1); // deitado, mal se vê
+    const p = (s.c.eng ? 0.6 : 1) * A.p0 * Math.exp(-d / A.fall) * v * s.skill * (0.6 + 0.4 * s.hp) * (1 - s.sup * 0.6) * vigor(s) * (0.65 + 0.35 * this.light) * (1 - s.fat * 0.35) * (this.dugIn(s) ? 1.35 : s.pose ? 1.15 : 1) * (t.v > 5 ? 0.55 : t.v > 2 ? 0.75 : 1) * (t.st === "down" ? 0.4 : 1) * (0.92 + 0.16 * this.mente.paciencia(s)); // deitado, mal se vê
     const hit = r.next() < p, sp = 0.4 + d * 0.02, mx = s.x + Math.sin(s.face) * 1.2, mz = s.z + Math.cos(s.face) * 1.2, my = y - 0.08;
     const nx = t.x + (hit ? 0 : (r.next() - 0.5) * sp * 2), nz = t.z + (hit ? 0 : (r.next() - 0.5) * sp * 2);
     let stray: Soldier | null = null, ex = nx, ey = ty + tall(t) * 0.62, ez = nz, on: Surface = "corpo";
@@ -1278,8 +1292,8 @@ export class Sim {
         if (q > 2 && T.cov[i] > 0 && h < g + T.cov[i]) { ex = x; ez = z; ey = h; on = "madeira"; break; }
         if (q > 4 && T.bags[i] > 0 && h < g + T.bags[i]) { ex = x; ez = z; ey = h; break; }
       }
-      for (const e of this.men) { // quem está de fato na trajetória é atingido, seja ou não o alvo
-        if (e.side === s.side || !aimable(e)) continue;
+      for (const e of this.lados[1 - s.side]) { // quem está de fato na trajetória é atingido, seja ou não o alvo
+        if (!aimable(e)) continue;
         const a = (e.x - mx) * dx + (e.z - mz) * dz; if (a < 2 || a >= q || Math.abs((e.x - mx) * dz - (e.z - mz) * dx) > 0.27) continue;
         const h = my + k * a - a * a * 0.00006, g = T.at(e.x, e.z); if (h > g && h < g + tall(e)) { q = a; stray = e; ex = e.x; ez = e.z; ey = h; on = "corpo"; }
       }
@@ -1321,7 +1335,8 @@ export class Sim {
     if (gun && (t.st === "dead" || r.next() < 0.45)) this.tear(t, force, gun);
     if ((t.st as string) === "dead") this.topple(t, gun ?? by, gun ? Math.max(0.05, force) : 0);
     this.near(t.x, t.z, 9, (o, d) => { if (o.side === t.side && o !== t) o.mor -= (1.25 - o.brave) * (1 - this.band.fx.nerve * o.c.music) * (t.rank ? 12 : steel ? 8 : 6) * (1 - d / 12); });
-    if (t.rank === 1) this.msg(t.side, `Cai o capitão da ${t.c.name} do ${t.c.b.short}`, t.x, t.z);
+    this.mente.queda(t, by);
+    if (t.rank === 1) this.msg(t.side, `Cai o ${t === t.c.men[0] ? "capitão" : "sargento no comando"} d${art(t.c)} ${t.c.name} do ${t.c.b.short}`, t.x, t.z);
     for (const o of this.men) if (o.target === t) o.target = null;
   }
   counts(side: Side) {
