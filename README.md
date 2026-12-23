@@ -34,7 +34,9 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
   - `ceu.ts`: atmosfera, sol, lua, estrelas, nuvens e a sombra das nuvens no chão
   - `music.ts`: batuque, marcha e tambores de guerra, compostos e tocados em código (melodias originais)
   - `bracos.ts`: leva cada mão de um ponto a outro com velocidade humana; `corpos.ts`: personagens novos, com o giro do punho e dos dedos
-  - `guns.ts`: modelo, recuo e destroços dos canhões; `horses.ts`: cavalos
+  - `guns.ts`: modelo, recuo e destroços dos canhões; 
+  - cavalos: `cavalo.ts` (pontos e ossos), `andar.ts` (passo, trote, meio-galope e galope), `tombo.ts` (queda), `tropilha.ts` (desenho e pelagens), `cavalo-reserva.ts` (a malha de longe dentro do código), `horses.ts` (junta tudo)
+  - `fisica.ts`: pontos, varas, juntas e colisão, para qualquer corpo
   - canhões: O escolhe; X à vontade, C cessa, Z move, V marca a área de tiro, I recruta serventes; botão direito marca o alvo. Esc sem nada escolhido abre o menu
   - camadas em jogo: P proteção, T trajetórias, J névoa de guerra; 5 seleciona o Corpo de Saúde; U reforça a trincheira; V traça uma nova e R inverte a frente; M põe caixa de munição; K cria carregador, L entregador e ponto o rancheiro; 6 seleciona os engenheiros; 0 a cavalaria e R apeia ou monta; vírgula a banda e R troca o toque; Y reagrupa; Shift com o botão direito põe a ordem na fila; Alt+7, 8 ou 9 guarda um grupo; com uma obra escolhida, H entrega a uma companhia e Del desmancha
 - `lib/settings.ts`: opções do menu e faixas de som (`TRACKS`), guardadas no navegador
@@ -83,6 +85,8 @@ A capa mostra primeiro a foto (`public/inicio/capa.webp`) e depois a mesma cena 
     node scripts/drill-test.mts   # recarga por etapas, sinal do chefe, recuo, soquete, caixa de granadas levada e reabastecida
     node scripts/life-test.mts    # um dia inteiro de sono e comida, barracas, noite, área de tiro e canhão tomado
     node scripts/ragdoll-test.mts # queda, limites das juntas, pilha de corpos, valas e custo por quadro
+    node scripts/cavalo-test.mts  # andaduras: ordem das patas, casco que não escorrega, curva, custo por quadro
+    node scripts/tombo-test.mts   # queda do cavalo e do cavaleiro: tempos, juntas, valas, pilha, estouro
     node scripts/homes-test.mts   # trincheira que se mobilia, convívio e lugares de dormir
     node scripts/medic-test.mts   # médicos sob fogo, recusas e abrigo, e a construção numa partida real
     node scripts/ruin-test.mts    # peças sob canhão e fogo, e o voo dos destroços
@@ -115,11 +119,11 @@ As cinco fases do [estudo de inteligência](docs/estudo-inteligencia.md) estão 
 Em **Opções → Gráficos** há três níveis, e a troca vale na hora, sem reiniciar a batalha:
 
 - **Baixo**: modelos simples e sombra dura, para computadores mais fracos.
-- **Médio** (padrão): soldados com rosto, botões, gola, platinas, cartucheira, cantil e, no Brasil, o cobertor enrolado. Fuzis com braçadeiras e vareta, canhões e cavalos com o dobro das faces, sombra com borda variável e oclusão de ambiente (`GTAOPass`).
+- **Médio** (padrão): soldados com rosto, botões, gola, platinas, cartucheira, cantil e, no Brasil, o cobertor enrolado. Fuzis com braçadeiras e vareta, canhões com o dobro das faces, sombra com borda variável e oclusão de ambiente (`GTAOPass`).
 
 - **Alto**: tudo do médio, mais barba, bigode e cabelo variados por soldado, malhas ainda mais redondas, uma segunda camada de capim (o dobro, vista mais longe), brilho só no que é muito claro (fogo, clarões), sombra mais nítida, imagem em resolução cheia de telas finas e anti-serrilhado com 8 amostras.
 
-O nível fica em `lib/render/detail.ts` (`LOD`, com `hi` para médio ou alto e `top` só para o alto). Cada construtor de malha pergunta `lod(baixo, médio, alto)`, e `Soldiers.regeo()`, `Guns.regeo()` e `Horses.regeo()` refazem as malhas sem mexer nas instâncias.
+O nível fica em `lib/render/detail.ts` (`LOD`, com `hi` para médio ou alto e `top` só para o alto). Cada construtor de malha pergunta `lod(baixo, médio, alto)`, e `Soldiers.regeo()` e `Guns.regeo()` refazem as malhas sem mexer nas instâncias.
 
 ### Personagens originais e novos
 
@@ -174,10 +178,21 @@ A opção **Personagens** troca o desenho dos homens no meio da batalha e indepe
 
 ### Mortos e pilhas de corpos
 
-- `lib/render/ragdoll.ts`: cada corpo são 18 pontos ligados por distâncias (Verlet), sem motor de física externo. As juntas são ângulos: cones no ombro, no quadril, no pescoço e na cintura, dobradiças no joelho e no cotovelo. Perto do limite, um freio cresce aos poucos (`LIMIT`, `BRAKE`), e uma tensão leve puxa para a postura neutra (`TONE`). Os músculos seguram a pose por um instante depois do golpe e cedem (`HOLD`, `grip`). O corpo parte da pose em que o soldado estava e cai para o lado do golpe.
+- `lib/render/fisica.ts` move os pontos (Verlet, sem motor externo) e serve a qualquer esqueleto. Em `lib/render/ragdoll.ts`, o homem são 18 pontos ligados por distâncias. As juntas são ângulos: cones no ombro, no quadril, no pescoço e na cintura, dobradiças no joelho e no cotovelo. Perto do limite, um freio cresce aos poucos (`LIMIT`, `BRAKE`), e uma tensão leve puxa para a postura neutra (`TONE`). Os músculos seguram a pose por um instante depois do golpe e cedem (`HOLD`, `grip`). O corpo parte da pose em que o soldado estava e cai para o lado do golpe.
 - O corpo colide consigo mesmo (`CAPS`, `PAIRS`): tronco, cabeça, braços e pernas são cápsulas com a grossura do modelo. Uma vez por passo se escolhem os pares próximos, e só eles são resolvidos.
 - Parado, o corpo congela, deixa de custar conta e vira relevo (`Pile`). Os próximos caem sobre ele, e quem está vivo sobe ao passar por cima. Explosão ou chão que cede acordam o corpo.
 - É só visual: a simulação continua igual com ou sem os ragdolls.
+
+### Cavalos
+
+- O cavalo tem 32 pontos e 33 ossos, nas medidas de um crioulo (1,44 m na cernelha). O andar e a queda escrevem nos mesmos pontos, então ele passa de vivo a caindo sem salto.
+- **Andar** (`andar.ts`): cada casco pousa num lugar do chão e fica ali até a passada seguinte. A velocidade escolhe a andadura: passo, trote, meio-galope ou galope. O dorso, o pescoço e a cabeça acompanham. Nas curvas ele se inclina; parado, descansa um pé, sacode a orelha e pasta.
+- **Cair** (`tombo.ts`): conforme a velocidade e o golpe, ele desaba, ajoelha, senta, mergulha, capota ou é lançado por um estouro. O corpo tem peso, colide consigo, com o chão e com os outros.
+- **Cavaleiro**: senta na sela, calça os estribos e segura a rédea. Se o cavalo cai, ele é arremessado e pode bater nele. Vivo, fica um instante no chão, levanta-se apoiado num joelho e dá a volta no cavalo morto. Apeia pela esquerda, passando a perna por cima da garupa.
+- **Desenho** (`tropilha.ts`): uma pele só, dobrada pelos ossos na placa de vídeo, em cinco níveis de detalhe. A malha guarda máscaras em vez de cores; a pelagem (dez, sorteadas), as marcas brancas, o barro e o sangue são de cada cavalo.
+- A malha de longe vem no próprio código e aparece desde o primeiro quadro. As outras são baixadas depois (229 KB), e a de perto (417 KB) só quando a câmera chega perto; no gráfico baixo ela nunca é pedida. Se a rede falhar, o jogo insiste, e os cavalos seguem com a de longe.
+- A malha é feita em código por `lib/prototipo/cavalo.js` e gravada em `public/cavalo` e em `cavalo-reserva.ts` por `node scripts/assar-cavalo.mjs` (cerca de um minuto). Mudou o repouso em `cavalo.ts`, é preciso assar de novo.
+- É só visual: a simulação não sabe de nada disso.
 
 ## Vida na trincheira
 

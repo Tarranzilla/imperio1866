@@ -8,9 +8,9 @@ import { LOD } from "./detail";
 /** Camada dos corpos com ossos: o sombreado de cantos os desenha à parte, com um material que conhece os ossos. */
 export const OSSOS = 3;
 const NB = 19, W = NB * 3 + 4, LINHA = W * 4, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, CAN = SH - 0.075;
-type Cab = [number, number][];
+export type Cab = [number, number][];
 interface Indice { esc: number; ossos: number[][][]; figuras: Record<string, { perto: Cab; longe: Cab; pele: number[]; cabelo: number[]; rosto: number[] }>; armas: Record<string, { cab: Cab; esc: number }> }
-interface Malha { v: ArrayBuffer; i: Uint16Array }
+export interface Malha { v: ArrayBuffer; i: Uint16Array }
 /** Onde estão as peças de um corpo: a matriz da peça `k` começa em `a[k][o[k] * 16]`. A ordem é a de `Soldiers.body()`. */
 export interface Fonte { a: Float32Array[]; o: Int32Array }
 /** Aparência de quem já caiu, guardada junto do corpo. */
@@ -19,7 +19,7 @@ const T = 0, SK = 1, HAT = 2, THI = 3, SHI = 4, UAR = 5, FAR = 6, HEAD = 7;
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 const abre = async (nome: string) => { const r = await fetch(`/homens/${nome}`); if (!r.ok || !r.body) throw new Error(`${nome}: ${r.status}`); return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); };
-const corta = (b: ArrayBuffer, cab: Cab) => { let o = 0; return cab.map(([nv, ni]): Malha => { const v = b.slice(o, (o += nv * 24)), i = new Uint16Array(b.slice(o, o + ni * 2)); o += ni * 2; o += (4 - (o % 4)) % 4; return { v, i }; }); };
+export const corta = (b: ArrayBuffer, cab: Cab) => { let o = 0; return cab.map(([nv, ni]): Malha => { const v = b.slice(o, (o += nv * 24)), i = new Uint16Array(b.slice(o, o + ni * 2)); o += ni * 2; o += (4 - (o % 4)) % 4; return { v, i }; }); };
 let acervo: Promise<{ idx: Indice; malhas: Map<string, Malha[]> }> | null = null;
 /** Baixa uma vez só; serve a todas as batalhas da página. */
 const carrega = () => (acervo ??= (async () => {
@@ -84,7 +84,7 @@ ${u ? `{ vec4 a=texelFetch(ossos,ivec2(${NB * 3},int(who+.5)),0),b=texelFetch(os
 }
 
 /** Uma figura num nível: a malha e a lista de quem a usa neste quadro. */
-class Lote { who: THREE.InstancedBufferAttribute; n = 0; m: THREE.Mesh; g: THREE.InstancedBufferGeometry;
+export class Lote { who: THREE.InstancedBufferAttribute; n = 0; m: THREE.Mesh; g: THREE.InstancedBufferGeometry;
   constructor(base: THREE.BufferGeometry, mats: Mats, cap = 32) {
     const g = (this.g = new THREE.InstancedBufferGeometry()); for (const k of Object.keys(base.attributes)) g.setAttribute(k, base.attributes[k]); g.setIndex(base.index); this.who = this.cria(cap);
     const m = (this.m = new THREE.Mesh(g, mats.cor)); m.customDepthMaterial = mats.sombra; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; m.layers.enable(OSSOS); m.userData.normal = mats.normal;
@@ -93,7 +93,7 @@ class Lote { who: THREE.InstancedBufferAttribute; n = 0; m: THREE.Mesh; g: THREE
   add(i: number) { if (this.n === this.who.count) { const a = this.who.array; this.g.dispose(); this.who = this.cria(this.n * 2); (this.who.array as Float32Array).set(a as Float32Array); } (this.who.array as Float32Array)[this.n++] = i; }
   fecha() { this.m.visible = this.n > 0; this.g.instanceCount = this.n; if (this.n) this.who.needsUpdate = true; }
 }
-interface Mats { cor: THREE.Material; sombra: THREE.Material; normal: THREE.Material }
+export interface Mats { cor: THREE.Material; sombra: THREE.Material; normal: THREE.Material }
 /** Arma na mão: de perto, a do estudo; de longe, a original, que tem poucas faces. */
 interface Arma { perto: THREE.InstancedMesh; longe: THREE.InstancedMesh; np: number; nl: number }
 interface Fig { nome: string; lotes: (Lote | null)[]; pele: number[]; cabelo: number[]; rosto: number[]; malhas: Malha[]; pedindo: boolean }
@@ -279,6 +279,6 @@ export class Corpos {
   }
 }
 
-const geometria = (m: Malha) => { const g = new THREE.BufferGeometry(), f = new THREE.InterleavedBuffer(new Int16Array(m.v), 12), b = new THREE.InterleavedBuffer(new Int8Array(m.v), 24), u = new THREE.InterleavedBuffer(new Uint8Array(m.v), 24); g.setAttribute("position", new THREE.InterleavedBufferAttribute(f, 3, 0, true)); g.setAttribute("normal", new THREE.InterleavedBufferAttribute(b, 3, 8, true)); const c = new THREE.InterleavedBufferAttribute(u, 4, 12, true); g.setAttribute("color", new THREE.InterleavedBufferAttribute(u, 3, 12, true)); g.setAttribute("tom", c); g.setAttribute("bi", new THREE.InterleavedBufferAttribute(u, 4, 16, false)); g.setAttribute("bw", new THREE.InterleavedBufferAttribute(u, 4, 20, true)); g.setIndex(new THREE.BufferAttribute(m.i, 1)); return g; };
+export const geometria = (m: Malha) => { const g = new THREE.BufferGeometry(), f = new THREE.InterleavedBuffer(new Int16Array(m.v), 12), b = new THREE.InterleavedBuffer(new Int8Array(m.v), 24), u = new THREE.InterleavedBuffer(new Uint8Array(m.v), 24); g.setAttribute("position", new THREE.InterleavedBufferAttribute(f, 3, 0, true)); g.setAttribute("normal", new THREE.InterleavedBufferAttribute(b, 3, 8, true)); const c = new THREE.InterleavedBufferAttribute(u, 4, 12, true); g.setAttribute("color", new THREE.InterleavedBufferAttribute(u, 3, 12, true)); g.setAttribute("tom", c); g.setAttribute("bi", new THREE.InterleavedBufferAttribute(u, 4, 16, false)); g.setAttribute("bw", new THREE.InterleavedBufferAttribute(u, 4, 20, true)); g.setIndex(new THREE.BufferAttribute(m.i, 1)); return g; };
 /** Malha rígida comum, em metros e com cor linear, para as armas. */
 const solta = (m: Malha, esc: number) => { const n = m.v.byteLength / 24, P = new Int16Array(m.v), B = new Int8Array(m.v), U = new Uint8Array(m.v), p = new Float32Array(n * 3), q = new Float32Array(n * 3), c = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let r = 0; r < 3; r++) { p[i * 3 + r] = (P[i * 12 + r] / 32767) * esc; q[i * 3 + r] = B[i * 24 + 8 + r] / 127; c[i * 3 + r] = (U[i * 24 + 12 + r] / 255) ** 2; } const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3)); g.setAttribute("normal", new THREE.BufferAttribute(q, 3)); g.setAttribute("color", new THREE.BufferAttribute(c, 3)); g.setIndex(new THREE.BufferAttribute(m.i, 1)); return g; };

@@ -3,7 +3,7 @@ import { TILES, tileAt, tileOf } from "./tracks";
 
 type Src = { im: THREE.InstancedMesh; a: Float32Array };
 /** Peças por homem, na ordem de `Soldiers.body()`: só as sete primeiras são da farda. */
-export const MUL = [1, 1, 1, 2, 2, 2, 2, 1, 2, 1, 1, 1, 5, 1, 4];
+export const MUL = [1, 1, 1, 2, 2, 2, 2, 1, 2, 1, 1, 1, 5, 1, 4, 1];
 export const OFF = MUL.map((_, k) => MUL.slice(0, k).reduce((a, b) => a + b, 0)), N = MUL.reduce((a, b) => a + b, 0), NEAR = 48, DETAIL = 320;
 export interface Body { i: number; k: number; u: number; m: Float32Array; c: Float32Array; tile: number; out: boolean; tag: number; g: number }
 export interface Cloth { coat: number; trim: number; leg: number; belt: number; boot: number }
@@ -18,7 +18,7 @@ export class Fallen {
   regeo() { for (const [u, p] of this.pools) this.src(u).forEach((s, k) => { p.im[k].geometry = s.im.geometry; }); }
 
   add(u: number, j: number, i: number, tone: number, tag: number, at: (x: number, z: number) => number) {
-    const from = this.src(u), m = new Float32Array(N * 16), c = new Float32Array(9).fill(1); from.forEach((p, k) => { const s = (k < 7 ? j : i) * MUL[k]; m.set(p.a.subarray(s * 16, (s + MUL[k]) * 16), OFF[k] * 16); });
+    const from = this.src(u), m = new Float32Array(N * 16), c = new Float32Array(9).fill(1); from.forEach((p, k) => { if (k === 15 && u < 12) return; const s = (k < 7 || k === 15 ? j : i) * MUL[k]; m.set(p.a.subarray(s * 16, (s + MUL[k]) * 16), OFF[k] * 16); });
     const hc = from[7].im.instanceColor, dc = from[8].im.instanceColor; if (hc && dc) { c.set((hc.array as Float32Array).subarray(i * 3, i * 3 + 3), 0); c.set((dc.array as Float32Array).subarray(i * 6, i * 6 + 6), 3); }
     const b: Body = { i, k: tone, u, m, c, tile: tileOf(m[12], m[14]), out: false, tag, g: at(m[12], m[14]) }; this.all.push(b); this.tiles[b.tile].push(b); this.stale.add(b.tile); this.dirty = true;
   }
@@ -47,12 +47,12 @@ export class Fallen {
     for (const [u, p] of this.pools) if (!by.has(u)) for (const m of p.im) m.count = 0;
     for (const [u, L] of by) {
       let p = this.pools.get(u); if (!p || p.cap < L.length) { if (p) for (const m of p.im) { this.group.remove(m); m.dispose(); } const cap = Math.max(32, L.length * 2); p = { cap, im: this.src(u).map((s, k) => { const m = new THREE.InstancedMesh(s.im.geometry, s.im.material, cap * MUL[k]); m.frustumCulled = false; m.receiveShadow = true; if (k < 9) m.setColorAt(0, new THREE.Color()); this.group.add(m); return m; }) }; this.pools.set(u, p); }
-      p.im.forEach((m, k) => { const a = m.instanceMatrix.array as Float32Array, q = MUL[k]; L.forEach((b, i) => { a.set(b.m.subarray(OFF[k] * 16, (OFF[k] + q) * 16), i * q * 16); if (m.instanceColor && k < 7) (m.instanceColor.array as Float32Array).fill(b.k, i * q * 3, (i + 1) * q * 3); else if (m.instanceColor) (m.instanceColor.array as Float32Array).set(k === 7 ? b.c.subarray(0, 3) : b.c.subarray(3, 9), i * q * 3); }); m.count = L.length * q; m.visible = !this.semPecas || k > 10; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+      p.im.forEach((m, k) => { const a = m.instanceMatrix.array as Float32Array, q = MUL[k]; L.forEach((b, i) => { a.set(b.m.subarray(OFF[k] * 16, (OFF[k] + q) * 16), i * q * 16); if (m.instanceColor && k < 7) (m.instanceColor.array as Float32Array).fill(b.k, i * q * 3, (i + 1) * q * 3); else if (m.instanceColor) (m.instanceColor.array as Float32Array).set(k === 7 ? b.c.subarray(0, 3) : b.c.subarray(3, 9), i * q * 3); }); m.count = L.length * q; m.visible = !this.semPecas || (k > 10 && k < 15); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
     }
   }
   private parts(u: number) {
     let g = this.low.get(u); if (g) return g; const q = this.cloth[u], col = (b: THREE.BufferGeometry, c: number) => { const k = new THREE.Color(c); b.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: b.attributes.position.count }, () => [k.r, k.g, k.b]).flat(), 3)); b.deleteAttribute("uv"); return b; }, cyl = (a: number, b: number, l: number, n: number, y: number) => new THREE.CylinderGeometry(a, b, l, n).translate(0, y, 0);
-    const none = new THREE.BufferGeometry(); g = [col(cyl(0.2, 0.17, 0.66, 6, 0.27).scale(1, 1, 0.68), q.coat), none, col(cyl(0.1, 0.11, 0.16, 6, 0.24), u % 2 ? 0x1c1714 : 0x1a2743), col(cyl(0.09, 0.07, 0.45, 4, -0.22), q.leg), col(cyl(0.07, 0.065, 0.46, 4, -0.23), q.boot), col(cyl(0.062, 0.05, 0.3, 4, -0.14), q.coat), col(cyl(0.052, 0.045, 0.28, 4, -0.14), q.coat), col(new THREE.SphereGeometry(0.115, 6, 4).translate(0, 0.1, 0), 0xffffff), none, col(new THREE.BoxGeometry(0.045, 0.06, 1.5).translate(0, 0, 0.45), 0x5c3a22), none, none, col(new THREE.SphereGeometry(0.075, 4, 3), 0x5a0705), col(cyl(0.12, 0.118, 0.11, 6, 0.17), 0xcfc5ae), col(cyl(0.085, 0.082, 0.13, 5, -0.15), 0xcfc5ae)];
+    const none = new THREE.BufferGeometry(); g = [col(cyl(0.2, 0.17, 0.66, 6, 0.27).scale(1, 1, 0.68), q.coat), none, col(cyl(0.1, 0.11, 0.16, 6, 0.24), u % 2 ? 0x1c1714 : 0x1a2743), col(cyl(0.09, 0.07, 0.45, 4, -0.22), q.leg), col(cyl(0.07, 0.065, 0.46, 4, -0.23), q.boot), col(cyl(0.062, 0.05, 0.3, 4, -0.14), q.coat), col(cyl(0.052, 0.045, 0.28, 4, -0.14), q.coat), col(new THREE.SphereGeometry(0.115, 6, 4).translate(0, 0.1, 0), 0xffffff), none, col(new THREE.BoxGeometry(0.045, 0.06, 1.5).translate(0, 0, 0.45), 0x5c3a22), none, none, col(new THREE.SphereGeometry(0.075, 4, 3), 0x5a0705), col(cyl(0.12, 0.118, 0.11, 6, 0.17), 0xcfc5ae), col(cyl(0.085, 0.082, 0.13, 5, -0.15), 0xcfc5ae), col(new THREE.BoxGeometry(0.035, 0.035, 2.6).translate(0, 0, 0.35), 0x5c3a22)];
     this.low.set(u, g); return g;
   }
   private bake(i: number) {

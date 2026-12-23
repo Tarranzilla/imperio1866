@@ -8,6 +8,7 @@ import { Flora } from "../render/flora";
 import { mergeGeometries, noiseTexture } from "../render/ground";
 import { Guns, chestGeo, lidGeo, shellGeo } from "../render/guns";
 import { HomesView } from "../render/homes";
+import type { Olho } from "../render/niveis";
 import { Soldiers, crateGeo, gabionGeo, plankGeo, sackGeo, stakeGeo, stretcherGeo } from "../render/soldiers";
 import { Wear } from "../render/tracks";
 import { INSTR, PLAYS } from "../sim/band";
@@ -59,13 +60,19 @@ export class Vitrine {
     Object.assign(s, { st: "ok", act: "idle", pose: 0, v: 0, hp: 1, sup: 0, mor: 80, fat: 0, sleep: 1, food: 1, rest: 1, mood: 0, off: null, target: null, foe: null, fin: null, help: null, helper: null, carrier: null, low: false, crawl: false, stab: false, away: false, lift: 0, gib: 0, scar: 0, hurt: 0, burn: 0, char: 0, gun: null, box: null, up: false, x: X, z: Z, px: X, pz: Z, face: 0, pface: 0, hitT: -99, fireT: -99, meleeT: 0 } satisfies Partial<Soldier>, ACAO[acao] ?? {});
     s.c.cd = acao === "baioneta" ? 30 : 999; s.c.order.k = acao === "baioneta" || acao === "carga" ? "charge" : "hold"; s.c.sup = 0;
     if (s.c.cav) { const h = S.cav.horses[0]; s.horse = h; if (acao !== "parado" && acao !== "mira") { s.up = true; this.cavalgar(h, s, s.v); } }
-    let t = 0; const passo = (dt: number) => { S.t += dt; t += dt; V.beat = s.c.band ? t * 2 : null; V.update(1, dt, -1, false); }; for (let i = 0; i < 50; i++) passo(0.05);
-    this.tira(V.group, X, Z, 4); this.anima = (dt) => { passo(dt); this.copia(X, Z); };
+    let t = 0; this.vai = 0; const passo = (dt: number) => { S.t += dt; t += dt; if (s.up && s.horse) this.anda(V, s.horse, dt); V.beat = s.c.band ? t * 2 : null; V.update(1, dt, -1, false); }; for (let i = 0; i < 50; i++) passo(0.05);
+    this.tira(V.group, X, Z + this.vai, 4); this.poeCavalo(V, !!s.c.cav); this.anima = (dt) => { passo(dt); this.copia(X, Z + this.vai); V.horses.vestir(this.olho); };
   }
+  /** O cavalo tem uma pele só, dobrada na placa de vídeo: em vez de cópia, o próprio grupo vem para a vitrine. */
+  private poeCavalo(V: Soldiers, tem: boolean) { if (!tem) return; const g = V.horses.group; g.position.set(-X, 0, -Z - this.vai); this.raiz.add(g); V.horses.vestir(this.olho); const b = new THREE.Box3(new THREE.Vector3(X - 0.5, 0, Z + this.vai - 1.2), new THREE.Vector3(X + 0.5, 2.05, Z + this.vai + 1.7)); g.traverse((o) => { const q = o as THREE.Mesh; if (q.isMesh) q.geometry.boundingBox = b; }); }
+  /** As patas seguem o chão de verdade: o cavalo avança, e a vitrine o acompanha. */
+  private vai = 0;
+  private anda(V: Soldiers, h: Horse, dt: number) { const d = h.st === "dead" ? 0 : h.v * dt, por = h.st === "up" ? h.by : null; this.vai += d; for (const o of por ? [h, por] : [h]) { o.z = o.pz = Z + this.vai; } V.horses.group.position.z = -Z - this.vai; }
+  private olho = { ve: () => 3 } as unknown as Olho;
   private cavalgar(h: Horse, por: Soldier | null, v: number) { Object.assign(h, { st: por ? "up" : "loose", by: por, x: X, z: Z, px: X, pz: Z, face: 0, pface: 0, v, hitT: -99 } satisfies Partial<Horse>); }
   private cavalo(acao: string, nivel: string) {
     const S = this.palco(); if (!this.men || this.lod !== nivel) { this.detalhe(nivel); this.men ??= new Soldiers(S); this.men.regeo(); this.lod = nivel; } const V = this.men; for (const s of S.men) s.st = "gone"; V.vis.fill(0); for (const h of S.cav.horses) h.st = "gone";
-    const h = S.cav.horses[0]; this.cavalgar(h, null, acao === "trote" ? 3.2 : acao === "galope" ? 8 : 0); if (acao === "morto") h.st = "dead"; const passo = (dt: number) => { S.t += dt; V.update(1, dt, -1, false); }; for (let i = 0; i < 50; i++) passo(0.05); this.tira(V.group, X, Z, 4); this.anima = (dt) => { passo(dt); this.copia(X, Z); };
+    const h = S.cav.horses[0]; this.vai = 0; this.cavalgar(h, null, { passo: 1.5, trote: 3.4, canter: 5.4, galope: 9 }[acao] ?? 0); const passo = (dt: number) => { S.t += dt; this.anda(V, h, dt); V.update(1, dt, -1, false); }; for (let i = 0; i < 50; i++) passo(0.05); if (acao === "morto") h.st = "dead"; this.poeCavalo(V, true); this.anima = (dt) => { passo(dt); V.horses.vestir(this.olho); };
   }
   private canhao(k: string, nivel: string) { this.detalhe(nivel); this.lod = ""; const S = this.palco(), i = S.art.guns.findIndex((g) => g.smooth === (k === "1")), o = new Guns(S).group.children[i]; o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); this.raiz.add(o); }
   private peca(k: Piece, estado: string) {
@@ -83,17 +90,17 @@ export class Vitrine {
   async mostra(m: Modelo, o: { lado: 0 | 1; acao: string; nivel: string }): Promise<number | null> {
     const eu = ++this.pedido; let monta: () => void;
     if (m.tipo === "prototipo") { monta = await this.novo(m.chave!, o.acao, o.nivel); if (eu !== this.pedido) return null; }
-    else monta = () => { if (m.tipo === "soldado") this.soldado(m, o.lado, o.acao, o.nivel); else if (m.tipo === "cavalo") this.cavalo(o.acao, o.nivel); else if (m.tipo === "canhao") this.canhao(m.chave!, o.nivel); else if (m.tipo === "peca") this.peca(m.chave as Piece, o.acao); else if (m.tipo === "obra") this.obra(m.id, o.nivel); else this.campo(m.id); };
+    else { if (m.tipo === "cavalo" || m.papel === "cavalariano") { this.men ??= new Soldiers(this.palco()); await this.men.horses.carregou; if (o.nivel !== "baixo") await this.men.horses.perto(); if (eu !== this.pedido) return null; } monta = () => { if (m.tipo === "soldado") this.soldado(m, o.lado, o.acao, o.nivel); else if (m.tipo === "cavalo") this.cavalo(o.acao, o.nivel); else if (m.tipo === "canhao") this.canhao(m.chave!, o.nivel); else if (m.tipo === "peca") this.peca(m.chave as Piece, o.acao); else if (m.tipo === "obra") this.obra(m.id, o.nivel); else this.campo(m.id); }; }
     this.raiz.clear(); this.raiz.position.set(0, 0, 0); this.elos = []; this.riscos = []; this.anima = null; this.chao = 0; monta();
     const cx = new THREE.Box3().setFromObject(this.raiz), t = cx.getSize(new THREE.Vector3()), c = cx.getCenter(new THREE.Vector3()), rente = m.tipo === "obra" && m.id !== "estaca" && m.id !== "gabiao";
     this.raiz.position.set(-c.x, rente ? -cx.min.y : -this.chao, -c.z); this.base = rente ? 0 : Math.max(-0.3, Math.min(0, cx.min.y - this.chao)); this.alto = Math.max(0.3, (rente ? t.y : cx.max.y - this.chao) - this.base); this.raio = Math.max(0.3, Math.hypot(t.x, t.z) / 2); this.zoom = 1; this.luz(); this.risca();
-    let n = 0; this.raiz.traverse((q) => { const g = q as THREE.InstancedMesh; if (g.isMesh && !this.riscos.includes(g)) n += ((g.geometry.index?.count ?? g.geometry.attributes.position.count) / 3) * (g.isInstancedMesh ? g.count : 1); }); return Math.round(n);
+    let n = 0; this.raiz.traverse((q) => { const g = q as THREE.InstancedMesh; if (g.isMesh && g.visible && !this.riscos.includes(g)) n += ((g.geometry.index?.count ?? g.geometry.attributes.position.count) / 3) * (g.isInstancedMesh ? g.count : 1); }); return Math.round(n);
   }
   /** A sombra acompanha o tamanho do que está na vitrine. */
   private luz() { const { key, fl } = this.E, R = Math.max(this.alto, this.raio * 2, 1.2), k = R / 1.9; key.position.set(-1.9 * k, 4.6 * k, 2.7 * k); key.target.position.set(0, this.alto / 2, 0); Object.assign(key.shadow.camera, { left: -1.8 * k, right: 1.8 * k, top: 2 * k, bottom: -1.8 * k, near: 0.3 * k, far: 12 * k }); key.shadow.camera.updateProjectionMatrix(); key.shadow.normalBias = 0.006 * k; fl.scale.setScalar(Math.max(1, k)); }
   private risca() {
     for (const o of this.riscos) o.removeFromParent(); this.riscos = []; if (!this.fios) return; const mat = new THREE.MeshBasicMaterial({ color: 0x120c06, wireframe: true, transparent: true, opacity: 0.35 }), L: THREE.Mesh[] = []; this.raiz.traverse((q) => { if ((q as THREE.Mesh).isMesh) L.push(q as THREE.Mesh); });
-    for (const q of L) { const im = q as THREE.InstancedMesh; let w: THREE.Mesh; if (im.isInstancedMesh) { const v = new THREE.InstancedMesh(im.geometry, mat, im.count); v.instanceMatrix = im.instanceMatrix; w = v; w.position.copy(q.position); q.parent!.add(w); } else { w = new THREE.Mesh(q.geometry, mat); q.add(w); } w.frustumCulled = false; this.riscos.push(w); }
+    for (const q of L) { if (q.userData.normal) continue; const im = q as THREE.InstancedMesh; let w: THREE.Mesh; if (im.isInstancedMesh) { const v = new THREE.InstancedMesh(im.geometry, mat, im.count); v.instanceMatrix = im.instanceMatrix; w = v; w.position.copy(q.position); q.parent!.add(w); } else { w = new THREE.Mesh(q.geometry, mat); q.add(w); } w.frustumCulled = false; this.riscos.push(w); }
   }
   malha(on: boolean) { this.fios = on; this.risca(); }
   girar(a: number, b = 0) { this.ang += a; this.sobe = Math.max(-0.05, Math.min(1.3, this.sobe + b)); }
