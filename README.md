@@ -94,7 +94,9 @@ A capa mostra primeiro a foto (`public/inicio/capa.webp`) e depois a mesma cena 
 
 ## Ordens, sons e posições
 
-- Toda ordem cumprida entra no quadro **Ordens dadas**, no canto superior esquerdo, com a hora do jogo. Clicar numa delas leva a câmera ao lugar. O quadro abre e fecha pelo título.
+- A tela tem três distâncias. Sem nada escolhido, mostra só o placar, a carta e a faixa dos batalhões. Com algo escolhido, uma barra (**Detalhes** abre o resto). **Tab** abre o quadro do exército: tropas, retaguarda e diário.
+- No campo aparecem só as notícias que mudam uma decisão (`lib/avisos.ts`); todas ficam no **Diário**, ao lado das **Ordens dadas**, com a hora do jogo. Clicar numa delas leva a câmera ao lugar.
+- Pedidos dos capitães e problemas com solução (dispersos, canhão sem gente, fome, caixa sem carregador) viram cartões no alto, à direita, cada um com o seu botão.
 - Escolher tropa, obra ou canhão faz um estalo. Dar uma ordem toca duas batidas de caixa e marca o chão com um anel dourado. Uma ordem impossível faz um zumbido baixo e mostra o motivo. O volume fica em **Som → Cliques e ordens**.
 - Quem chega a um lugar já ocupado se acomoda ao lado ou atrás, sem tirar quem já está ali. Clique direito numa trincheira guarnecida manda a nova companhia ocupar os vãos. Se não houver vão, a guarnição se aperta até 62 cm por homem e o resto fica em fila logo atrás. **H** (entregar a obra) continua trocando a guarnição.
 

@@ -83,7 +83,8 @@ export default function Inicio({ onPick, opt, change, opcoes }: { onPick: (s: Si
         <dl className="keys">
           <div><dt>Escolher tropa</dt><dd>Clique numa companhia, dois cliques pegam o batalhão. Teclas 1, 2, 3; 4 pega todos.</dd></div>
           <div><dt>Ordenar</dt><dd>Botão direito no chão marcha, no inimigo ataca. Arraste com o direito para traçar a linha. Com Shift, a ordem entra na fila e começa quando a anterior terminar.</dd></div>
-          <div><dt>Moral</dt><dd>O quadro da companhia diz como está a tropa e por quê. Y faz o capitão reunir quem foge por perto, até de outras companhias. Se ele cai, um sargento assume em {LEAD.wait} s.</dd></div>
+          <div><dt>Moral</dt><dd>A barra da companhia diz como está a tropa; em Detalhes, por quê. Y faz o capitão reunir quem foge por perto, até de outras companhias. Se ele cai, um sargento assume em {LEAD.wait} s.</dd></div>
+          <div><dt>Quadro do exército</dt><dd>Tab mostra todas as companhias, a munição, os feridos, o rancho e o diário. Tab de novo fecha.</dd></div>
           <div><dt>Grupos</dt><dd>Alt com 7, 8 ou 9 guarda as companhias escolhidas; a tecla sozinha chama o grupo de volta.</dd></div>
           <div><dt>Munição</dt><dd>Cada soldado leva 20 cartuchos. M põe uma caixa de munição, K cria um carregador que a abastece, L um entregador que leva cartuchos até a linha.</dd></div>
           <div><dt>Trincheira</dt><dd>V e arraste: o azul mostra a obra, R inverte a frente, pontas próximas se unem. U põe sacos de areia. Clique numa obra para entregá-la a uma companhia (H) ou desmanchá-la (Del).</dd></div>
