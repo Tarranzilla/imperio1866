@@ -3,6 +3,8 @@ import { fork } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Sim } from "../lib/sim/sim.ts";
+import { Homes } from "../lib/sim/homes.ts";
+(Homes.prototype as unknown as { comodo: () => boolean }).comodo = () => false; // os selos são de antes dos cômodos: sem eles, a partida tem de sair igual
 import { caido, formaDe, VOLTA } from "../lib/sim/retirada.ts";
 import { HOSPITAL } from "../lib/sim/terrain.ts";
 import type { Soldier } from "../lib/sim/types.ts";

@@ -1,0 +1,48 @@
+// O dormitório atrás da trincheira: obra por etapas, camas, porta, estouro e desmanche. Uso: node scripts/comodo-test.mts
+import { Sim } from "../lib/sim/sim.ts";
+import { ETAPAS, PORTA, local, naCamara } from "../lib/sim/comodo.ts";
+import type { Soldier } from "../lib/sim/types.ts";
+let bad = 0; const ok = (n: string, v: boolean, x: unknown = "") => { console.log(v ? "ok  " : "FALHA", n, x); if (!v) bad++; };
+/** Uma companhia sozinha numa vala pronta de `len` metros. */
+const camp = (seed: number, side: 0 | 1 = 0, len = 24, x = 200, z = side ? 60 : 285) => {
+  const s = new Sim(0, seed); s.commanders.length = 0; s.mode = "treino"; for (const g of s.art.guns) s.art.cease(g); const c = s.cos.find((q) => q.side === side && !q.eng && !q.cav && !q.band)!, face = side ? 0 : Math.PI; for (const m of s.men) if (m.side !== side || (m.c !== c && !m.medic)) m.st = "gone";
+  const t = s.ter.addTrench(side, x, z, face, len, 1); for (const q of t.st) s.ter.digStation(q, 1); s.order(c, "hold", x, z, { face }); return { s, c, t, base: s.ter.H.slice() };
+};
+const msgs: string[] = [], run = (s: Sim, sec: number, f?: () => void) => { for (let i = 0; i < sec * 20; i++) { s.step(); for (const e of s.events) if (e.k === "msg" && e.text.includes("dormitório")) msgs.push(e.text); s.events.length = 0; f?.(); } };
+const pronto = (s: Sim) => s.homes.comodos()[0]?.etapa === ETAPAS.length;
+/** Vigia as paredes: ninguém entra ou sai da câmara a não ser pela porta. */
+const vigia = (s: Sim) => { const L = new Map<Soldier, [number, number]>(), r = { cruza: 0, passos: 0, quem: "" }; return { r, f: () => { const q = s.homes.comodos()[0]; if (!q || q.etapa < 1 || (q.etapa === 1 && q.parte < 0.05)) return; for (const m of s.men) { if (m.st !== "ok" || m.foe) { L.delete(m); continue; } const p = local(q.com, m.x, m.z), o = L.get(m); L.set(m, p); if (!o || Math.abs(p[0]) > 15 || Math.abs(p[1]) > 15) continue; r.passos++; const c = q.com, A = naCamara(c, ...o), B = naCamara(c, ...p); if (A !== B && (Math.abs(p[0]) > PORTA + 0.06 || p[1] > 5)) { r.cruza++; r.quem ||= `${m.off?.k ?? m.act} ${o.map((v) => v.toFixed(2))} > ${p.map((v) => v.toFixed(2))}`; } } } }; };
+const limpo = (s: Sim, ref: Sim) => { let n = 0; for (let i = 0; i < ref.ter.H.length; i++) if (Math.abs(ref.ter.H[i] - s.ter.H[i]) > 1e-4 || Math.abs(ref.ter.dig[i] - s.ter.dig[i]) > 1e-4) n++; return n; };
+
+const { s, c, t } = camp(3), V = vigia(s); let junto = 0, most = 0, t0 = 0, parado = 0; const fases: number[] = []; let obra = 0, preso = 0;
+while (!pronto(s) && s.t < 500) run(s, 1, () => { V.f(); const q = s.homes.comodos()[0]; if (q && !t0) t0 = s.t; if (q) fases[q.etapa] ??= Math.round(s.t - t0); const W = c.men.filter((m) => m.off?.k === "obra"); obra += W.length; preso += W.filter((m) => m.off!.st === "go" && m.off!.t > 30).length; most = Math.max(most, W.length); const N = W.filter((m) => m.off!.st === "on"); if (q && !N.length) parado++; for (const a of N) for (const b of N) if (a.id < b.id && Math.hypot(a.x - b.x, a.z - b.z) < 0.5) junto++; });
+run(s, 2); const camas = () => s.homes.items.filter((o) => o.k === "tarimba" && o.p >= 1), com = s.homes.comodos()[0]?.com; ok("dormitório pronto", pronto(s) && camas().length >= 4, { segundos: Math.round(s.t - t0), fases: fases.join(" "), camas: camas().length, homens: c.active, semNinguem: Math.round(parado / 20) }); if (!com) process.exit(1);
+ok("entre 1 e 3 minutos e meio", s.t - t0 > 60 && s.t - t0 < 210); ok("no máximo 6 na obra, nenhum em cima do outro", most <= 6 && !junto, { most, junto }); ok("ninguém fica preso a caminho", !preso, preso); ok("duas mensagens", msgs.length === 2, msgs);
+{ let r = 0, n = 0; for (let a = com.a0 + 0.3; a < com.a1 - 0.3; a += 0.3) for (let v = 4.2; v < 7; v += 0.3) { const k = Math.cos(com.f), q = Math.sin(com.f), h = s.ter.at(com.x + a * k - v * q, com.z - a * q - v * k); n++; r = Math.max(r, Math.abs(h - com.chao)); } ok("piso plano na altura da planta", r < 0.03, { r: r.toFixed(3), n }); }
+{ // sono
+  for (const m of c.men) { m.sleep = 0.2; m.food = 1; } c.watch = "todos"; let dois = 0, base = 0; run(s, 50, () => { V.f(); const Z = c.men.filter((m) => m.off?.k === "dormir" && m.off.item?.k === "tarimba"); for (const a of Z) for (const b of Z) if (a.id < b.id && a.off!.item === b.off!.item) dois++; base = Math.max(base, c.men.filter((m) => m.off?.k === "dormir" && m.off.bed >= 0).length); });
+  const Z = c.men.filter((m) => m.act === "sleep" && m.off?.item?.k === "tarimba" && Math.hypot(m.x - m.off.item.x, m.z - m.off.item.z) < 0.05), m = Z[0], a0 = m?.sleep ?? 0; run(s, 5, V.f); const taxa = m ? ((m.sleep - a0) * s.hourLen) / 5 : 0; ok("dormem nas camas, um por cama", Z.length >= camas().length - 1 && !dois, { Z: Z.length, camas: camas().length, dois, foramABase: base }); ok("cama rende como barraca", taxa > 0.19, taxa.toFixed(3));
+  c.watch = "vigilia"; run(s, 25, V.f); const [a, b] = [c.men.filter((q) => { const [x, y] = local(com, q.x, q.z); return naCamara(com, x, y) && q.off?.item?.k !== "banco"; }).length, c.men.filter((q) => q.off).length]; ok("acordam e saem pela porta", a === 0, { dentro: a, fora: b }); c.watch = "turnos";
+}
+{ // travessia: outra companhia passa por trás da vala, e quem a guarnece vai e volta
+  const o = s.cos.find((q) => q.side === 0 && q !== c && !q.cav && !q.band && !q.eng)!; o.men.forEach((m, i) => { if (m.gun) return; m.st = "ok"; m.off = null; m.x = m.px = m.gx = 176 + (i % 6); m.z = m.pz = m.gz = 290 + (i / 6 | 0); m.sleep = m.food = 1; }); o.cx = o.gx = 178; o.cz = o.gz = 292; run(s, 2, V.f); s.order(o, "move", 226, 291); let perto = 99; run(s, 70, () => { V.f(); perto = Math.min(perto, Math.hypot(o.cx - 226, o.cz - 291)); }); ok("quem passa dá a volta", perto < 5, perto.toFixed(1)); s.order(o, "move", 226, 330); run(s, 25, V.f);
+}
+ok("ninguém atravessa a parede", V.r.cruza === 0, V.r);
+{ // estouro
+  const n = camas().length, tl = s.homes.items.find((o) => o.k === "telhado")!, P = c.men.map((m) => m.st); s.homes.blast(tl.x, tl.z, 2); c.men.forEach((m, i) => { m.st = P[i]; }); const q = s.homes.comodos()[0]; ok("estouro destrói o telhado e o que está embaixo", !s.homes.items.includes(tl) && !pronto(s) && camas().length < n, { etapa: q.etapa, camas: camas().length }); const e = s.t; run(s, 15); const cedo = pronto(s); while (!pronto(s) && s.t - e < 400) run(s, 1); ok("a tropa refaz", !cedo && pronto(s) && camas().length === n, Math.round(s.t - e) + " s"); ok("sem mensagem repetida", msgs.length === 2);
+}
+{ // granada no piso: abre buraco, a tropa tapa e refaz por cima; granada na vala não enche o quarto
+  const k = Math.cos(com.f), q = Math.sin(com.f), at = (a: number, v: number) => [com.x + a * k - v * q, com.z - a * q - v * k] as const, piso = () => { let lo = 0, hi = 0; for (let a = com.a0 + 0.3; a < com.a1 - 0.3; a += 0.3) for (let v = 4.2; v < 7; v += 0.3) { const h = s.ter.at(...at(a, v)) - com.chao; lo = Math.min(lo, h); hi = Math.max(hi, h); } return [lo, hi].map((v) => +v.toFixed(2)); };
+  const cai = (a: number, v: number) => { const P = c.men.map((m) => m.st), [x, z] = at(a, v); s.homes.blast(x, z, 2.5); s.ter.crater(x, z, 2, 0.8); c.men.forEach((m, i) => { m.st = P[i]; }); return piso(); };
+  const r0 = cai(1.5, 0); ok("granada na vala não enche o quarto", r0[1] < 0.3, r0); run(s, 60); while (!pronto(s) && s.t < 4000) run(s, 1); const r1 = cai(1.7, 5.5), e = s.t; while (!(pronto(s) && s.t - e > 30) && s.t - e < 400) run(s, 1); const r2 = piso(); ok("buraco no piso é tapado antes de refazer", pronto(s) && r1[0] < -0.3 && r2[0] > -0.12 && r2[1] < 0.12, { r1, r2, s: Math.round(s.t - e) });
+}
+{ const ref = new Sim(0, 3); for (let i = 0; i < ref.ter.base.length; i++) { const d = s.ter.base[i] - ref.ter.base[i]; if (d) { ref.ter.base[i] += d; ref.ter.H[i] += d; } } s.removeTrench(t); run(s, 2); ok("vala desfeita devolve o chão", limpo(s, ref) === 0 && !s.homes.comodos().length && !s.homes.items.some((o) => o.com), limpo(s, ref)); }
+{ // pela metade: cratera, aterro gradual e desmanche
+  const { s, t } = camp(3), ref = new Sim(0, 3); while (s.t < 300 && !(s.homes.comodos()[0]?.etapa === 1 && s.homes.comodos()[0].parte > 0.4)) run(s, 0.5); const q = s.homes.comodos()[0], m = q.com, i = s.ter.idx(m.x - 5.6 * Math.sin(m.f) + 1.9 * Math.cos(m.f), m.z - 5.6 * Math.cos(m.f) - 1.9 * Math.sin(m.f)), d0 = s.ter.dig[i];
+  for (const k of t.st) s.ter.undig(t, k, 0.5); const d1 = s.ter.dig[i]; for (const k of t.st) s.ter.digStation(k, 1); const d2 = s.ter.dig[i]; ok("estrago na vala não enche a obra", d0 < -0.2 && Math.abs(d1 - d0) < 1e-6 && Math.abs(d2 - d0) < 0.08, [d0, d1, d2].map((v) => v.toFixed(2))); s.removeTrench(t); run(s, 2); ok("obra pela metade: chão igual ao original", limpo(s, ref) === 0, limpo(s, ref));
+}
+{ const { s, c } = camp(4, 0, 11); run(s, 60); ok("vala curta não ganha dormitório", !s.homes.comodos().length && s.homes.all.get(c.trench!)?.salas[0].com === null); }
+{ // Paraguai, com reserva: 36 homens não cabem numa vala de 16 m
+  const { s, c } = camp(5, 1, 16, 150, 45), W = vigia(s); let t0 = 0; while (!pronto(s) && s.t < 330) { run(s, 1, W.f); if (!t0 && s.homes.comodos().length) t0 = s.t; } const m = s.homes.comodos()[0]?.com, dentro = m ? c.men.filter((q) => { if (q.st !== "ok" || q.off || q.station < 0) return false; const [x, z] = s.slot(q), [a, v] = local(m, x, z); return naCamara(m, a, v, 0.3); }).length : -1; ok("Paraguai também faz", pronto(s), { s: Math.round(s.t - t0), homens: c.active, reserva: c.men.filter((q) => q.back > 2).length }); ok("reserva fora do dormitório, ninguém cruza a parede", dentro === 0 && !W.r.cruza, { dentro, ...W.r });
+}
+console.log(bad ? `${bad} falhas` : "tudo certo", (performance.now() / 1000).toFixed(0) + " s"); process.exit(bad ? 1 : 0);

@@ -76,6 +76,6 @@ export function planBox(S: Sim, side: Side, x: number, z: number): BoxPlan {
     for (const [e, s] of [[t.a, -1], [t.b, 1]] as const) if (!T.trenches.some((o) => o !== t && T.onTrench(o, e.x, e.z, 1.5))) tr(e.x + ux * s * 1.9, e.z + uz * s * 1.9);
   }
   r.x = clamp(r.x, 4, W - 4); r.z = clamp(r.z, 4, D - 4); const i = T.idx(r.x, r.z), dp = S.supply[side].depot;
-  r.ok = T.base[i] > 0.3 && T.cov[i] < 0.5 && !S.supply.some((q) => q.boxes.some((b) => Math.hypot(b.x - r.x, b.z - r.z) < 3)) && Math.hypot(dp.x - r.x, dp.z - r.z) > 9;
+  r.ok = T.base[i] > 0.3 && T.cov[i] < 0.5 && !S.homes?.ocupado(r.x, r.z, 1) && !S.supply.some((q) => q.boxes.some((b) => Math.hypot(b.x - r.x, b.z - r.z) < 3)) && Math.hypot(dp.x - r.x, dp.z - r.z) > 9;
   return r;
 }

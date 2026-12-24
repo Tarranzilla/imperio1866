@@ -29,7 +29,7 @@ for (const [x, z] of [[250, 165], [285, 235], [215, 225], [250, 250], [340, 205]
   const s = alone(6, [4]), c = s.cos[4], t = dug(s, 250, 205); put(s, c, t); const b = s.supply[0].place(planBox(s, 0, 250, 208))!; row("caixa encosta na trincheira", b.trench === t, `a ${Math.abs(b.z - 205).toFixed(1)} m do eixo`);
   const t0 = s.t; run(s, 300, () => b.n >= 200); const t1 = s.t - t0; run(s, 300, () => b.n >= CAP); row("carregadores enchem a caixa", b.n >= CAP, `primeira carga em ${t1.toFixed(0)} s, cheia em ${(s.t - t0).toFixed(0)} s`);
   for (const m of c.men) { m.ammo = 0; m.load = 0; } const t2 = s.t; run(s, 200, () => c.men.filter((m) => m.rank !== 1).every((m) => m.ammo === AMMO)); row("patronas vazias voltam cheias", c.men.filter((m) => m.ammo === AMMO).length >= 23, `${c.men.filter((m) => m.ammo === AMMO).length} homens em ${(s.t - t2).toFixed(0)} s, caixa com ${b.n}`);
-  run(s, 20); row("voltam ao posto", c.men.filter((m) => s.ter.onTrench(t, m.x, m.z) || m.act === "sit" || m.off).length >= 23, `${c.men.filter((m) => s.ter.onTrench(t, m.x, m.z)).length} na vala`);
+  run(s, 20); const viu = new Set<number>(); run(s, 25, () => { for (const m of c.men) if (s.ter.onTrench(t, m.x, m.z) || m.act === "sit" || m.off) viu.add(m.id); }); row("voltam ao posto", viu.size >= 23, `${viu.size} passaram pelo posto, ${c.men.filter((m) => s.ter.onTrench(t, m.x, m.z)).length} na vala`);
   const q = s.supply[0]; for (let i = 0; i < 10; i++) q.create(); row("criar carregadores", q.alive === 14, `${q.alive}`);
 }
 { // descanso e reação

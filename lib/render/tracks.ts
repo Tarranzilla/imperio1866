@@ -44,7 +44,8 @@ class Tile {
 const SLOTS = 1000, M = 1 << 20; // M: cada mancha se identifica por ladrilho e posição nele
 /** Pegadas, uma a uma. Cada ladrilho guarda as últimas mil; o que se pisa mais que isso já virou trilha no desgaste do chão. */
 export class Tracks {
-  group = new THREE.Group(); total = 0; on = true; private tiles: (Tile | null)[] = new Array(TILES).fill(null); private next = new Uint32Array(TILES); private mat: THREE.ShaderMaterial; private ter: Terrain; private wear: Wear;
+  group = new THREE.Group(); total = 0; on = true; private tiles: (Tile | null)[] = new Array(TILES).fill(null); private next = new Uint32Array(TILES); private mat: THREE.ShaderMaterial; private ter: Terrain; private wear: Wear; /** Chão que se vê dentro de um cômodo; nulo fora dele. */ sala: ((x: number, z: number) => number | null) | null = null;
+  private inclina(x: number, z: number): [number, number] { const f = this.sala; if (!f || f(x, z) === null) return slope(this.ter, x, z); const h = (a: number, b: number) => (f(x + a, z + b) ?? 0) - f(x, z)!, l = (v: number) => (Math.abs(v) > 0.12 ? 0 : v * 5); return [l(h(-0.1, 0)) - l(h(0.1, 0)), l(h(0, -0.1)) - l(h(0, 0.1))]; }
   constructor(ter: Terrain, noise: THREE.Texture, wear: Wear) {
     this.ter = ter; this.wear = wear;
     this.mat = new THREE.ShaderMaterial({
@@ -68,13 +69,13 @@ export class Tracks {
   }
   /** Marca um pé no chão. `kind`: 0 bota, 2 descalço, 4 roda; `blood` de 0 a 1. */
   add(x: number, z: number, face: number, kind: number, left: boolean, blood = 0) {
-    const T = this.ter, i = T.idx(x, z), y = T.at(x, z); if (y < 0.03 || x < 1 || z < 1 || x > W - 1 || z > D - 1 || T.cov[i] > 0.7) return; this.wear.add(x, z, 0, kind === 4 ? 16 : 5); if (!this.on) return;
+    const T = this.ter, i = T.idx(x, z), y = this.sala?.(x, z) ?? T.at(x, z); if (y < 0.03 || x < 1 || z < 1 || x > W - 1 || z > D - 1 || T.cov[i] > 0.7) return; this.wear.add(x, z, 0, kind === 4 ? 16 : 5); if (!this.on) return;
     const k = tileOf(x, z); let t = this.tiles[k]; if (!t) { t = this.tiles[k] = new Tile(k, ["aP", "aN"], 250, this.mat, T); t.mesh.renderOrder = 1; this.group.add(t.mesh); }
-    const [nx, nz] = slope(T, x, z), deep = Math.min(0.98, 0.42 + T.mud[i] * 0.4 + T.scar[i] * 0.3), v = [[x, y, z, face], [nx, nz, kind + (kind < 4 && !left ? 1 : 0) + deep, blood]]; this.total++;
+    const [nx, nz] = this.inclina(x, z), deep = Math.min(0.98, 0.42 + T.mud[i] * 0.4 + T.scar[i] * 0.3), v = [[x, y, z, face], [nx, nz, kind + (kind < 4 && !left ? 1 : 0) + deep, blood]]; this.total++;
     if (t.n < SLOTS) t.push(v); else { const s = this.next[k]++ % SLOTS; t.put(s, v); }
   }
   refit(near: Set<number>, tiles: Set<number>) {
-    for (const k of tiles) { const t = this.tiles[k]; if (!t) continue; const P = t.at[0], N = t.at[1]; for (let i = 0; i < t.n; i++) { const x = P.getX(i), z = P.getZ(i), q = this.ter.idx(x, z); if (!near.has(q)) continue; const y = this.ter.at(x, z); if (y < 0.02 || Math.abs(y - P.getY(i)) > 0.14) N.setZ(i, Math.floor(N.getZ(i))); else { const [nx, nz] = slope(this.ter, x, z); P.setY(i, y); N.setX(i, nx); N.setY(i, nz); } t.touch(i); } }
+    for (const k of tiles) { const t = this.tiles[k]; if (!t) continue; const P = t.at[0], N = t.at[1]; for (let i = 0; i < t.n; i++) { const x = P.getX(i), z = P.getZ(i), q = this.ter.idx(x, z); if (!near.has(q)) continue; const y = this.sala?.(x, z) ?? this.ter.at(x, z); if (y < 0.02 || Math.abs(y - P.getY(i)) > 0.14) N.setZ(i, Math.floor(N.getZ(i))); else { const [nx, nz] = this.inclina(x, z); P.setY(i, y); N.setX(i, nx); N.setY(i, nz); } t.touch(i); } }
   }
   flush(cam: THREE.Vector3) { for (let i = 0; i < TILES; i++) { const t = this.tiles[i]; if (!t) continue; t.flush(); const s = (t.mesh.geometry as THREE.InstancedBufferGeometry).boundingSphere!; t.mesh.visible = this.on && cam.distanceTo(s.center) < 115; } }
 }

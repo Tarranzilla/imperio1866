@@ -1,4 +1,5 @@
 import { LOD } from "./detail";
+import type { Comodo } from "../sim/comodo";
 import { Relevo } from "./relevo";
 import { Agua, REFLEXO } from "./agua";
 import * as THREE from "three";
@@ -127,6 +128,8 @@ export class Ground {
   }
   get finos() { return this.relevo.count; }
   /** Altura do chão que se vê, para quem se deita nele. */ altura(x: number, z: number) { return this.relevo.altura(x, z); }
+  /** Quem diz quais cômodos existem. */ set comodos(f: () => Comodo[]) { this.relevo.comodos = f; }
+  /** Fica num cômodo cavado, ou colado nele: ali vale o chão que se vê, e não o da simulação. */ sala(x: number, z: number) { return this.relevo.sala(x, z); }
   update(t: number, dt: number, fx: number, fz: number) {
     this.muda(); this.relevo.update(dt, fx, fz);
     this.agua.update(t, dt);
@@ -146,7 +149,7 @@ function groundMaterial(noise: THREE.Texture, wear: THREE.Texture, calor: { valu
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uN = { value: noise }; s.uniforms.uW = { value: wear }; s.uniforms.uD = { value: solo }; s.uniforms.uQ = calor; s.uniforms.uM = { value: manchas() };
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 splat; attribute float cav; varying vec4 vS; varying vec3 vW; varying float vC;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvS=splat; vW=position; vC=cav;");
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 splat; attribute float cav; varying vec4 vS; varying vec3 vW; varying float vC;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvS=splat; vW=position; vC=cav; if(normal.y<.35) vW.xz-=normalize(normal.xz)*position.y;");
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\nuniform sampler2D uN, uW, uD, uQ, uM; varying vec4 vS; varying vec3 vW; varying float vC;${GRASS_GLSL}${SOLTA}`)
       .replace("#include <map_fragment>", /* glsl */ `

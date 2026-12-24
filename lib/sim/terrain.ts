@@ -25,7 +25,7 @@ export const LABOR = [36, 60, 40, 60] as const;
 export interface Cover { x: number; z: number; h: number }
 /** Faixa de passagem: a esta distância atrás de quem atira. */
 export const LANE = 0.95;
-export interface Trench { raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number } } // up: sacos de areia, 0 a 1
+export interface Trench { raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
 
 const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
   const dx = bx - ax, dz = bz - az, t = clamp(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -334,16 +334,16 @@ export class Terrain {
   /** Devolve terra à vaga. O chão volta a ser o que era, descontadas as obras vizinhas que usam o mesmo lugar. */
   undig(t: Trench, s: Station, dp: number) {
     const was = s.p; s.p = Math.max(0, s.p - dp); if (was >= 1) this.navDirty = true;
-    if ((was * 12 | 0) === (s.p * 12 | 0) && s.p > 0) return; this.restore(t, s.cells.map((c) => c.i));
+    if ((was * 12 | 0) === (s.p * 12 | 0) && s.p > 0) return; if (t.raze && t.sala) t.sala.p = Math.min(t.sala.p, this.done(t)); this.restore(t, [...s.cells, ...(t.raze && t.sala ? t.sala.cells : [])].map((c) => c.i));
   }
   stripBags(t: Trench) { if (t.kind || !t.up) return; t.up = 0; t.want = false; this.restore(t, t.lip); }
-  remove(t: Trench) { for (const s of t.st) s.p = 0; if (!t.kind) t.up = 0; this.trenches = this.trenches.filter((o) => o !== t); this.restore(t, [...t.st.flatMap((s) => s.cells.map((c) => c.i)), ...t.lip]); this.navDirty = true; }
+  remove(t: Trench) { for (const s of t.st) s.p = 0; if (!t.kind) t.up = 0; this.trenches = this.trenches.filter((o) => o !== t); this.restore(t, [...t.st, ...(t.sala ? [t.sala] : [])].flatMap((s) => s.cells.map((c) => c.i)).concat(t.lip)); this.navDirty = true; }
   private restore(t: Trench, cells: number[]) {
-    const S = new Set(cells), m = t.st[t.st.length >> 1], R = (o: Trench) => Math.hypot(o.b.x - o.a.x, o.b.z - o.a.z) / 2 + 6;
+    const S = new Set(cells), m = t.st[t.st.length >> 1], R = (o: Trench) => Math.hypot(o.b.x - o.a.x, o.b.z - o.a.z) / 2 + (o.sala ? 9 : 6); // com o dormitório atrás
     for (const i of S) { this.dig[i] = this.dig0[i]; this.bags[i] = 0; this.obst[i] = 1; this.mud[i] = this.mud0[i]; }
     for (const o of this.trenches) {
       const q = o.st[o.st.length >> 1]; if (Math.hypot(q.x - m.x, q.z - m.z) > R(o) + R(t)) continue;
-      for (const s of o.st) if (s.p > 0) for (const c of s.cells) if (S.has(c.i)) {
+      for (const s of o.sala ? [...o.st, o.sala] : o.st) if (s.p > 0) for (const c of s.cells) if (S.has(c.i)) {
         if (o.kind === 1) { this.bags[c.i] = c.d * s.p; this.obst[c.i] = 1 - 0.55 * s.p; } else if (o.kind === 2) this.obst[c.i] = 1 - (1 - c.d) * s.p;
         else if (o.kind === 3) { this.dig[c.i] = c.d * s.p; this.mud[c.i] *= 1 - s.p; }
         else { const v = c.d * s.p, d = this.dig[c.i]; if (c.d < 0 ? v < d : d >= 0 && v > d) this.dig[c.i] = v; }

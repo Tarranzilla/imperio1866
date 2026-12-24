@@ -380,7 +380,8 @@ export class Soldiers {
   // ---------- reações ----------
   /** Golpes, coice, quedas de vivos, arrasto e padiola. */ re: Reacoes; /** Onde está a câmera, para gastar conta só com o que se vê; nula, tudo é perto. */ camera: { x: number; y: number; z: number } | null = null;
   private veloz = new Float32Array(0); private guarda = [new Float32Array(NP), new Float32Array(NP)];
-  /** Altura do chão que se vê, com a malha fina; nula, a da simulação. */ visivel: ((x: number, z: number) => number) | null = null;
+  /** Altura do chão que se vê, com a malha fina; nula, a da simulação. */ visivel: ((x: number, z: number) => number) | null = null; /** Rumo da cabeceira da tarimba neste ponto. */ cabeceira: ((x: number, z: number) => number | null) | null = null; /** Dentro de um cômodo, a altura da cama sobre o piso, ou zero; nulo fora dele. */ sala: ((x: number, z: number) => number | null) | null = null;
+  /** Chão de quem está de pé: num cômodo, o que se vê, sem a cama; no resto, o da simulação. */ private piso(x: number, z: number) { const c = this.sala?.(x, z) ?? null; return c === null ? this.sim.ter.at(x, z) : this.visivel!(x, z) - c; }
   /** O que se empresta aos módulos das reações. */
   private meios(): Meios {
     const o: Onde = { x: 0, y: 0, z: 0, f: 0, v: 0 }, ge: Afazer = { acorda: 0, mao: 0, espia: 0, ativo: 0 }, quadro = { S: this.sim, dt: 0, parado: true, n: 0, olho: null, passos: 0, vagas: 0, sobra: 0 }, men = this.sim.men;
@@ -646,14 +647,17 @@ export class Soldiers {
       const h = s.off?.h ?? 0, k = s.off?.item?.k, b = Math.sin(T * 1.3) * 0.008, g = Math.sin(T * 0.7) * Math.sin(T * 0.23 + s.seed * 9), talk = Math.max(0, g) * (0.5 + 0.5 * Math.sin(T * 4.3)) * (1 - this.soc[s.id * NS + 6]); gun(0.45, 0.4, -0.05, 1.42, 0.2, false, false);
       if (h > 0.2) set(h + 0.1 + b, -0.04, 0.12 + Math.sin(T * 0.4) * 0.05, Math.sin(T * 0.31) * 0.12, 0.42, 0, 0.34, 0); else set(0.13 + b, -0.1, 0.14 + Math.sin(T * 0.4) * 0.05, Math.sin(T * 0.31) * 0.14, 0.4, 0, 0.5, 0); const y = t[0];
       if (k === "mesa") { const q = (T * 0.22) % 1, u = q < 0.12 ? q / 0.12 : q < 0.24 ? (0.24 - q) / 0.12 : 0; lh(-0.13, y + 0.34, 0.3); rh(0.1 - u * 0.05, y + 0.34 + u * 0.12, 0.32 + u * 0.24); } // cartas: puxa uma e joga na mesa
-      else if (k === "fogueira" && s.seed < 0.5) { lh(-0.12, y + 0.36 + talk * 0.1, 0.5); rh(0.12, y + 0.36 + b, 0.5); } // mãos para o fogo
+      else if ((k === "fogueira" || (k === "banco" && s.off?.item?.com?.tipo === "descanso")) && s.seed < 0.5) { lh(-0.12, y + 0.36 + talk * 0.1, 0.5); rh(0.12, y + 0.36 + b, 0.5); } // mãos para o fogo
       else if ((s.seed * 7) % 1 < 0.4) { const q = (T * 0.12) % 1, u = q < 0.12 ? q / 0.12 : q < 0.24 ? 1 : q < 0.34 ? (0.34 - q) / 0.1 : 0; lh(-0.16, y + 0.26, 0.26); rh(0.18 - u * 0.12, y + 0.28 + u * 0.36, 0.3 - u * 0.1); } // caneca à boca
       else { lh(-0.17, y + 0.26 + talk * 0.18, 0.28 + talk * 0.12); rh(0.17 + talk * 0.12, y + 0.26 + talk * 0.34, 0.28 + talk * 0.14); } // conversa com as mãos
       return;
     }
     if (s.act === "sleep" && s.st === "ok") { // dorme de costas ou de bruços, respirando devagar
       const b = Math.sin(T * 1.1) * 0.025, v = (s.seed * 13) % 1; if (s.seed < 0.35) { set(0.12, 0, 1.49 - b * 0.4, (v - 0.5) * 0.3, -0.82, 0.06, -0.74, 0.06); lh(-0.2, 0.08, 0.62); rh(0.2, 0.08, 0.66); } else { set(0.13, 0, -1.5 + b * 0.5, (v - 0.5) * 0.3, 0.84, 0.06, 0.8 - v * 0.2, 0.06 + v * 0.16); lh(-0.1, 0.3 + b, -0.2); rh(v < 0.5 ? 0.1 : 0.42, v < 0.5 ? 0.3 + b : 0.06, -0.16); }
-      gun(0.55, 0.04, -0.1, 0, 0.05, false, false); return;
+      const c = this.cabeceira?.(s.x, s.z) ?? null; if (c !== null) { // na tarimba, de costas ou de bruços, a cabeça fica na trouxa; cama estreita: pernas esticadas e braços junto do corpo
+        if ((s.seed < 0.35 ? 1 : -1) * Math.cos(s.face - c) < 0) t[19] = Math.PI; if (s.seed < 0.35) { set(0.12, 0, 1.49 - b * 0.4, 0, -0.9, 0.05, -0.88, 0.05); lh(-0.24, 0.07, 0.02); rh(0.24, 0.07, 0.04); } else { set(0.13, 0, -1.5 + b * 0.5, 0, 0.9, 0.05, 0.89 - v * 0.03, 0.05 + v * 0.05); lh(-0.09, 0.29 + b, -0.2); if (v < 0.5) rh(0.09, 0.3 + b, -0.16); else rh(0.25, 0.07, -0.02); }
+      }
+      gun(c === null ? 0.55 : 0.41, 0.04, c === null || s.seed < 0.35 ? -0.1 : -0.5, 0, 0.05, false, false); return;
     }
     if (s.act === "eat" && s.st === "ok") { // agachado, prato numa mão, colher na outra
       const q = (T * 0.45) % 1, u = q < 0.25 ? q / 0.25 : q < 0.45 ? 1 : q < 0.7 ? (0.7 - q) / 0.25 : 0; set(0.46, -0.02, 0.3, 0, 0.32, 0, -0.34, 0.07); gun(0.5, 0.05, 0.05, 0, 0.2, false, false); lh(-0.12, 0.62, 0.36); rh(0.12 - u * 0.1, 0.66 + u * 0.32, 0.34 - u * 0.08); return;
@@ -1033,10 +1037,10 @@ export class Soldiers {
       if (!frozen && !still) for (let k = 0; k < NP; k++) q[o + k] += (this.tgt[k] - q[o + k]) * (k > 3 && k < 8 ? (serve && s.v < 0.25 ? Math.min(r, 1 - Math.exp(-dt * 7)) : r) : calma);
       if (!frozen) for (let k = 0; k < (serve ? 2 : 4); k++) this.corpo[i * 4 + k] += ((still ? 0 : this.jeito[k]) - this.corpo[i * 4 + k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); // o morto parte da pose em que estava
       this.k = this.vis[i] < 0.02 ? 0 : SCALE * (0.94 + s.seed * 0.1);
-      this.c = Math.cos(f + q[o + 19]); this.s = Math.sin(f + q[o + 19]); this.wx = x; this.wz = z; { const g = ter.at(x, z), up = s.lift > 0.05 || s.up ? 0 : Math.min(0.32, this.pile.over(x, z, g)); this.lift[i] += (up - this.lift[i]) * (1 - Math.exp(-dt * 9)); this.wy = g + s.lift + this.lift[i]; } // quem passa por cima dos corpos sobe neles
+      this.c = Math.cos(f + q[o + 19]); this.s = Math.sin(f + q[o + 19]); this.wx = x; this.wz = z; { const g = this.piso(x, z), up = s.lift > 0.05 || s.up ? 0 : Math.min(0.32, Math.max(this.sala?.(x, z) ?? 0, this.pile.over(x, z, g))); this.lift[i] += (up - this.lift[i]) * (1 - Math.exp(-dt * 9)); this.wy = g + s.lift + this.lift[i]; } // quem passa por cima dos corpos sobe neles
       { const O = this.onde, e = i * 5; O[e] = x; O[e + 1] = this.wy; O[e + 2] = z; O[e + 3] = this.c; O[e + 4] = this.s; this.veloz[i] = s.v; }
       const fx = this.s, fz = this.c, flat = q[o] < 0.35 && Math.abs(q[o + 2]) > 0.75 ? 1 : 0.35, w = 1 - Math.exp(-dt * 6);
-      const a0 = ((ter.at(x + fx * 0.8, z + fz * 0.8) - ter.at(x - fx * 0.8, z - fz * 0.8)) / 1.6) * flat, a1 = ((ter.at(x + fz * 0.4, z - fx * 0.4) - ter.at(x - fz * 0.4, z + fx * 0.4)) / 0.8) * flat;
+      const reto = (this.sala?.(x, z) ?? 0) > 0, a0 = reto ? 0 : ((ter.at(x + fx * 0.8, z + fz * 0.8) - ter.at(x - fx * 0.8, z - fz * 0.8)) / 1.6) * flat, a1 = reto ? 0 : ((ter.at(x + fz * 0.4, z - fx * 0.4) - ter.at(x - fz * 0.4, z + fx * 0.4)) / 0.8) * flat; // na cama, estrado plano
       this.sf = this.tilt[i * 2] += (a0 - this.tilt[i * 2]) * w; this.ss = this.tilt[i * 2 + 1] += (a1 - this.tilt[i * 2 + 1]) * w; if (Se) this.senta(i, Se, q[o], frozen ? 0 : dt); else this.quadril[i] = NaN; if (L) { if (L.arfa !== null) this.sf = this.tilt[i * 2] = L.arfa; if (L.lado !== null) this.ss = this.tilt[i * 2 + 1] = L.lado; } if (!C && !L && re.ligado && re.apoio.serve(s)) this.sf = this.ss = 0;
 
       this.kk = 0.94 + s.seed * 0.1; const passo = this.pisa(s, frozen ? 0 : dt); this.vara(s, frozen ? 0 : dt); if (quem & 3 && !frozen && !still) { if (quem & 1) re.pe.depois(s, q, o, this.tgt); if (quem & 2) re.carga.depois(s, q, o, this.tgt); }
