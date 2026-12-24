@@ -64,18 +64,19 @@ attribute vec4 bi, bw, tom; varying float vTipo; varying vec3 vRep; varying vec4
 attribute float who; uniform highp sampler2D ossos;
 mat4 osso(float i){int x=int(i+.5)*3,y=int(who+.5);return transpose(mat4(texelFetch(ossos,ivec2(x,y),0),texelFetch(ossos,ivec2(x+1,y),0),texelFetch(ossos,ivec2(x+2,y),0),vec4(0.,0.,0.,1.)));}
 mat4 pele(){mat4 m=osso(bi.x)*bw.x;if(bw.y>0.)m+=osso(bi.y)*bw.y;if(bw.z>0.)m+=osso(bi.z)*bw.z;if(bw.w>0.)m+=osso(bi.w)*bw.w;return m;}
+vec3 dorso(vec3 p){if(bi.x<1.5&&p.y>0.&&p.z<-.135&&texelFetch(ossos,ivec2(${NB * 3},int(who+.5)),0).a>2.)p.z=-.135;return p;} // leva alguém às costas: a mochila some, achatada no dorso
 #endif`;
 function veste<M extends THREE.Material>(m: M, u: { value: THREE.DataTexture } | null, esc: number, cor: boolean): M {
   if (u) m.defines = { ...m.defines, OSSOS: 1 };
   m.onBeforeCompile = (s) => {
     if (u) s.uniforms.ossos = u;
     s.vertexShader = s.vertexShader.replace("#include <common>", PARS);
-    if (u) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", "mat4 P=pele(); vec3 objectNormal=mat3(P)*normal+vec3(0.,1e-4,0.);").replace("#include <begin_vertex>", `vec3 transformed=(${m instanceof THREE.MeshDepthMaterial ? "pele()" : "P"}*vec4(position*${esc.toFixed(3)},1.)).xyz;`);
+    if (u) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", "mat4 P=pele(); vec3 objectNormal=mat3(P)*normal+vec3(0.,1e-4,0.);").replace("#include <begin_vertex>", `vec3 transformed=(${m instanceof THREE.MeshDepthMaterial ? "pele()" : "P"}*vec4(dorso(position*${esc.toFixed(3)}),1.)).xyz;`);
     else s.vertexShader = s.vertexShader.replace("#include <begin_vertex>", `vec3 transformed=position*${esc.toFixed(3)};`);
     if (!cor) return;
     s.vertexShader = s.vertexShader.replace("#include <color_vertex>", `#include <color_vertex>
 vTipo=tom.a*255.; vColor.rgb=tom.rgb*tom.rgb; vRep=position*${esc.toFixed(3)}; vOlho=vec4(1.,1.,0.,0.); vTraco=vec4(1.); vIris=vec2(.2,.05); vTom=1.;
-${u ? `{ vec4 a=texelFetch(ossos,ivec2(${NB * 3},int(who+.5)),0),b=texelFetch(ossos,ivec2(${NB * 3 + 1},int(who+.5)),0); if(vTipo>.5&&vTipo<1.5){ vColor.rgb*=a.rgb; if(vRep.y>.55){ vec4 d=texelFetch(ossos,ivec2(${NB * 3 + 3},int(who+.5)),0); vOlho=texelFetch(ossos,ivec2(${NB * 3 + 2},int(who+.5)),0); vTraco=vec4(d.xyz,b.w); vIris=vec2(fract(d.w),floor(d.w)*.01); } } else if(vTipo>1.5&&vTipo<2.5)vColor.rgb*=b.rgb; vTom=a.a; vColor.rgb*=vTom; }` : ""}`);
+${u ? `{ vec4 a=texelFetch(ossos,ivec2(${NB * 3},int(who+.5)),0),b=texelFetch(ossos,ivec2(${NB * 3 + 1},int(who+.5)),0); if(vTipo>.5&&vTipo<1.5){ vColor.rgb*=a.rgb; if(vRep.y>.55){ vec4 d=texelFetch(ossos,ivec2(${NB * 3 + 3},int(who+.5)),0); vOlho=texelFetch(ossos,ivec2(${NB * 3 + 2},int(who+.5)),0); vTraco=vec4(d.xyz,b.w); vIris=vec2(fract(d.w),floor(d.w)*.01); } } else if(vTipo>1.5&&vTipo<2.5)vColor.rgb*=b.rgb; vTom=a.a>2.?a.a-4.:a.a; vColor.rgb*=vTom; }` : ""}`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vTipo; ${TINTA}\n${ROSTO}`).replace("#include <color_fragment>", "#include <color_fragment>\n int tipo=int(vTipo+.5); if(tipo==1){ diffuseColor.rgb=rosto(diffuseColor.rgb/vTom)*vTom; molhado*=vTom; }")
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(RUG[tipo],.2,molhado);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=MET[tipo];")
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n if(tipo==1)reflectedLight.indirectDiffuse*=1.35;"); // a pele recebe mais do céu: o rosto fica à sombra da aba
@@ -139,9 +140,17 @@ export class Corpos {
   }
   poe(lugar: number, f: number, d: number) {
     const F = this.figs[f]; let k = d < this.far[0] ? 0 : d < this.far[1] ? 1 : d < this.far[2] ? 2 : d < this.far[3] ? 3 : 4; if (k === 0 && !F.malhas[0]) { this.pede(F); k = 1; }
-    const l = (F.lotes[k] ??= this.lote(F.malhas[k])); l.add(lugar); if (lugar >= this.topo) this.topo = lugar + 1;
+    const l = (F.lotes[k] ??= this.lote(F.malhas[k], F.nome.endsWith("-oficial"))); l.add(lugar); if (lugar >= this.topo) this.topo = lugar + 1;
   }
-  private lote(m: Malha) { const l = new Lote(geometria(m), this.mats); this.group.add(l.m); return l; }
+  /** Tira da farda o tubo (lâmina, couro e punho) que fazia as vezes de bainha e atravessava as pernas: a de verdade é desenhada à parte, com a espada. */
+  private semTubo(g: THREE.BufferGeometry) {
+    const p = g.attributes.position, I = g.index!, N = p.count, pai = Int32Array.from({ length: N }, (_, i) => i), raiz = (i: number) => { while (pai[i] !== i) i = pai[i] = pai[pai[i]]; return i; }, igual = new Map<string, number>(), a = [-0.13, 0.036, -0.019], b = [0.225, -0.6, 0.029], fora = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { const k = p.getX(i).toFixed(4) + p.getY(i).toFixed(4) + p.getZ(i).toFixed(4), o = igual.get(k); if (o === undefined) igual.set(k, i); else pai[raiz(i)] = raiz(o); }
+    for (let i = 0; i < I.count; i += 3) { pai[raiz(I.getX(i))] = raiz(I.getX(i + 1)); pai[raiz(I.getX(i + 1))] = raiz(I.getX(i + 2)); }
+    const L2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2; for (let i = 0; i < N; i++) { const r = raiz(i), x = p.getX(i) - a[0], y = p.getY(i) - a[1], z = p.getZ(i) - a[2], u = (x * b[0] + y * b[1] + z * b[2]) / L2, d = Math.hypot(x - b[0] * u, y - b[1] * u, z - b[2] * u); if (d > 0.08 || u < -0.05) fora[r] = 1; }
+    for (let i = 0; i < I.count; i += 3) { if (!fora[raiz(I.getX(i))]) { I.setX(i + 1, I.getX(i)); I.setX(i + 2, I.getX(i)); } } return g;
+  }
+  private lote(m: Malha, oficial = false) { const g = geometria(m), l = new Lote(oficial ? this.semTubo(g) : g, this.mats); this.group.add(l.m); return l; }
   private pede(F: Fig) { if (F.pedindo) return; F.pedindo = true; void (async () => { try { const { idx } = await carrega(); F.malhas[0] = corta(await abre(F.nome + "-perto.bin"), idx.figuras[F.nome].perto)[0]; } catch (e) { console.warn("corpo de perto:", e); } })(); }
   arma(n: NomeArma, m: Float32Array, o: number, d: number) {
     const A = this.armas.get(n)!, perto = d < (LOD.top ? 40 : LOD.hi ? 22 : 9); let im = perto ? A.perto : A.longe; const i = perto ? A.np++ : A.nl++;
@@ -192,6 +201,7 @@ export class Corpos {
   readonly olho = { e: 1, d: 1, x: 0, y: 0, alvo: null as { x: number; y: number; z: number } | null };
   /** Tempo do quadro e último giro das mãos que lidam com a haste: o pulso não vira de uma vez. */
   dt = 0; private rolo = new Map<number, number>();
+  /** Leva alguém às costas: desenha-se sem mochila. */ livre = false;
   ossos(lugar: number, S: Fonte, solto: boolean, cai: boolean, G: Float32Array | null, g: number, c: Cara, tom: number) {
     this.base = lugar * LINHA; const { R, J, D } = this, t = S.a[T], o = S.o[T] * 16, k = Math.hypot(t[o], t[o + 1], t[o + 2]), i = 1 / k;
     const Xx = t[o] * i, Xy = t[o + 1] * i, Xz = t[o + 2] * i, Yx = t[o + 4] * i, Yy = t[o + 5] * i, Yz = t[o + 6] * i, Zx = t[o + 8] * i, Zy = t[o + 9] * i, Zz = t[o + 10] * i, hx = t[o + 12], hy = t[o + 13], hz = t[o + 14];
@@ -262,7 +272,7 @@ export class Corpos {
       else { const w = d * 0.2 + (e ? this.pisa * 0.75 : 0), cw = Math.cos(w), sw = Math.sin(w), fl = Math.hypot(fx, fz) || 1, Fx = (fx / fl) * cw + (fz / fl) * sw, Fz = (-fx / fl) * sw + (fz / fl) * cw, cp = Math.cos(p), sp = Math.sin(p); R[0] = Fz; R[1] = 0; R[2] = -Fx; R[3] = Fx * sp; R[4] = cp; R[5] = Fz * sp; R[6] = Fx * cp; R[7] = -sp; R[8] = Fz * cp; }
       this.grava(l0 + 2, ex, ey, ez, k);
     }
-    const z = this.base + NB * 12; D[z] = c.pele[0]; D[z + 1] = c.pele[1]; D[z + 2] = c.pele[2]; D[z + 3] = tom; D[z + 4] = c.cabelo[0]; D[z + 5] = c.cabelo[1]; D[z + 6] = c.cabelo[2]; D[z + 7] = c.tracos[3];
+    const z = this.base + NB * 12; D[z] = c.pele[0]; D[z + 1] = c.pele[1]; D[z + 2] = c.pele[2]; D[z + 3] = this.livre ? tom + 4 : tom; D[z + 4] = c.cabelo[0]; D[z + 5] = c.cabelo[1]; D[z + 6] = c.cabelo[2]; D[z + 7] = c.tracos[3];
   }
 
   /** Pedaços arrancados: recorta da própria figura os pontos presos àqueles ossos. Mesma ordem e centro de `shapes`. */

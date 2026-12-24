@@ -3,7 +3,7 @@ import type { Gun } from "./artillery.ts";
 import type { Item } from "./homes.ts";
 export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
-export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid";
+export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid" | "ampara";
 /** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
 /** `obra`: ajeitando a trincheira; `roda`: convivendo; `espia`: foi ver algo de perto; `recado`: mensageiro entre companhias. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
 export interface Off { k: "dormir" | "comer" | "obra" | "roda" | "espia" | "recado"; st: "go" | "on" | "up"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number }
@@ -23,6 +23,7 @@ export interface Soldier {
   target: Soldier | null; foe: Soldier | null; help: Soldier | null; helper: Soldier | null;
   attackers: number; spotT: number; fireT: number; hitT: number; kills: number; run: number; seed: number;
   medic: boolean; carrier: Team | null; lift: number; stab: boolean; recT: number; // socorro
+  anda: 0 | 1 | 2; par: Soldier | null; lado: number; ergue: number; // ferido que volta de pé: por si ou nos braços de um amigo; com quem se apoia; de que lado dele vai (0 guia, 2 atrás); hora em que se levanta
   away: boolean; // voltando do hospital para a companhia
   crawl: boolean; // ferido que se arrasta para o hospital
   low: boolean; // anda curvado, abaixo do parapeito

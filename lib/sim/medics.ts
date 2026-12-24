@@ -1,5 +1,6 @@
 import { D, NC, ND, NW, HOSPITAL, W } from "./terrain.ts";
 import { clamp } from "./rng.ts";
+import { VOLTA } from "./retirada.ts";
 import type { Sim } from "./sim.ts";
 import type { Company, Side, Soldier, Team } from "./types.ts";
 
@@ -21,7 +22,9 @@ export class MedCorps {
   }
   setPost(x: number, z: number) { this.post = { x: clamp(x, 8, W - 8), z: clamp(z, 8, D - 8) }; this.postFlow = this.sim.ter.flow(this.post.x, this.post.z, undefined, this.side); }
   clearPost() { this.post = null; this.postFlow = null; }
-  get waiting() { let n = 0; for (const s of this.sim.men) if (s.side === this.side && s.st === "down" && !s.carrier) n++; return n; }
+  get waiting() { let n = 0; for (const s of this.sim.men) if (s.side === this.side && s.st === "down" && !s.carrier && !s.anda) n++; return n; }
+  /** Feridos que voltam por suas pernas ou com um amigo. */
+  get walking() { let n = 0; for (const s of this.sim.men) if (s.side === this.side && s.st === "down" && s.anda) n++; return n; }
   get onWay() { return this.teams.filter((t) => t.w).length; }
   get inBed() { return this.beds.filter(Boolean).length; }
 
@@ -65,7 +68,7 @@ export class MedCorps {
       } else if (t.st === "load" && w) {
         for (const m of [a, b]) { m.v = 0; m.pose = 1; m.act = "treat"; m.face = Math.atan2(w.x - m.x, w.z - m.z); }
         if (w.helper?.act === "drag") continue;
-        t.t -= dt; w.stab = true; if (t.t <= 0) { if (w.helper) { w.helper.help = null; w.helper.act = "idle"; w.helper = null; } t.st = "carry"; }
+        S.retirada.derruba(w); t.t -= dt; w.stab = true; if (t.t <= 0) { if (w.helper) { w.helper.help = null; w.helper.act = "idle"; w.helper = null; } t.st = "carry"; }
       } else if (t.st === "carry" && w) {
         const i = this.free(w);
         const p = this.bed(i), d = this.lead(t, p.x, p.z, this.home, t.risk > 0.4 || a.sup > 0.2 ? 3.5 : 2.9, dt, 20); /* sob fogo, aperta o passo */ a.act = b.act = "carry";
@@ -120,10 +123,10 @@ export class MedCorps {
     for (const o of S.men) { if (o.target === m) o.target = null; if (o.foe === m) o.foe = null; if (o.help === m) o.help = null; if (o.fin === m) o.fin = null; }
     Object.assign(m, { x: h.x, z: h.z, px: h.x, pz: h.z, gx: h.x, gz: h.z, bleed: 0, lift: 0, carrier: null, helper: null, help: null, target: null, fin: null, hitT: -99, spotT: -99, fireT: -99, run: 0, v: 0 }); S.discharge(m); m.hp = 1; m.scar = m.hurt = m.tours = 0;
   }
-  private free(w: Soldier) { let i = this.beds.indexOf(w); if (i < 0) i = this.beds.indexOf(null); if (i < 0) { i = this.beds.length; this.beds[i] = null; } return i; }
+  free(w: Soldier) { let i = this.beds.indexOf(w); if (i < 0) i = this.beds.indexOf(null); if (i < 0) { i = this.beds.length; this.beds[i] = null; } return i; }
   /** Deita o ferido numa esteira, venha ele na padiola ou arrastando-se. */
   admit(w: Soldier) {
-    const i = this.free(w), p = this.bed(i); this.beds[i] = w; w.st = "evac"; w.x = p.x; w.z = p.z; w.face = this.side ? 0 : Math.PI; w.lift = 0; w.carrier = null; w.crawl = false; w.recT = this.sim.rng.range(40, 80);
+    const i = this.free(w), p = this.bed(i); this.beds[i] = w; w.st = "evac"; w.x = p.x; w.z = p.z; w.face = this.side ? 0 : Math.PI; w.lift = 0; w.carrier = null; w.crawl = false; w.recT = this.sim.rng.range(40, 80) * (w.anda ? VOLTA.leito : 1); this.sim.retirada.limpa(w); w.pose = 2;
     if (w.helper) { w.helper.help = null; w.helper = null; }
   }
   private aim(t: Team, w: Soldier) { t.flow = this.sim.ter.flow(w.x, w.z, undefined, this.side); t.fx = w.x; t.fz = w.z; }
@@ -134,7 +137,7 @@ export class MedCorps {
     const h = HOSPITAL[this.side]; let best: Soldier | null = null, bt: Team | null = null, bd = 1e9;
     for (const w of this.sim.men) {
       if (w.side !== this.side || w.st !== "down" || w.carrier || this.later.has(w) || this.danger(w.x, w.z, 13)) continue;
-      const life = w.bleed / (w.stab ? 0.4 : 1), hd = Math.hypot(h.x - w.x, h.z - w.z); if (w.crawl && hd < 16) continue; // este chega sozinho
+      const life = w.bleed / (w.stab ? 0.4 : 1), hd = Math.hypot(h.x - w.x, h.z - w.z); if (w.anda === 2 || (w.anda && hd / 0.8 < life)) continue; if (w.crawl && hd < 16) continue; // este chega sozinho
       for (const t of free) { if (Math.hypot(t.a.x - w.x, t.a.z - w.z) / 3.2 > life) continue; // não chegariam a tempo
         const d = Math.hypot(t.a.x - w.x, t.a.z - w.z) + Math.hypot(h.x - w.x, h.z - w.z) * 0.3 + (w.stab ? 25 : 0) + (w.crawl ? 45 : 0) - ((this.sim.mente.planos.medico.get(w.c.id) ?? -1) > now ? 60 : 0); if (d < bd) { bd = d; best = w; bt = t; } }
     }

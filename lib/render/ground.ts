@@ -126,6 +126,7 @@ export class Ground {
     const L = this.lume; for (const i of w.burning) { L[i * 4] = Math.min(1, w.heat[i] / 5) * 255; L[i * 4 + 1] = Math.min(255, L[i * 4 + 1] + e * 40); } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
   }
   get finos() { return this.relevo.count; }
+  /** Altura do chão que se vê, para quem se deita nele. */ altura(x: number, z: number) { return this.relevo.altura(x, z); }
   update(t: number, dt: number, fx: number, fz: number) {
     this.muda(); this.relevo.update(dt, fx, fz);
     this.agua.update(t, dt);

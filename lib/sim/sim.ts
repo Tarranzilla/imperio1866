@@ -15,6 +15,7 @@ import { CAV, Cavalry, RIDE, gait } from "./cavalry.ts";
 import { Wild } from "./wild.ts";
 import { feitio } from "./gente.ts";
 import { Mente } from "./mente.ts";
+import { Retirada, VOLTA } from "./retirada.ts";
 import { art } from "./planos.ts";
 import { planTrench } from "./plan.ts";
 import type { Seg, TrenchPlan } from "./plan.ts";
@@ -30,7 +31,7 @@ export const ARMS = [
 export const arm = (c: Company) => (c.cav ? CAV : ARMS[c.side]);
 const tall = (s: Soldier) => (s.up ? 2.5 : TALL[s.pose]); // homem a cavalo é alvo alto
 /** Serve de alvo: de pé, em fuga ou se arrastando; nunca quem está sendo socorrido. */
-const aimable = (s: Soldier) => s.st === "ok" || s.st === "rout" || (s.st === "down" && s.crawl && s.lift < 0.05 && !s.helper);
+const aimable = (s: Soldier) => s.st === "ok" || s.st === "rout" || (s.st === "down" && (s.anda && s.pose !== 2 ? true : s.crawl && !s.helper) && s.lift < 0.05);
 const BULLET = 240; // m/s
 /** Comando: segundos até um sargento assumir, duração da chamada do capitão e intervalo entre chamadas. */
 export const LEAD = { wait: 20, call: 18, rest: 45, near: 35 } as const;
@@ -52,7 +53,7 @@ export class Sim {
   get endless() { return this.mode === "infinita"; }
   events: Ev[] = []; /** Os homens de cada lado, na ordem de sempre. */ lados: [Soldier[], Soldier[]] = [[], []]; mente: Mente; known: [Soldier[], Soldier[]] = [[], []];
   player: Side | -1; commanders: Commander[] = [];
-  med: [MedCorps, MedCorps]; camp: [Camp, Camp]; homes: Homes; prison: [Prison, Prison]; supply: [Supply, Supply]; wild: Wild; art: Artillery; cav: Cavalry; band: Band;
+  med: [MedCorps, MedCorps]; camp: [Camp, Camp]; homes: Homes; prison: [Prison, Prison]; supply: [Supply, Supply]; wild: Wild; readonly retirada = new Retirada(this); art: Artillery; cav: Cavalry; band: Band;
   private bullets: { t: number; hit: Soldier | null; by: Soldier; x: number; y: number; z: number; nx: number; nz: number; dx: number; dz: number; on: Surface }[] = [];
   readonly goal = 1000;
   private grid: Soldier[][] = Array.from({ length: HW * HD }, () => []);
@@ -121,7 +122,7 @@ export class Sim {
           id: this.men.length, side, c, sec: (i % 2) as 0 | 1, rank: i === 0 ? 1 : i === 1 && k === 1 && !eng ? 2 : 0, x: gx + i * 0.1, z: gz, px: gx, pz: gz, face, pface: face, v: 0,
           st: "ok", act: "idle", pose: 0, hp: 1, load: 1, sup: 0, mor: ARMS[side].mor, fat: 0, skill: r.range(0.75, 1.25), brave: clamp(r.range(0.2, 0.95) + (side ? 0.12 : 0), 0, 1),
           ox: 0, oz: 0, home: 0, station: -1, at: 0, back: 0, gx, gz, pace: 1.6, cvx: NaN, cvz: 0, coverT: 0, thinkT: r.next() * 0.5, aimT: 0, meleeT: 0, workT: 0, bleed: 0,
-          target: null, foe: null, help: null, helper: null, attackers: 0, spotT: -99, fireT: -99, hitT: -99, kills: 0, run: 0, seed: r.next(), medic: false, carrier: null, lift: 0, stab: false, recT: 0, away: false, cover: 0, follow: false, crawl: false, low: false, fin: null, hits: 0, scar: 0, hurt: 0, tours: 0, name: this.men.length * 7 + side, up: false, horse: null, gun: null, gib: 0, burn: 0, char: 0, ammo: AMMO, box: null, rest: 0, mood: 0, hx: 0, hz: 0, porter: false, runner: false, gunner: false, sleep: 0.68 + 0.27 * ((this.men.length * 0.618034) % 1), food: 0.55 + 0.35 * ((this.men.length * 0.381966) % 1), off: null, cook: false, kit: 0, peek: 0, peekT: -9, hide: 1, dry: 0, wx: 0, wz: 0, wT: -1, dx: 0, dz: 0,
+          target: null, foe: null, help: null, helper: null, attackers: 0, spotT: -99, fireT: -99, hitT: -99, kills: 0, run: 0, seed: r.next(), medic: false, carrier: null, lift: 0, stab: false, recT: 0, away: false, cover: 0, follow: false, crawl: false, anda: 0, par: null, lado: 0, ergue: 0, low: false, fin: null, hits: 0, scar: 0, hurt: 0, tours: 0, name: this.men.length * 7 + side, up: false, horse: null, gun: null, gib: 0, burn: 0, char: 0, ammo: AMMO, box: null, rest: 0, mood: 0, hx: 0, hz: 0, porter: false, runner: false, gunner: false, sleep: 0.68 + 0.27 * ((this.men.length * 0.618034) % 1), food: 0.55 + 0.35 * ((this.men.length * 0.381966) % 1), off: null, cook: false, kit: 0, peek: 0, peekT: -9, hide: 1, dry: 0, wx: 0, wz: 0, wT: -1, dx: 0, dz: 0,
         };
         c.men.push(s); this.men.push(s);
       }
@@ -157,7 +158,7 @@ export class Sim {
     const ord: Order = { k, x, z, face: o.face ?? null, width: o.width ?? 0, tc: o.tc ?? null, via: o.via ?? null };
     c.order = ord; c.role = o.role ?? ""; if (o.form) c.form = o.form;
     c.stage = k === "attack" ? "approach" : ""; c.stageT = 0; c.sec = [0, 0]; c.boundT = 3; c.orderT = this.t; c.trench = null; c.route = null; c.used = []; c.trail = []; c.tail = 0; c.resume = null;
-    for (const s of c.men) { s.station = -1; s.cvx = NaN; s.coverT = 0; s.rest = 0; s.box = null; if (s.help && k !== "hold" && k !== "entrench") this.dropHelp(s); }
+    for (const s of c.men) { s.station = -1; s.cvx = NaN; s.coverT = 0; s.rest = 0; s.box = null; if (s.help && k !== "hold" && k !== "entrench" && !(s.act === "ampara" && Math.hypot(s.x - c.cx, s.z - c.cz) > 25)) this.dropHelp(s); }
     if (k === "charge") {
       c.moving = false; c.direct = false; c.chargeT = this.t; c.from = { x: c.cx, z: c.cz }; this.events.push({ k: "horn", side: c.side, x: c.cx, z: c.cz });
       for (const s of c.men) if (s.st === "ok") { s.mor = Math.min(100, s.mor + 14); s.sup *= 0.4; }
@@ -505,14 +506,16 @@ export class Sim {
   }
   charred: [number, number] = [0, 0];
   /** Lugar fresco mais à mão para quem está no calor. */
-  private cool(s: Soldier) {
+  cool(s: Soldier) {
     const F = this.wild; let b = 1e9, bx = s.x, bz = s.z;
     for (let k = 0; k < 24; k++) { const a = (k / 8) * 6.283 + s.seed, r = k < 8 ? 4 : k < 16 ? 8 : 13, ux = Math.sin(a), uz = Math.cos(a), x = clamp(s.x + ux * r, 2, W - 2), z = clamp(s.z + uz * r, 2, D - 2), v = F.warmth(x, z) * 30 + F.warmth(s.x + ux * r * 0.5, s.z + uz * r * 0.5) * 9 + r * 0.45 + (x < s.x ? 1.5 : 0) + Math.max(0, -this.ter.at(x, z)) * 4 + Math.hypot(x - s.gx, z - s.gz) * 0.06; if (v < b) { b = v; bx = x; bz = z; } }
     return { x: bx, z: bz };
   }
   /** Com calor no próprio lugar, foge dele; com fogo no caminho, espera de longe. */
   private heat(s: Soldier) {
-    const F = this.wild;
+    const F = this.wild; if (s.help && s.act !== "ampara" && s.burn > 0.5 && F.warmth(s.x, s.z) > 0.2) this.dropHelp(s); // queimando também, larga e se salva
+    if (s.help && s.act === "drag") return; // já o leva para longe das chamas
+    if (s.help && s.act !== "ampara" && F.warmth(s.x, s.z) < 0.6 && s.burn < 0.4 && Math.hypot(s.help.x - s.x, s.help.z - s.z) < 5 && F.warmth(s.help.x, s.help.z) < 0.6) return; // agüenta o calor da beira do fogo para alcançar o camarada
     if (F.warmth(s.x, s.z) > 0.2) { const p = this.cool(s); s.gx = p.x; s.gz = p.z; s.pace = 4.2; s.pose = 0; s.rest = 0; if (s.act !== "drag") s.act = "idle"; return; }
     const d = Math.hypot(s.gx - s.x, s.gz - s.z) || 1, ux = (s.gx - s.x) / d, uz = (s.gz - s.z) / d; for (const r of [1.5, 3, 4.5]) { const q = Math.min(d, r); if (F.warmth(s.x + ux * q, s.z + uz * q) > 0.2) { s.gx = s.x; s.gz = s.z; return; } }
   }
@@ -543,7 +546,7 @@ export class Sim {
   }
   /** Alta do hospital: volta a pé para a companhia. Se ela se desfez, forma-se de novo diante do hospital. */
   discharge(s: Soldier) {
-    const c = s.c, h = HOSPITAL[s.side]; s.ammo = AMMO; s.rest = 0; s.box = null; s.st = "ok"; s.hp = 0.9; s.hits = 0; s.scar |= s.hurt || 2; s.hurt = 0; s.tours++; s.gib = 0; s.burn = 0; s.char = 0; s.crawl = false; s.pose = 0; s.sup = 0; s.mor = 62; s.load = 0; s.act = "idle"; s.foe = null; s.stab = false; s.fat = 0.2; s.off = null; s.sleep = Math.max(s.sleep, 0.75); s.food = Math.max(s.food, 0.75); s.away = true; s.station = -1; s.cvx = NaN; s.gx = s.x; s.gz = s.z;
+    const c = s.c, h = HOSPITAL[s.side]; s.ammo = AMMO; s.rest = 0; s.box = null; s.st = "ok"; s.hp = 0.9; s.hits = 0; s.scar |= s.hurt || 2; s.hurt = 0; s.tours++; s.gib = 0; s.burn = 0; s.char = 0; s.crawl = false; this.retirada.limpa(s); s.pose = 0; s.sup = 0; s.mor = 62; s.load = 0; s.act = "idle"; s.foe = null; s.stab = false; s.fat = 0.2; s.off = null; s.sleep = Math.max(s.sleep, 0.75); s.food = Math.max(s.food, 0.75); s.away = true; s.station = -1; s.cvx = NaN; s.gx = s.x; s.gz = s.z;
     if (s.rank === 1 && c.men.some((m) => m !== s && m.rank === 1 && m.st === "ok")) s.rank = 0;
     if (s.medic) { s.away = false; if (s.gunner && !s.gun) s.st = "gone"; return; }
     if (!c.active) { c.cx = c.gx = s.x; c.cz = c.gz = s.z; c.active = 1; s.away = false; this.order(c, "hold", h.x + ((c.id % 4) - 1.5) * 16, h.z + (s.side ? 24 : -24), { face: s.side ? 0 : Math.PI }); }
@@ -622,7 +625,7 @@ export class Sim {
   finish() { if (this.wiped >= 0) { this.winner = (1 - this.wiped) as Side; this.reason = this.wiped ? "Não restou um paraguaio de pé." : "Não restou um brasileiro de pé."; return; } this.winner = this.score[0] >= this.score[1] ? 0 : 1; this.reason = "Combate encerrado por ordem sua; leva quem somou mais pontos."; }
   readonly fallen: [number, number] = [0, 0]; // mortos cuja vaga já foi ocupada por um reforço
   /** A vaga de um morto vai ser ocupada por outro homem: o corpo fica no campo e continua na conta. */
-  bury(s: Soldier) { if (s.st !== "dead") return; if (!s.medic) this.fallen[s.side]++; this.events.push({ k: "body", id: s.id, seed: s.seed }); if (s.medic) this.recruta(s); }
+  bury(s: Soldier) { if (s.st !== "dead") return; this.retirada.limpa(s); if (!s.medic) this.fallen[s.side]++; this.events.push({ k: "body", id: s.id, seed: s.seed }); if (s.medic) this.recruta(s); }
   /** Outro homem na mesma vaga: outro nome, outro rosto, outro feitio. */
   recruta(s: Soldier) { s.name += 1013; Object.assign(s, feitio(s.name, s.side), { scar: 0, tours: 0, hurt: 0, gib: 0, burn: 0, char: 0, kills: 0 }); this.events.push({ k: "novo", id: s.id }); }
   /** Até 30 homens novos para a companhia mais desfalcada, enquanto o lado tiver menos de 95% do efetivo. */
@@ -883,7 +886,7 @@ export class Sim {
   }
 
   // ---------- soldado ----------
-  private dropHelp(s: Soldier) { if (s.help) { s.help.helper = null; s.help = null; } if (s.act === "drag" || s.act === "treat") s.act = "idle"; }
+  dropHelp(s: Soldier) { if (s.help) { s.help.helper = null; s.help = null; } if (s.act === "drag" || s.act === "treat" || s.act === "ampara") s.act = "idle"; }
 
   /** Dentro de uma vala, quem vai longe passa por trás de quem atira, rente à parede de trás. */
   private skirt(s: Soldier): [number, number] {
@@ -927,10 +930,10 @@ export class Sim {
 
   private soldier(s: Soldier, dt: number) {
     if (s.st === "sur") return; // quem cuida dele é o cercado
-    if (s.st === "dead" || s.st === "gone" || s.st === "evac") { s.v = 0; return; }
+    if (s.st === "dead" || s.st === "gone" || s.st === "evac") { s.v = 0; if (s.anda || s.par) this.retirada.limpa(s); return; }
     if (s.st === "down") {
-      s.v = 0; s.bleed -= s.lift > 0.05 ? 0 : s.stab ? dt * 0.4 : dt; if (s.helper && (s.helper.st !== "ok" || s.helper.help !== s)) s.helper = null;
-      if (s.bleed <= 0) { s.st = "dead"; return; }
+      const v0 = s.v; s.v = 0; s.bleed -= s.lift > 0.05 ? 0 : s.stab ? dt * 0.4 : dt; if (s.helper && (s.helper.st !== "ok" || s.helper.help !== s)) s.helper = null;
+      if (s.bleed <= 0) { s.st = "dead"; this.retirada.limpa(s); return; } if (s.anda && !this.retirada.rasteja(s)) return this.retirada.passo(s, dt, v0);
       if (s.crawl && !s.helper && s.lift < 0.05 && !(s.carrier && Math.hypot(s.carrier.a.x - s.x, s.carrier.a.z - s.z) < 7)) {
         const m = this.med[s.side], h = HOSPITAL[s.side], dh = Math.hypot(h.x - s.x, h.z - s.z); if (dh < 7) { m.admit(s); this.crawledIn++; return; }
         let gx: number = h.x, gz: number = h.z; if (dh > 12) { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) if (m.home[i] >= 0) i = m.home[i]; const p = this.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); gx = p.x; gz = p.z; } if (this.wild.alight && this.wild.warmth(s.x, s.z) > 0) { const p = this.cool(s); gx = p.x; gz = p.z; }
@@ -946,6 +949,7 @@ export class Sim {
     const eq = A.mor * this.grip(c) * (0.38 + 0.62 * (c.active / c.n0)) - 34 * s.sup - 24 * c.flank + (c.order.k === "charge" ? 14 : 0) + (c.trench ? 8 : 0) + M.mor * mu + (s.brave - 0.5) * 22 - 55 * Math.max(0, 0.4 - energy(s));
     s.mor += (eq - s.mor) * dt * (eq < s.mor ? 0.05 : 0.035 * (1 + M.heal * mu));
 
+    if (s.act === "ampara") { if (!s.help) s.act = "idle"; else if (this.retirada.leva(s, dt)) return; }
     if (s.off && (s.off.k === "recado" ? this.mente.planos.corre(s, dt) : this.camp[s.side].duty(s, dt))) return;
     s.thinkT -= dt;
     if (s.thinkT <= 0) {
@@ -1089,8 +1093,13 @@ export class Sim {
 
     if (contact && s.sup < 0.45 && s.brave > 0.4 && s.rank === 0 && c.cd > 18 && r.next() < 0.35) {
       let w: Soldier | null = null, wd = 16;
-      this.near(s.x, s.z, 16, (q, d) => { if (q.side === s.side && q.st === "down" && !q.helper && !q.carrier && !q.stab && d < wd) { wd = d; w = q; } });
+      this.near(s.x, s.z, 16, (q, d) => { if (q.side === s.side && q.st === "down" && !q.helper && !q.carrier && !q.stab && !q.anda && d < wd) { wd = d; w = q; } });
       if (w && c.men.filter((q) => q.help).length < 2) { s.help = w; (w as Soldier).helper = s; s.act = "idle"; return this.rescue(s); }
+    }
+
+    if (this.wild.alight && s.sup < 0.6 && s.brave > 0.25 && !s.up && !s.foe) { // ferido com o fogo por perto: alguém vai tirá-lo dali, mesmo já tratado
+      let w: Soldier | null = null, wd = 18; this.near(s.x, s.z, 18, (q, d) => { if (q.side === s.side && q.st === "down" && !q.helper && q.lift < 0.05 && !(q as { anda?: number }).anda && d < wd && !(q.carrier && Math.hypot(q.carrier.a.x - q.x, q.carrier.a.z - q.z) < 10) && this.wild.warmth(q.x, q.z) < 0.6 && this.wild.perigo(q.x, q.z) > 0.25) { wd = d; w = q; } });
+      if (w && c.men.filter((q) => q.help).length < 3) { s.help = w; (w as Soldier).helper = s; s.act = "idle"; s.rest = 0; return this.rescue(s); }
     }
 
     // posição: vaga da formação, ajustada à cobertura que o terreno oferece
@@ -1215,31 +1224,33 @@ export class Sim {
   /** Vai até o camarada caído, leva-o para o melhor abrigo e estanca o ferimento. */
   private rescue(s: Soldier) {
     const h = s.help!; if (h.st !== "down" || (s.sup > 0.7 && s.act !== "drag")) return this.dropHelp(s);
+    if (s.act === "treat" && this.wild.perigo(s.x, s.z) > 0.35) s.act = "idle"; // o fogo veio atrás: leva-o para mais longe
     if (s.act === "treat") { s.pose = 1; s.gx = s.x; s.gz = s.z; return; }
-    const treat = () => { s.act = "treat"; s.workT = 7; s.gx = s.x; s.gz = s.z; s.pose = 1; };
+    const treat = () => { s.act = "treat"; s.workT = h.stab ? 1.2 : 7; s.gx = s.x; s.gz = s.z; s.pose = 1; };
     if (s.act === "drag") {
-      const left = Math.hypot(s.cvx - s.x, s.cvz - s.z); if (left < 0.8 || Number.isNaN(s.cvx)) { treat(); return; }
-      s.coverT -= 0.45; if (s.coverT <= 0) { s.coverT = 4; if (left > 3 && this.exposed(this.eyes(s.c), s.cvx, s.cvz, 0.6) > 0.3) { const q = this.refuge(s); if (q) { s.cvx = q.x; s.cvz = q.z; } } } // o abrigo deixou de ser abrigo: escolhe outro
-      this.via(s, s.cvx, s.cvz); s.pace = 1.4; return;
+      const left = Math.hypot(s.cvx - s.x, s.cvz - s.z); if (left < 0.8 || Number.isNaN(s.cvx)) { const q = this.wild.perigo(s.x, s.z) > 0.05 ? this.refuge(s) : null; if (!q) { treat(); return; } s.cvx = q.x; s.cvz = q.z; }
+      s.coverT -= 0.45; if (s.coverT <= 0) { s.coverT = 4; if (this.wild.perigo(s.cvx, s.cvz) > 0.05 || (left > 3 && this.exposed(this.eyes(s.c), s.cvx, s.cvz, 0.6) > 0.3)) { const q = this.refuge(s); if (q) { s.cvx = q.x; s.cvz = q.z; } } } // o abrigo deixou de ser abrigo: escolhe outro
+      this.via(s, s.cvx, s.cvz); s.pace = this.wild.perigo(s.x, s.z) > 0 ? 1.9 : 1.4; return;
     }
     s.pose = 0; s.pace = 3.6; this.via(s, h.x, h.z);
     if (Math.hypot(h.x - s.x, h.z - s.z) < 1.4) { const q = this.refuge(s); if (!q) treat(); else { s.act = "drag"; s.pace = 1.4; s.cvx = q.x; s.cvz = q.z; s.coverT = 4; this.via(s, q.x, q.z); } }
   }
   /** Onde deixar o ferido: fora das vistas, de preferência numa vala, sem passar pelo fogo e nunca na direção do inimigo. Nulo: ali mesmo está bom. */
   private refuge(s: Soldier): { x: number; z: number } | null {
-    const c = s.c, T = this.ter, eyes = this.eyes(c), e0 = eyes[0], H = HOSPITAL[s.side]; if (c.cd > 230 && c.sup < 0.03) return null;
+    const c = s.c, T = this.ter, eyes = this.eyes(c), e0 = eyes[0], H = HOSPITAL[s.side]; const F = this.wild, fogo = F.perigo(s.x, s.z) > 0.05; if (!fogo && c.cd > 230 && c.sup < 0.03) return null;
     const D0 = Math.hypot(e0.x - s.x, e0.z - s.z) || 1, fx = (e0.x - s.x) / D0, fz = (e0.z - s.z) / D0, h0 = Math.hypot(H.x - s.x, H.z - s.z);
     const score = (x: number, z: number) => {
       const d = Math.hypot(x - s.x, z - s.z), i = T.idx(x, z); if (T.H[i] < 0.05 || T.cov[i] > 0.7) return 1e9;
       let way = 0; if (d > 3) for (const k of [0.35, 0.7]) way += this.exposed(eyes, s.x + (x - s.x) * k, s.z + (z - s.z) * k, 1.15) / 2;
       let v = this.exposed(eyes, x, z, 0.6) * 3 + way * 0.7 * Math.min(1, d / 10) + d * 0.03 + Math.max(0, (x - s.x) * fx + (z - s.z) * fz) * 0.09 + (Math.hypot(H.x - x, H.z - z) - h0) * 0.012;
+      if (F.alight) { v += F.perigo(x, z) * 6; if (d > 1.5) for (const k of [0.25, 0.5, 0.75]) v += Math.max(0, F.warmth(s.x + (x - s.x) * k, s.z + (z - s.z) * k) - F.warmth(s.x, s.z) * (1 - k)) * 4; } // longe das chamas, e sem atravessá-las
       for (const q of this.known[s.side]) if (Math.hypot(q.x - x, q.z - z) < 14) v += 0.5;
       this.near(x, z, 1.1, (o) => { if (o !== s && o !== s.help && o.side === s.side) v += 0.35; }); return v;
     };
     let best = score(s.x, s.z) - 0.15, r: { x: number; z: number } | null = null; const tr = (x: number, z: number, b = 0) => { x = clamp(x, 3, W - 3); z = clamp(z, 3, D - 3); const v = score(x, z) - b; if (v < best) { best = v; r = { x, z }; } };
     for (const t of T.trenches) if (t.kind < 2) for (let i = 0; i < t.st.length; i += 2) { const q = t.st[i]; if (q.p > 0.8 && Math.hypot(q.x - s.x, q.z - s.z) < 28) tr(q.x - Math.sin(t.face) * 0.4, q.z - Math.cos(t.face) * 0.4, 0.25); }
     T.coversNear(s.x, s.z, 14, (q) => { const d = Math.hypot(q.x - e0.x, q.z - e0.z) || 1; tr(q.x + ((q.x - e0.x) / d) * 1.5, q.z + ((q.z - e0.z) / d) * 1.5, 0.1); });
-    for (let k = 0; k < 24; k++) { const a = (k / 12) * Math.PI * 2, q = k < 12 ? 6 : 13; tr(s.x + Math.sin(a) * q, s.z + Math.cos(a) * q); }
+    for (let k = 0; k < (fogo ? 36 : 24); k++) { const a = (k / 12) * Math.PI * 2, q = k < 12 ? 6 : k < 24 ? 13 : 19; tr(s.x + Math.sin(a) * q, s.z + Math.cos(a) * q); }
     return r;
   }
 
@@ -1262,7 +1273,7 @@ export class Sim {
     if (Math.abs(s.z - home) < 5) s.st = "gone";
   }
 
-  private below(s: Soldier) { return this.ter.dig[this.ter.idx(s.x, s.z)] < -0.4; }
+  below(s: Soldier) { return this.ter.dig[this.ter.idx(s.x, s.z)] < -0.4; }
   private dugIn(s: Soldier) { const t = s.c.trench; return !!t && s.station >= 0 && !s.c.moving && t.st[s.station].p > 0.5 && Math.hypot(t.st[s.station].x - s.x, t.st[s.station].z - s.z) < 1.3; }
   private clear(s: Soldier, t: Soldier) {
     const d = Math.hypot(t.x - s.x, t.z - s.z) || 1, ux = (t.x - s.x) / d, uz = (t.z - s.z) / d; let ok = true;
@@ -1279,7 +1290,7 @@ export class Sim {
     s.load = 0; s.ammo--; if (s.ammo <= 0) s.dry = this.t; s.act = "idle"; s.fireT = this.t; s.thinkT = Math.max(s.thinkT, 0.5);
     if (this.mente.on.noticia) this.mente.noticia.estampido(s.x, s.z);
     T.puff(s.x + Math.sin(s.face) * 2, s.z + Math.cos(s.face) * 2, 0.38);
-    const p = (s.c.eng ? 0.6 : 1) * A.p0 * Math.exp(-d / A.fall) * v * s.skill * (0.6 + 0.4 * s.hp) * (1 - s.sup * 0.6) * vigor(s) * (0.65 + 0.35 * this.light) * (1 - s.fat * 0.35) * (this.dugIn(s) ? 1.35 : s.pose ? 1.15 : 1) * (t.v > 5 ? 0.55 : t.v > 2 ? 0.75 : 1) * (t.st === "down" ? 0.4 : 1) * (0.92 + 0.16 * this.mente.paciencia(s)); // deitado, mal se vê
+    const p = (s.c.eng ? 0.6 : 1) * A.p0 * Math.exp(-d / A.fall) * v * s.skill * (0.6 + 0.4 * s.hp) * (1 - s.sup * 0.6) * vigor(s) * (0.65 + 0.35 * this.light) * (1 - s.fat * 0.35) * (this.dugIn(s) ? 1.35 : s.pose ? 1.15 : 1) * (t.v > 5 ? 0.55 : t.v > 2 ? 0.75 : 1) * (t.st === "down" ? (t.pose === 2 ? 0.4 : VOLTA.mira) : 1) * (0.92 + 0.16 * this.mente.paciencia(s)); // deitado, mal se vê
     const hit = r.next() < p, sp = 0.4 + d * 0.02, mx = s.x + Math.sin(s.face) * 1.2, mz = s.z + Math.cos(s.face) * 1.2, my = y - 0.08;
     const nx = t.x + (hit ? 0 : (r.next() - 0.5) * sp * 2), nz = t.z + (hit ? 0 : (r.next() - 0.5) * sp * 2);
     let stray: Soldier | null = null, ex = nx, ey = ty + tall(t) * 0.62, ez = nz, on: Surface = "corpo";
@@ -1305,7 +1316,7 @@ export class Sim {
   }
 
   /** Ferida que não é de bala nem de baioneta: estilhaço, metralha, queimadura, tronco. `force` de 0 a 1. */
-  maim(t: Soldier, by: Soldier | null, force: number, gun?: { x: number; z: number }): boolean { if (t.st === "down") { t.bleed -= 60 + force * 200; if (gun && t.bleed <= 0) { t.st = "dead"; this.tear(t, force, gun); this.topple(t, gun, Math.max(0.05, force)); } return true; } if (t.st !== "ok" && t.st !== "rout") return false; this.wound(t, by, false, force, gun); return true; }
+  maim(t: Soldier, by: Soldier | null, force: number, gun?: { x: number; z: number }): boolean { if (t.st === "down") { this.retirada.derruba(t); t.bleed -= 60 + force * 200; if (gun && t.bleed <= 0) { t.st = "dead"; this.tear(t, force, gun); this.topple(t, gun, Math.max(0.05, force)); } return true; } if (t.st !== "ok" && t.st !== "rout") return false; this.wound(t, by, false, force, gun); return true; }
   /** Conta a quem desenha de onde veio o golpe que matou, para o corpo cair para o lado certo. `f`: 0 para bala e baioneta, até 1 para estouro. */
   private topple(t: Soldier, from: { x: number; z: number } | null, f: number) { const dx = from ? t.x - from.x : 0, dz = from ? t.z - from.z : 0, L = Math.hypot(dx, dz) || 1; this.events.push({ k: "fall", id: t.id, dx: dx / L, dz: dz / L, f }); }
   /** O canhão arranca partes do corpo; quem sobrevive perde no máximo um membro. */
@@ -1316,7 +1327,7 @@ export class Sim {
   }
   /** Bala em quem já estava caído: mata, ou o deixa sem forças para rastejar. */
   private again(t: Soldier, by: Soldier) {
-    t.hitT = this.t; t.stab = false; t.bleed -= this.rng.range(90, 220); this.events.push({ k: "hit", x: t.x, y: this.ter.at(t.x, t.z) + 0.3, z: t.z });
+    this.retirada.derruba(t); t.hitT = this.t; t.stab = false; t.bleed -= this.rng.range(90, 220); this.events.push({ k: "hit", x: t.x, y: this.ter.at(t.x, t.z) + 0.3, z: t.z });
     if (t.bleed <= 0 || this.rng.next() < 0.5) { t.st = "dead"; by.kills++; for (const o of this.men) if (o.target === t) o.target = null; } else t.crawl = false;
   }
   wound(t: Soldier, by: Soldier | null, steel: boolean, force = 0, gun?: { x: number; z: number }) {
@@ -1333,7 +1344,7 @@ export class Sim {
     if (head || r.next() < (trunk ? 0.4 : 0.12) + force * 0.25) t.st = "dead"; else { t.st = "down"; t.crawl = this.rng.next() < 0.45; t.bleed = t.crawl ? this.rng.range(240, 420) : this.rng.range(85, 160); t.stab = false; }
     if (t.gun && !t.gunner) t.gun = null;
     if (gun && (t.st === "dead" || r.next() < 0.45)) this.tear(t, force, gun);
-    if ((t.st as string) === "dead") this.topple(t, gun ?? by, gun ? Math.max(0.05, force) : 0);
+    if ((t.st as string) === "dead") this.topple(t, gun ?? by, gun ? Math.max(0.05, force) : 0); else this.retirada.caiu(t, steel, force, head);
     this.near(t.x, t.z, 9, (o, d) => { if (o.side === t.side && o !== t) o.mor -= (1.25 - o.brave) * (1 - this.band.fx.nerve * o.c.music) * (t.rank ? 12 : steel ? 8 : 6) * (1 - d / 12); });
     this.mente.queda(t, by);
     if (t.rank === 1) this.msg(t.side, `Cai o ${t === t.c.men[0] ? "capitão" : "sargento no comando"} d${art(t.c)} ${t.c.name} do ${t.c.b.short}`, t.x, t.z);

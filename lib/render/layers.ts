@@ -5,6 +5,7 @@ import type { Box, Side, Soldier } from "../sim/types";
 import { CAP } from "../sim/supply";
 import { Stains } from "./tracks";
 import type { BoxPlan, TrenchPlan } from "../sim/plan";
+import type { Cargas } from "./reacoes-tipos.ts"; import { caido } from "../sim/retirada";
 
 /** Peças de cada obra de engenharia, vaga por vaga: crescem conforme o trabalho. */
 function pieces(t: Trench, fn: (x: number, z: number, lat: number, dep: number, p: number, i: number) => void) {
@@ -75,13 +76,14 @@ export class Blood {
   add(t: number, x: number, z: number, size: number, grow = 0, stretch = 1) { this.stains.add(t, x, z, size, grow, stretch); }
   splash(t: number, x: number, z: number, dx: number, dz: number) { for (let k = 0; k < 5; k++) { const q = Math.random() * 1.7; this.add(t + 0.12, x + dx * q + (Math.random() - 0.5) * 0.5, z + dz * q + (Math.random() - 0.5) * 0.5, 0.07 + Math.random() * 0.16, 0, 0.6 + Math.random() * 0.4); } }
   /** Acompanha os caídos: abre a poça onde param, pinga por onde se arrastam ou são levados. */
-  update(sim: Sim, dt: number, pulse: (s: Soldier) => void, where: (s: Soldier) => { x: number; z: number } | null) {
+  update(sim: Sim, dt: number, pulse: (s: Soldier) => void, where: (s: Soldier) => { x: number; z: number } | null, lugar: (s: Soldier) => { x: number; z: number } = (s) => s) {
     this.clock -= dt; if (this.clock > 0) return; this.clock = 0.25;
     for (const s of sim.men) {
       if (s.st !== "down" && s.st !== "dead") { if (this.last.has(s.id)) this.last.delete(s.id); continue; }
-      let l = this.last.get(s.id); if (!l) { l = { x: s.x, z: s.z, st: s.st, pool: false }; this.last.set(s.id, l); this.add(sim.t + 0.5, s.x - Math.sin(s.face) * 0.15, s.z - Math.cos(s.face) * 0.15, 0.42 + s.seed * 0.5, 16 + s.seed * 22, 0.7 + s.seed * 0.3); l.pool = true; }
+      let l = this.last.get(s.id); if (!l) { l = { x: s.x, z: s.z, st: s.st, pool: false }; this.last.set(s.id, l); }
+      if (!l.pool && (s.st === "dead" || caido(s))) { this.add(sim.t + 0.5, s.x - Math.sin(s.face) * 0.15, s.z - Math.cos(s.face) * 0.15, 0.42 + s.seed * 0.5, 16 + s.seed * 22, 0.7 + s.seed * 0.3); l.pool = true; } // quem volta de pé só pinga
       if (s.st === "dead" && l.st !== "dead" + s.id) { const w = where(s); if (w) { l.st = "dead" + s.id; if (Math.hypot(w.x - l.x, w.z - l.z) > 0.45) this.add(sim.t, w.x, w.z, 0.35 + s.seed * 0.4, 14 + s.seed * 16, 0.8); } } // o corpo parou longe de onde foi atingido: a poça se abre ali
-      const d = Math.hypot(s.x - l.x, s.z - l.z); if (d > (s.carrier && s.lift > 0.1 ? 2.6 : 0.9)) { this.add(sim.t, s.x + (Math.random() - 0.5) * 0.3, s.z + (Math.random() - 0.5) * 0.3, s.lift > 0.1 ? 0.07 : 0.15 + Math.random() * 0.12, 0, 0.7); l.x = s.x; l.z = s.z; }
+      const q = s.st === "down" ? lugar(s) : s, d = Math.hypot(q.x - l.x, q.z - l.z); if (d > (s.carrier && s.lift > 0.1 ? 2.6 : 0.9)) { this.add(sim.t, q.x + (Math.random() - 0.5) * 0.3, q.z + (Math.random() - 0.5) * 0.3, s.lift > 0.1 || (s.st === "down" && !caido(s)) ? 0.07 : 0.15 + Math.random() * 0.12, 0, 0.7); l.x = q.x; l.z = q.z; } // pinga de onde ele está desenhado
       if (s.st === "down" && !s.stab && Math.random() < 0.3) pulse(s);
     }
   }
@@ -152,9 +154,11 @@ export class Field {
     });
     mats.receiveShadow = true; mats.computeBoundingSphere(); this.group.add(mats);
   }
-  update(alpha: number, vis: Float32Array) {
+  /** `carga`: quem diz onde está a padiola enquanto o desenho a leva por conta própria. */
+  update(alpha: number, vis: Float32Array, carga?: Pick<Cargas, "padiola">) {
     let n = 0; const T = this.sim.ter, L = (a: number, b: number) => a + (b - a) * alpha;
     for (const c of this.sim.med) for (const t of c.teams) {
+      const P = carga?.padiola(t); if (P) { this.e.set(P.arfa, P.f, 0); this.im.setMatrixAt(n++, this.m.compose(this.v.set(P.x, P.y, P.z), this.q.setFromEuler(this.e), this.s.setScalar(P.visivel ? 1 : 0))); continue; }
       const { a, b } = t, ax = L(a.px, a.x), az = L(a.pz, a.z), bx = L(b.px, b.x), bz = L(b.pz, b.z), ya = T.at(ax, az), yb = T.at(bx, bz), w = t.w, on = vis[a.id] > 0.4 && t.st !== "wait";
       const d = Math.hypot(ax - bx, az - bz) || 1, h = t.st === "load" ? 0.1 : t.st === "hide" ? 0.12 : t.st === "carry" && w ? Math.max(0.1, w.lift) : 0.7;
       this.e.set(-Math.atan2(ya - yb, d), Math.atan2(ax - bx, az - bz), 0); this.im.setMatrixAt(n++, this.m.compose(this.v.set((ax + bx) / 2, (ya + yb) / 2 + h, (az + bz) / 2), this.q.setFromEuler(this.e), this.s.setScalar(on ? 1 : 0)));

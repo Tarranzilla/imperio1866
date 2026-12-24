@@ -27,7 +27,7 @@ export class Supply {
   }
   private slot(runner: boolean) { const L = this.c.men.filter((m) => m.runner === runner); return L.find((m) => m.st === "gone") ?? L.find((m) => m.st === "dead"); }
   private enlist(s: Soldier, q: { x: number; z: number }) {
-    if (s.st === "gone" && s.gib) this.sim.recruta(s); this.sim.bury(s); Object.assign(s, { st: "ok", act: "idle", pose: 0, hp: 1, hits: 0, v: 0, crawl: false, stab: false, lift: 0, carrier: null, helper: null, foe: null, hitT: -99, spotT: -99, x: q.x, z: q.z, px: q.x, pz: q.z, gx: q.x, gz: q.z, face: this.depot.face, pface: this.depot.face }); this.version++;
+    if (s.st === "gone" && s.gib) this.sim.recruta(s); this.sim.bury(s); this.sim.retirada.limpa(s); Object.assign(s, { st: "ok", act: "idle", pose: 0, hp: 1, hits: 0, v: 0, crawl: false, stab: false, lift: 0, carrier: null, helper: null, foe: null, hitT: -99, spotT: -99, x: q.x, z: q.z, px: q.x, pz: q.z, gx: q.x, gz: q.z, face: this.depot.face, pface: this.depot.face }); this.version++;
   }
   get handing() { return this.runners.filter((r) => r.s.st === "ok").length; }
   /** Um entregador: tira cartuchos das caixas e leva até a mão de cada soldado. */

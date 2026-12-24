@@ -21,6 +21,7 @@ export const MENTES = [
   ["noticia", "Cada um sabe só o que viu ou ouviu", "O soldado só atira em quem viu ou em quem lhe avisaram, e a companhia age pelo que sabe o capitão. A notícia passa no grito e por mensageiro. À noite há sentinelas. Com a névoa ligada, o mapa marca onde o inimigo foi visto por último."],
   ["planos", "Planos combinados entre companhias", "Dois capitães combinam carregar juntos, ao toque da corneta, ou atirar no mesmo alvo. Um mensageiro leva o recado. O inimigo também ouve a corneta e se firma. A vizinha cobre a companhia desfalcada que recua, e quem precisa pede reforço, padioleiros ou cartuchos. Nas suas companhias, plano e reforço esperam a sua resposta, num cartão com botões."],
   ["boato", "Boatos e pânico", "À noite, um vulto pode virar alarme falso, e quem foge exagera o que viu. Quem ouve perde um pouco de moral, até um oficial ou um homem corajoso desmentir."],
+  ["retirada", "Feridos que voltam de pé", "Quem ainda se aguenta volta curvado, de muleta ou apoiado noutro ferido. Um grande amigo pode largar a linha para levá-lo ao hospital."],
 ] as const;
 export type Cabeca = (typeof MENTES)[number][0];
 /** `falas`: balões com o que os soldados dizem, com a câmera perto. */

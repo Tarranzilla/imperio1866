@@ -24,7 +24,7 @@ export class Prison {
   }
   /** Larga tudo: arma, cavalo, canhão e quem estivesse ajudando. */
   private take(s: Soldier) {
-    if (s.help) { s.help.helper = null; s.help = null; } if (s.helper) { s.helper.help = null; s.helper = null; }
+    this.sim.retirada.limpa(s); if (s.help) { s.help.helper = null; s.help = null; } if (s.helper) { s.helper.help = null; s.helper = null; }
     if (s.horse) { s.horse.by = null; if (s.horse.st !== "dead" && s.horse.st !== "gone") { s.horse.st = "loose"; s.horse.t = 0; } s.horse = null; }
     Object.assign(s, { up: false, gun: null, foe: null, target: null, fin: null, box: null, off: null, carrier: null, lift: 0, crawl: false, act: "idle", pose: 0, low: false, rest: 0, station: -1, v: 0, sup: 0 });
     const used = new Set([...this.list.values()].map((h) => h.seat)); let i = 0; while (used.has(i)) i++; const h: Held = { seat: i, st: "go" }; this.list.set(s, h); return h;

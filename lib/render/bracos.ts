@@ -35,7 +35,7 @@ export class Bracos {
     { const x = g[0] - S[0], y = g[1] - S[1], z = g[2] - S[2], d = Math.hypot(x, y, z); if (d > 0.566) { const q = 0.566 / d; g = [S[0] + x * q, S[1] + y * q, S[2] + z * q]; } }
     if (!a[o + 20]) { a.fill(0, o, o + N); a[o + 20] = a[o + 18] = a[o + 19] = 1; for (let e = 0; e < 3; e++) { a[o + e] = a[o + 12 + e] = g[e]; a[o + 15 + e] = P[e]; } }
     const pulo = preso ? 0 : Math.hypot(g[0] - a[o + 12] - a[o + 22] * dt, g[1] - a[o + 13] - a[o + 23] * dt, g[2] - a[o + 14] - a[o + 24] * dt), falta = Math.hypot(g[0] - a[o], g[1] - a[o + 1], g[2] - a[o + 2]);
-    if (dt > 0 && ((novo && falta > 0.04) || pulo > 0.035)) { for (let e = 0; e < 3; e++) { a[o + 6 + e] = a[o + e]; a[o + 9 + e] = lim(a[o + 3 + e], -1.5, 1.5); } a[o + 18] = 0; a[o + 19] = lim(0.42 + falta * 0.95, 0.45, 1.3) * ritmo; a[o + 21] = macio(0.1, 0.5, Math.abs(g[1] - a[o + 1])); }
+    if (dt > 0 && ((novo && falta > 0.04) || pulo > 0.035)) { for (let e = 0; e < 3; e++) { a[o + 6 + e] = a[o + e]; a[o + 9 + e] = lim(a[o + 3 + e], e === 2 ? -0.25 : -1.5, 1.5); } /* sem embalo para trás: o braço não passa por trás do ombro */ a[o + 18] = 0; a[o + 19] = lim(0.42 + falta * 0.95, 0.45, 1.3) * ritmo; a[o + 21] = macio(0.1, 0.5, Math.abs(g[1] - a[o + 1])); }
     if (dt > 0) for (let e = 0; e < 3; e++) a[o + 22 + e] = lim((g[e] - a[o + 12 + e]) / dt, -2, 2);
     a[o + 12] = g[0]; a[o + 13] = g[1]; a[o + 14] = g[2]; const D = a[o + 19], t = (a[o + 18] = Math.min(D, a[o + 18] + dt)), u = t / D;
     if (u >= 1) { p = [g[0], g[1], g[2]]; this.chegou = 1; }

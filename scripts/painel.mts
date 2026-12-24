@@ -1,6 +1,6 @@
 // Painel de equilíbrio: dezenas de batalhas do computador contra ele mesmo, várias ao mesmo tempo, e um resumo por variante.
 // Uso: npm run painel -- <variante,variante…> [batalhas=40] [primeira semente=100] [ao mesmo tempo=5]
-// Variante: `padrao` (como o jogo sai), `nada` (mentes desligadas) ou partes ligadas com `+`, como `amigos+noticia`.
+// Variante: `padrao` (como o jogo sai), `nada` (mentes desligadas) partes ligadas com `+`, como `amigos+noticia`, ou de fábrica menos uma parte: `padrao,padrao-retirada` compara com e sem a retirada.
 import { fork } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

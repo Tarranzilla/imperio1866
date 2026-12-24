@@ -4,6 +4,8 @@ import { D, DEPOT, GD, GW, HOSPITAL, NC, NW, W, woodDensity, type PropType, type
 
 export const FC = 2, FW = W / FC, FD = D / FC;
 /** Vento fraco de leste para oeste, o mesmo que leva a fumaça. */
+/** A quantos metros das chamas um homem pode ficar parado. */
+const SEGURO = 7;
 export const WIND = { x: -1, z: 0.15 } as const;
 const TALLNESS = { tree: 6, palm: 4.6 } as const;
 export interface Tree {
@@ -37,6 +39,12 @@ export class Wild {
   /** Calor no corpo de quem está em (x, z). Dentro da vala as chamas passam por cima. */
   warmth(x: number, z: number) { const g = this.glow[this.id(x, z)]; return g && this.ter.dig[this.ter.idx(x, z)] < -0.3 ? g * 0.4 : g; }
   get alight() { return this.lit.length > 0; }
+  /** Quanto o fogo ameaça quem fica parado em (x, z): 1 nas chamas, menos quanto mais longe, 0 a `SEGURO` metros delas. O vento o empurra, e do lado para onde sopra ele conta mais perto. */
+  perigo(x: number, z: number) {
+    if (!this.lit.length) return 0; const n = Math.ceil((SEGURO * 1.3) / FC), X = (x / FC) | 0, Z = (z / FC) | 0; let v = 0;
+    for (let b = -n; b <= n; b++) for (let a = -n; a <= n; a++) { const i = X + a, j = Z + b; if (i < 0 || j < 0 || i >= FW || j >= FD || this.glow[j * FW + i] < 0.4) continue; const dx = x - (i * FC + 1), dz = z - (j * FC + 1), d = Math.hypot(dx, dz), w = d > 0.1 ? (dx * WIND.x + dz * WIND.z) / d : 0; v = Math.max(v, 1 - d / (SEGURO * (1 + 0.3 * Math.max(0, w)))); }
+    return v;
+  }
   private shine() {
     const G = this.glow, L = this.lit, set = (X: number, Z: number, v: number) => { if (X < 0 || Z < 0 || X >= FW || Z >= FD) return; const k = Z * FW + X; if (!G[k]) L.push(k); if (v > G[k]) G[k] = v; };
     for (const k of L) G[k] = 0; L.length = 0;

@@ -15,6 +15,12 @@ export class Relevo {
     for (let k = 0; k < NX * NZ; k++) this.avalia(k);
   }
   get count() { return this.on.size; }
+  /** Altura do chão que se vê: a malha fina do ladrilho ligado, triângulo a triângulo; senão, a da simulação. */
+  altura(x: number, z: number) {
+    x = clamp(x, 0, W - 0.001); z = clamp(z, 0, D - 0.001); const m = this.on.get(((z / T) | 0) * NX + ((x / T) | 0)); if (!m) return this.ter.at(x, z);
+    const P = m.geometry.attributes.position.array, X = (x % T) * S, Z = (z % T) * S, i = X | 0, j = Z | 0, u = X - i, v = Z - j, o = (j * N + i) * 3 + 1, b = P[o + 3], c = P[o + N * 3];
+    if (u + v <= 1) { const a = P[o]; return a + (b - a) * u + (c - a) * v; } const d = P[o + N * 3 + 3]; return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+  }
   /** O ladrilho tem terra mexida? */
   private avalia(k: number) { const X = (k % NX) * T, Z = ((k / NX) | 0) * T, q = this.ter; let e = 0; for (let z = Z; z <= Z + T && !e; z++) for (let x = X; x <= X + T; x++) { const i = z * GW + x; if (q.scar[i] > 0.06 || Math.abs(q.dig[i]) > 0.08) { e = 1; break; } } if (e !== this.eleito[k]) { this.eleito[k] = e; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = (k % NX) + a, z = ((k / NX) | 0) + b; if (x >= 0 && z >= 0 && x < NX && z < NZ) this.pede.add(z * NX + x); } } }
   /** O ponto `i` da grade mudou de altura. */

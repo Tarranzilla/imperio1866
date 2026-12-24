@@ -38,7 +38,7 @@ export class Camp {
   get sleeping() { return this.sim.men.filter((s) => s.side === this.side && s.st === "ok" && s.off?.k === "dormir" && s.off.st === "on").length; }
 
   private enlist(p: { x: number; z: number }, cook: boolean) {
-    const s = this.c.men.find((m) => m.cook === cook && m.st === "gone") ?? this.c.men.find((m) => m.cook === cook && m.st === "dead"); if (!s) return null; if (s.st === "gone" && s.gib) this.sim.recruta(s); this.sim.bury(s);
+    const s = this.c.men.find((m) => m.cook === cook && m.st === "gone") ?? this.c.men.find((m) => m.cook === cook && m.st === "dead"); if (!s) return null; if (s.st === "gone" && s.gib) this.sim.recruta(s); this.sim.bury(s); this.sim.retirada.limpa(s);
     Object.assign(s, { st: "ok", act: "idle", pose: 0, hp: 1, hits: 0, v: 0, crawl: false, stab: false, lift: 0, carrier: null, helper: null, foe: null, gib: 0, burn: 0, char: 0, hurt: 0, hitT: -99, spotT: -99, x: p.x, z: p.z, px: p.x, pz: p.z, gx: p.x, gz: p.z }); return s;
   }
   /** Mais um cozinheiro, na cozinha que tem menos. */

@@ -1,0 +1,10 @@
+// Batalha de verdade: quem leva um ferido no ombro, ou volta apoiado noutro, abraça-o mesmo, e o arrasto não o prende.
+import { abre, batalha } from "./apoio/desenho.mjs";
+const M: any = await abre(), R: Record<string, { n: number; ab: number; preso: number; amigo: boolean }> = {};
+await batalha(M, { seed: 5, t0: 160, T: 16, fps: 30, vel: 1, soma: 1e9, cada: ({ S, V }: any) => { for (const s of S.men) { const amigo = s.anda === 2 && s.helper?.act === "ampara", o = amigo ? s.helper : s.par && s.lado ? s.par : null; if (!o || s.st !== "down" || s.pose === 2) continue; const e = (R[s.id + " e " + o.id] ??= { n: 0, ab: 0, preso: 0, amigo }), q = V.re.amparo.estado(s.id); e.n++; if (q?.com === o.id && q.ab >= 1) e.ab++; if (V.re.carga.mexe(o.id)) e.preso++; } } } as any);
+let mal = 0; const diz = (ok: boolean, t: string) => { if (!ok) mal++; console.log((ok ? "ok    " : "FALHA ") + t); }, L = Object.entries(R).filter(([, e]) => e.n > 180);
+diz(L.some(([, e]) => e.amigo), `há amigo são levando ferido (${L.length} pares seguidos por mais de 6 s)`); for (const [i, e] of L) { diz(e.preso === 0, `${i}: o arrasto não o prende (${e.preso} de ${e.n})`); diz(e.ab > 0, `${i}: abraçados em ${e.ab} de ${e.n} quadros`); }
+// Some da vista e volta: o corpo reaparece inteiro, com os pés debaixo dele.
+let pior = 0, vistos = 0, volta = 1e9; await batalha(M, { seed: 5, t0: 165, T: 8, fps: 30, vel: 1, soma: 1e9, cada: ({ S, V, n }: any) => { if (n === 60) { for (let k = 0; k < 400; k++) { S.step(); S.events.length = 0; } volta = S.t; } if (S.t < volta + 2.2) return; for (const s of S.men) { const F = V.re.amparo.F.get(s.id); if (!s.anda || s.pose === 2 || !F || F.modo !== "anda" || F.com?.monta > 0 /* às costas do outro */) continue; vistos++; const p = F.g.p; for (const j of [M.rag.J.ftL, M.rag.J.ftR]) pior = Math.max(pior, Math.hypot(F.E.P.x[j === M.rag.J.ftL ? 0 : 3] - p[0], F.E.P.x[j === M.rag.J.ftL ? 2 : 5] - p[2])); } } } as any);
+diz(vistos > 100 && pior < 1.3, `20 s fora da vista: pés a no máximo ${pior.toFixed(2)} m da bacia, em ${vistos} medidas`);
+console.log(mal ? mal + " falhas" : "tudo dentro do limite"); process.exit(mal ? 1 : 0);

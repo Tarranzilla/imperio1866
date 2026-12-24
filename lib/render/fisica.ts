@@ -92,6 +92,7 @@ export class Articulado {
   /** Corpos em movimento por perto, atualizados por quem os conhece. */ estorvos: Estorvo[] = [];
   /** Por quanto tempo os músculos ainda seguram a pose, em segundos. */ span = 0.4; /** Quanto cada dobradiça reage a dobrar além da postura neutra, em rad/s² por radiano: evita canela dobrada no ar de quem cai de bruços. */ estica: number[] | null = null; private born = 0; private nasceu = false; private touch = 0; protected calm = 0; protected was: Float32Array; private keep: V[] = []; private bent: number[] = []; /** Contato de cada ponto, e depois de cada toco: altura e normal do chão, quanto foi empurrado, e onde o chão foi lido. */ protected c: Float32Array; private leve: Float32Array; /** Força dos músculos imposta de fora, de 0 a 1; negativa: cedem sozinhos com o tempo. */ forca = -1;
   /** Parte do peso que cada ponto sente; nulo: segue as pernas do esqueleto. */ protected peso: Float32Array | null = null; /** Atrito de cada ponto, no lugar do comum. */ protected agarra: Float32Array | null = null; /** Quanto cada ligação está longe da medida certa; quem herda a pose de uma animação a desfaz aos poucos. */ protected sobra: Float32Array | null = null;
+  /** Corpo de um vivo: não congela e não vira relevo. */ vivo = false; /** Quantos pontos estão presos. */ protected presos = 0; /** Quem prende pontos os repõe aqui, a cada volta da solução. */ protected segura() {}
   constructor(S: Esqueleto, k: number) {
     this.S = S; this.k = k; this.p = new Float32Array(S.n * 3); this.o = new Float32Array(S.n * 3); this.h = H / (S.partes ?? 1); this.c = new Float32Array((S.n + (S.tocos?.length ?? 0)) * 7); this.was = new Float32Array(S.bolas.length + S.dobras.length); this.leve = new Float32Array(S.n); for (const j of S.leves ?? []) this.leve[j] = 1;
     if (near.length < S.pares.length) { near = new Int32Array(S.pares.length); gap = new Float64Array(S.pares.length); }
@@ -105,6 +106,7 @@ export class Articulado {
   get grip() { if (this.forca >= 0) return this.forca; const u = 1 - (this.age - this.born) / this.span; return u <= 0 ? 0 : u * u * (3 - 2 * Math.min(1, u)); }
   /** Muda a pose que os músculos procuram: `q` são os pontos dela, em qualquer lugar do mundo, porque só os ângulos contam. */
   mira(q: Float32Array) { if (!this.nasceu) this.nasce(); const p = this.p, w = this.was.slice(); this.p = q; this.joints(0); this.p = p; this.was.set(w); }
+  /** As juntas foram postas por fora: os limites partem outra vez de como elas estão. */ renasce() { this.nasceu = false; }
   private nasce() { this.nasceu = true; this.born = this.age; this.joints(0); }
   /** Chamado antes de cada conta, para quem tem músculos ou mais o que decidir; `n`: qual delas, no passo. */ protected ritmo(_n: number) {}
   /** Amortecimento a mais por passo; `caiu`: o tronco já tocou o chão. */ protected arrasto(caiu: boolean) { return caiu ? Math.min(0.07, Math.max(0, this.age - 1) * 0.03) : 0; }
@@ -113,8 +115,11 @@ export class Articulado {
     this.acc = Math.min(this.acc + dt, H * 10); while (this.acc >= H && !this.still) { this.acc -= H; this.step(at, pile); }
     if (this.still && !pile.has(this.tag)) pile.add(this.tag, this.p, this.k, this.S.relevo);
   }
+  /** Quantas contas `dt` vai pedir agora. */ passos(dt: number) { return Math.floor(Math.min(this.acc + dt, H * 10) / H); }
   /** Devolve os comprimentos a uma pose misturada de duas, parada onde está. */
   arruma(n = 6) { const { p, k, S } = this, W = S.cede; for (let e = 0; e < n; e++) for (const [a, b, len, kind] of S.elos) { if (kind) continue; const i = a * 3, q = b * 3, x = p[q] - p[i], y = p[q + 1] - p[i + 1], z = p[q + 2] - p[i + 2], d = hyp(x, y, z) || 1e-4, f = (d - len * k) / d / (W[a] + W[b]), u = f * W[a], v = f * W[b]; p[i] += x * u; p[i + 1] += y * u; p[i + 2] += z * u; p[q] -= x * v; p[q + 1] -= y * v; p[q + 2] -= z * v; } this.o.set(p); }
+  /** Numa pose misturada: traz de volta as juntas que passaram do limite e tira cada parte de dentro das outras, aos poucos. Depois, `arruma`. */
+  separa(n = 2) { this.o.set(this.p); this.joints(2); this.sweep(0); for (let i = 0; i < n; i++) this.apart(); }
   /** Resolve a queda de uma vez, quando não há tempo ou motivo para mostrá-la. */
   settle(at: Chao, pile: Pile) { for (let n = 0; n < 240 && !this.still; n++) this.step(at, pile); this.still = true; if (!pile.has(this.tag)) pile.add(this.tag, this.p, this.k, this.S.relevo); }
 
@@ -147,7 +152,7 @@ export class Articulado {
         const wa = W[a], wb = W[b], f = (d - L) / d / (wa + wb) * (kind ? 0.5 : 1); // o tronco pesa mais que os membros
         p[i] += dx * f * wa; p[i + 1] += dy * f * wa; p[i + 2] += dz * f * wa; p[q] -= dx * f * wb; p[q + 1] -= dy * f * wb; p[q + 2] -= dz * f * wb;
       }
-      if (this.estorvos.length) this.desvia();
+      if (this.estorvos.length) this.desvia(); if (this.presos) this.segura();
       for (let j = 0; j < NJ; j++) { const a = j * 3, b = j * 7; if (c[b] < -1e8) continue; const d = (p[a] - c[b + 5]) * c[b + 1] + (p[a + 1] - c[b]) * c[b + 2] + (p[a + 2] - c[b + 6]) * c[b + 3]; if (d < 0) { p[a] -= c[b + 1] * d; p[a + 1] -= c[b + 2] * d; p[a + 2] -= c[b + 3] * d; c[b + 4] -= d; } }
       for (let t = 0; t < T.length; t++) { const b = (NJ + t) * 7; if (c[b] < -1e8) continue; const X = c[b + 1], Y = c[b + 2], Z = c[b + 3], e0 = ti[t], e1 = ti[t + 1]; let d = -c[b + 5] * X - c[b] * Y - c[b + 6] * Z; for (let e = e0; e < e1; e++) { const a = tj[e] * 3; d += (p[a] * X + p[a + 1] * Y + p[a + 2] * Z) * tw[e]; } if (d >= 0) continue; c[b + 4] -= d; for (let e = e0; e < e1; e++) { const j = tj[e], a = j * 3, f = (-d / ts[t]) * tw[e] * W[j]; p[a] += X * f; p[a + 1] += Y * f; p[a + 2] += Z * f; } }
     }

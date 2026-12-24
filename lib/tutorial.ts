@@ -7,7 +7,7 @@ import { D } from "./sim/terrain";
 import type { Company } from "./sim/types";
 
 type Mem = Record<string, number>;
-export interface Lesson { name: string; text: string[]; goals: { t: string; ok: (g: Game, m: Mem) => boolean }[]; start?: (g: Game, m: Mem) => void; night?: boolean }
+export interface Lesson { name: string; text: string[]; goals: { t: string; ok: (g: Game, m: Mem) => boolean }[]; start?: (g: Game, m: Mem) => void; night?: boolean; /** Só as padiolas buscam: a lição é sobre elas. */ padiola?: boolean }
 
 /** Esvazia o campo inimigo e tira os comandantes e o fim de jogo: aqui só acontece o que a lição pede. */
 export function prepare(S: Sim) { S.mode = "treino"; S.commanders.length = 0; for (const s of S.men) if (s.side === 1) s.st = "gone"; for (const g of S.art.guns) { S.art.cease(g); if (g.side) g.crew.forEach((s) => (s.gun = null)); } }
@@ -65,7 +65,7 @@ export const LESSONS: Lesson[] = [
   { name: "Moral", text: ["O quadro à esquerda mostra a moral e o que pesa nela: baixas, fogo, cerco, falta de capitão. Abaixo de certo ponto, os homens fogem.", "Esta companhia acaba de perder a cabeça. Escolha-a e aperte [Y]: o capitão fica de pé e chama quem foge por perto. Se o capitão cai, um sargento assume em 20 s."],
     start: (g, m) => { const c = pick(g); m.c = c.id; g.sim.cos.forEach((q) => { q.rallyN = 0; q.rallyT = -99; }); panic(c); g.sel.clear(); g.look(c.cx, c.cz); },
     goals: [{ t: "Reagrupe com Y", ok: (g, m) => { if (mine(g).some((c) => c.rallyT > g.sim.t)) return true; const c = g.sim.cos[m.c]; if (c.active && !c.routing && c.men.every((s) => s.st !== "rout" && !s.away)) panic(c); return false; } }, { t: "Espere os fugitivos voltarem", ok: (g) => mine(g).some((c) => c.rallyT > 0) && g.sim.cos.every((c) => c.side === 1 || c.routing === 0) }] },
-  { name: "Feridos", text: ["Padioleiros buscam os caídos sozinhos e levam ao hospital. Quem se recupera volta à companhia, com faixas. Alguns feridos rastejam para a retaguarda por conta própria.", "[5] escolhe o Corpo de Saúde. Com ele escolhido, o botão direito marca um posto avançado: as equipes esperam ali, mais perto da luta."],
+  { name: "Feridos", padiola: true, text: ["Padioleiros buscam os caídos sozinhos e levam ao hospital. Quem se recupera volta à companhia, com faixas. Alguns feridos rastejam para a retaguarda por conta própria.", "[5] escolhe o Corpo de Saúde. Com ele escolhido, o botão direito marca um posto avançado: as equipes esperam ali, mais perto da luta."],
     start: (g) => { const c = pick(g), S = g.sim; c.men.filter((s) => s.st === "ok" && s.rank === 0).slice(0, 4).forEach((s, i) => { Object.assign(s, { st: "down", hp: 0.1, hurt: 8, pose: 2, act: "idle", v: 0, crawl: i === 0, bleed: 400, stab: false, hitT: S.t, foe: null, target: null }); }); S.med[0].clearPost(); g.look(c.cx, c.cz); },
     goals: [{ t: "Escolha o Corpo de Saúde", ok: (g) => g.medSel }, { t: "Marque um posto avançado", ok: (g) => !!g.sim.med[0].post }, { t: "Espere um ferido chegar ao hospital", ok: (g, m) => { const n = g.sim.med[0].inBed; m.max = Math.max(m.max ?? 0, n); return m.max > 0; } }] },
   { name: "Canhões", text: ["[O] escolhe os seus canhões. Botão direito marca o alvo; [X] deixa atirar à vontade, [C] cessa e [Z] move. De longe vai granada; de perto, metralha.", "Faltam serventes num deles: [I] manda vir gente da retaguarda. Canhão sem guarnição fica abandonado, e os do inimigo podem ser tomados: clique num canhão inimigo vazio e mande a companhia mais próxima.", "[V] marca uma área: clique no centro ou arraste para dar o tamanho. O canhão só atira ali dentro, mesmo sem ver ninguém."],
@@ -86,13 +86,13 @@ export const LESSONS: Lesson[] = [
 ];
 
 export class Tutorial {
-  i = -1; done: boolean[] = []; private m: Mem = {}; private g: Game;
+  i = -1; done: boolean[] = []; private m: Mem = {}; private g: Game; private volta: boolean | null = null;
   constructor(g: Game) { this.g = g; this.go(0); }
   get lesson() { return LESSONS[this.i]; }
   get all() { return this.done.every(Boolean); }
   get last() { return this.i === LESSONS.length - 1; }
   go(i: number) {
-    const g = this.g, S = g.sim; this.i = Math.max(0, Math.min(LESSONS.length - 1, i)); for (const s of S.men) if (s.side === 1 && !s.medic && s.st !== "dead") s.st = "gone"; // recolhe os inimigos da lição anterior
+    const g = this.g, S = g.sim, M = S.mente.on; this.i = Math.max(0, Math.min(LESSONS.length - 1, i)); if (this.volta !== null) { M.retirada = this.volta; this.volta = null; } if (this.lesson.padiola) { this.volta = M.retirada; M.retirada = false; } for (const s of S.men) if (s.side === 1 && !s.medic && s.st !== "dead") s.st = "gone"; // recolhe os inimigos da lição anterior
     for (const s of S.men) if (s.side === 0 && s.st === "ok") { s.ammo = Math.max(s.ammo, 15); s.mor = Math.max(s.mor, 70); s.fat = Math.min(s.fat, 0.2); }
     for (const c of S.cos) if (c.side === 1) c.active = 0; else if (c.order.k === "attack" || c.order.k === "charge") S.order(c, "hold", c.cx, Math.min(D - 8, c.cz), {});
     g.paused = false; g.armed = null; this.m = { t: S.t }; this.done = this.lesson.goals.map(() => false); S.living = S.dayOn = !!this.lesson.night; S.hourLen = 60; if (!S.living) { S.hour = 11 + 55 / 60; for (const c of S.cos) if (c.side === 0) { c.watch = "turnos"; S.camp[0].recall(c); } for (const s of S.men) if (s.side === 0) { s.sleep = Math.max(s.sleep, 0.8); s.food = Math.max(s.food, 0.8); } } this.lesson.start?.(g, this.m); this.m.t = S.t - 0.001; g.version++;

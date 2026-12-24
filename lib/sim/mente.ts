@@ -7,9 +7,9 @@ import { Planos } from "./planos.ts";
 import type { Sim } from "./sim.ts";
 import type { Soldier } from "./types.ts";
 
-export type Parte = "gente" | "amigos" | "noticia" | "planos" | "boato";
+export type Parte = "gente" | "amigos" | "noticia" | "planos" | "boato" | "retirada";
 /** Como o jogo sai de fábrica. O jogador pode desligar cada uma nas opções, menos `gente`, que não muda a batalha. */
-export const PARTES: Record<Parte, boolean> = { gente: true, amigos: true, noticia: true, planos: true, boato: true };
+export const PARTES: Record<Parte, boolean> = { gente: true, amigos: true, noticia: true, planos: true, boato: true, retirada: true };
 
 export class Mente {
   sim: Sim; /** Muda de partida para partida: sem ele, sorteios por companhia cairiam sempre na mesma hora. */ sal: number; on: Record<Parte, boolean> = { ...PARTES }; gente: Gente; noticia: Noticia; planos: Planos; boato: Boato;
@@ -45,7 +45,7 @@ export class Mente {
     // ao lado dos amigos, mais firme; longe deles, menos. A conta é em volta da média do lado: ninguém ganha moral de graça
     let v = 0; for (let k = 0; k < p.amigos.length; k++) { const a = S.men[p.amigos[k]]; if (a.st === "ok" && Math.hypot(a.x - m.x, a.z - m.z) < 8) { v += p.laco[k] * (0.7 + 0.5 * a.brave); if (m.c.cd > 170 && m.v < 0.3) G.aproxima(m, a, 0.00015); } }
     const M = this.media; M[m.side] += (v - M[m.side]) * 0.002; const q = this.caixa[m.side] * 0.004; this.caixa[m.side] -= q; m.mor += (v - M[m.side]) * 0.22 - q;
-    if (!m.help && !m.foe) { this.partilha(m); this.acode(m); } else if (m.help && m.sup > 0.15) { let n = 0; S.near(m.x, m.z, 12, (o) => { if (o !== m && o.side === m.side && o.st === "ok" && !o.medic && o.act === "aim") n++; }); if (n > 1) { m.sup = Math.max(0, m.sup - 0.05); this.conta.cobertos++; } } // "me cobre": quem atira por ele deixa-o respirar
+    if (!m.help && !m.foe) { this.partilha(m); if (!this.sim.retirada.chama(m)) this.acode(m); } else if (m.help && m.sup > 0.15) { let n = 0; S.near(m.x, m.z, 12, (o) => { if (o !== m && o.side === m.side && o.st === "ok" && !o.medic && o.act === "aim") n++; }); if (n > 1) { m.sup = Math.max(0, m.sup - 0.05); this.conta.cobertos++; } } // "me cobre": quem atira por ele deixa-o respirar
     if ((t * 2 | 0) % 2 === 0) G.espia(m);
   }
   /** Patrona quase vazia: pede ao vizinho, que divide o que tem. */
@@ -57,7 +57,7 @@ export class Mente {
   /** Amigo caído chama: vai buscá-lo mesmo quem não iria por um desconhecido, se o fogo deixa. */
   private acode(m: Soldier) {
     const S = this.sim, c = m.c; if (m.rank || m.up || m.off || m.box || m.fin || m.gun || m.sup > 0.5 || m.brave < 0.22 || c.band || c.moving || c.cd < 18 || c.order.k === "charge") return; const p = this.gente.de(m);
-    for (let k = 0; k < p.amigos.length; k++) { const a = S.men[p.amigos[k]]; if (a.st !== "down" || a.helper || a.carrier || a.stab || Math.hypot(a.x - m.x, a.z - m.z) > 20 || sorte(m.name, this.passo, 91) > 0.25 + 0.4 * p.laco[k]) continue; if (c.men.filter((q) => q.help).length >= 3) return; m.help = a; a.helper = m; m.act = "idle"; m.rest = 0; this.conta.socorros++; return; }
+    for (let k = 0; k < p.amigos.length; k++) { const a = S.men[p.amigos[k]]; if (a.st !== "down" || a.helper || a.carrier || a.stab || a.anda || Math.hypot(a.x - m.x, a.z - m.z) > 20 || sorte(m.name, this.passo, 91) > 0.25 + 0.4 * p.laco[k]) continue; if (c.men.filter((q) => q.help).length >= 3) return; m.help = a; a.helper = m; m.act = "idle"; m.rest = 0; this.conta.socorros++; return; }
   }
   /** Ferimento estancado por um companheiro. */
   tratou(m: Soldier, h: Soldier) { this.gente.anota(m, "socorreu", h); this.gente.anota(h, "socorrido", m); this.gente.aproxima(m, h, 0.3); }
