@@ -3,7 +3,7 @@
 import { sorte, type Caso, type Pessoa, type Quem } from "./gente.ts";
 import type { Mente } from "./mente.ts";
 import { art } from "./planos.ts";
-import { clamp } from "./rng.ts";
+import { clamp, hypot } from "./rng.ts";
 import type { Side, Soldier } from "./types.ts";
 
 export type Feito = "salvou" | "mira" | "ferro" | "vidas" | "vista" | "firme";
@@ -40,7 +40,7 @@ export class Vida {
     const t = this.M.sim.t, i = s.id, luta = s.act === "melee"; if (s.sup > 0.05 || luta) this.aprende(s, 0.003 * Math.min(1, s.sup * 1.5 + (luta ? 0.6 : 0)));
     if (luta) this.briga[i] = t; else if (this.briga[i] >= 0 && !s.foe && t - this.briga[i] > 6) { this.briga[i] = -1; this.aprende(s, 0.12); this.M.gente.anota(s, "baioneta"); }
     // a conta é em volta da média do lado, como a dos amigos: ninguém ganha moral de graça
-    const d = s.side, L = this.nomes[d]; if (!L.length && !this.caixa[d]) return; let w = 0; for (const o of L) if (o !== s && o.st === "ok" && !o.off && Math.hypot(o.x - s.x, o.z - s.z) < PERTO) { w = 1; break; }
+    const d = s.side, L = this.nomes[d]; if (!L.length && !this.caixa[d]) return; let w = 0; for (const o of L) if (o !== s && o.st === "ok" && !o.off && hypot(o.x - s.x, o.z - s.z) < PERTO) { w = 1; break; }
     this.media[d] += (w - this.media[d]) * 0.002; const q = this.caixa[d] * 0.004; this.caixa[d] -= q; s.mor += (w - this.media[d]) * 0.12 - q;
   }
   /** Quanto mais sabe, menos falta aprender. */
@@ -54,7 +54,7 @@ export class Vida {
   /** Caiu `t`, pela mão de `by`. */
   caiu(t: Soldier, by: Soldier | null, steel: boolean) {
     if (!this.on) return; this.briga[t.id] = -1; if (by && by.side !== t.side && !by.gun && !by.gunner && !by.medic) this.soma(by, steel ? "ferro" : "mira");
-    const p = this.M.gente.de(t); if (!this.nomes[t.side].includes(t)) return; const S = this.M.sim, c = t.c; for (const o of c.men) if (o !== t && o.st === "ok" && Math.hypot(o.x - t.x, o.z - t.z) < 30) { const v = 5 * this.susto(o); o.mor -= v; this.caixa[t.side] -= v; }
+    const p = this.M.gente.de(t); if (!this.nomes[t.side].includes(t)) return; const S = this.M.sim, c = t.c; for (const o of c.men) if (o !== t && o.st === "ok" && hypot(o.x - t.x, o.z - t.z) < 30) { const v = 5 * this.susto(o); o.mor -= v; this.caixa[t.side] -= v; }
     if (t.st === "dead") this.muda(t); else S.msg(t.side, `Cai ferido “${p.apelido}”, d${art(c)} ${c.name} do ${c.b.short}`, t.x, t.z);
   }
   /** Mudou de estado: quem morreu, rendeu-se ou deixou o campo sai da lista, seja como for que aconteceu. */

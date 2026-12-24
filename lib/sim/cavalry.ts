@@ -1,6 +1,6 @@
 // Cavalaria: cada cavaleiro tem o seu cavalo, que leva tiro, derruba, foge e pode ser apanhado de novo.
 // Lança e sabre no choque a cavalo; a clavina só se usa a pé. Depois da carga, o esquadrão volta e se recompõe.
-import { angDiff, clamp } from "./rng.ts";
+import { angDiff, clamp, hypot } from "./rng.ts";
 import { D, W } from "./terrain.ts";
 import type { Sim } from "./sim.ts";
 import type { Company, Horse, Soldier } from "./types.ts";
@@ -31,8 +31,8 @@ export class Cavalry {
   /** Quem perdeu a montaria vai ao próprio cavalo ou apanha um solto. */
   fetch(s: Soldier): boolean {
     let h = s.horse; if (h && h.st !== "tied" && h.st !== "loose") h = s.horse = null;
-    if (!h) { let b = 70; for (const q of this.horses) if ((q.st === "loose" || (q.st === "tied" && (!q.by || q.by.st === "dead" || q.by.st === "gone"))) && !this.sim.men.some((m) => m !== s && m.horse === q && m.st === "ok")) { const d = Math.hypot(q.x - s.x, q.z - s.z); if (d < b) { b = d; h = q; } } if (!h) return false; s.horse = h; }
-    s.gx = h.x; s.gz = h.z; s.pace = 3.4; s.pose = 0; s.act = "idle"; if (Math.hypot(h.x - s.x, h.z - s.z) < 1.7) { this.seat(s, h); s.gx = s.x; s.gz = s.z; } return true;
+    if (!h) { let b = 70; for (const q of this.horses) if ((q.st === "loose" || (q.st === "tied" && (!q.by || q.by.st === "dead" || q.by.st === "gone"))) && !this.sim.men.some((m) => m !== s && m.horse === q && m.st === "ok")) { const d = hypot(q.x - s.x, q.z - s.z); if (d < b) { b = d; h = q; } } if (!h) return false; s.horse = h; }
+    s.gx = h.x; s.gz = h.z; s.pace = 3.4; s.pose = 0; s.act = "idle"; if (hypot(h.x - s.x, h.z - s.z) < 1.7) { this.seat(s, h); s.gx = s.x; s.gz = s.z; } return true;
   }
   /** Tiro, baioneta ou estilhaço no cavalo. Morto, joga o cavaleiro no chão. */
   hurt(s: Soldier, v: number) {
@@ -42,14 +42,14 @@ export class Cavalry {
   }
   /** Lugar do cavaleiro na formação. */
   sit(s: Soldier) {
-    const c = s.c, [x, z] = this.sim.slot(s), lag = Math.hypot(x - s.x, z - s.z), rush = c.order.k === "retreat" || c.order.k === "attack" || c.sup > 0.25; s.pose = 0; s.low = false; s.act = "idle"; s.target = null; s.gx = x; s.gz = z; s.cvx = NaN;
+    const c = s.c, [x, z] = this.sim.slot(s), lag = hypot(x - s.x, z - s.z), rush = c.order.k === "retreat" || c.order.k === "attack" || c.sup > 0.25; s.pose = 0; s.low = false; s.act = "idle"; s.target = null; s.gx = x; s.gz = z; s.cvx = NaN;
     s.pace = c.moving ? (rush ? 3 : 1.8) + Math.min(0.5, lag * 0.05) : lag > 8 ? 2.2 : 1.1;
   }
   /** Quantos, ao redor do alvo, estão de pé e de frente: baioneta cerrada que o cavalo recusa. */
   private wall(f: Soldier, s: Soldier) { const a = Math.atan2(s.x - f.x, s.z - f.z); let n = 0; this.sim.near(f.x, f.z, 3.4, (o) => { if (o.side === f.side && o.st === "ok" && !o.medic && o.pose < 2 && o.sup < 0.6 && !o.up && Math.abs(angDiff(o.face, a)) < 1.1) n++; }); return n; }
   /** Golpe a cavalo. Verdadeiro: parou para lutar; falso: segue galopando. */
   strike(s: Soldier, dt: number): boolean {
-    const S = this.sim, f = s.foe!, d = Math.hypot(f.x - s.x, f.z - s.z), r = S.rng; s.meleeT -= dt; if (d > 2.6) return false; const ditch = S.ter.dig[S.ter.idx(f.x, f.z)] < -0.4;
+    const S = this.sim, f = s.foe!, d = hypot(f.x - s.x, f.z - s.z), r = S.rng; s.meleeT -= dt; if (d > 2.6) return false; const ditch = S.ter.dig[S.ter.idx(f.x, f.z)] < -0.4;
     if (s.v > 4.2) { // de passagem, com todo o peso
       if (s.meleeT > 0) return false; s.meleeT = 0.7; const w = this.wall(f, s), firm = w >= 4, back = Math.abs(angDiff(f.face, Math.atan2(s.x - f.x, s.z - f.z))) > 1.7; S.events.push({ k: "clash", x: s.x, z: s.z });
       let p = (f.up ? 0.3 : firm ? 0.2 : 0.7) * (0.75 + 0.25 * s.skill) * (1 - s.fat * 0.3); if (back || f.st === "rout") p += 0.18; if (ditch) p *= 0.35;
@@ -73,8 +73,8 @@ export class Cavalry {
       }
       if (h.st === "tied") { h.v = 0; if (s && (s.st === "dead" || s.st === "gone" || s.st === "evac")) h.by = null; if (S.wild.alight && S.wild.warmth(h.x, h.z) > 0.2) { h.st = "loose"; h.t = 0; } continue; }
       // solto: dispara assustado para a retaguarda e lá fica pastando
-      h.t += dt; if (S.men.some((m) => m.horse === h && m.st === "ok" && Math.hypot(m.x - h.x, m.z - h.z) < 12)) { h.v *= 1 - dt * 4; continue; }
-      const z = D - 34 - h.seed * 22, gx = clamp(h.x + (h.seed - 0.5) * 60, 12, W - 12), dz = z - h.z, L = Math.hypot(gx - h.x, dz); let hot = 0; if (S.wild.alight) hot = S.wild.warmth(h.x, h.z);
+      h.t += dt; if (S.men.some((m) => m.horse === h && m.st === "ok" && hypot(m.x - h.x, m.z - h.z) < 12)) { h.v *= 1 - dt * 4; continue; }
+      const z = D - 34 - h.seed * 22, gx = clamp(h.x + (h.seed - 0.5) * 60, 12, W - 12), dz = z - h.z, L = hypot(gx - h.x, dz); let hot = 0; if (S.wild.alight) hot = S.wild.warmth(h.x, h.z);
       const go = dz > 6 || h.t < 5 || hot > 0.1, sp = go ? (h.t < 12 ? 7.5 : 3.2) * Math.max(0.4, T.speedAt(h.x, h.z)) : 0; h.v += (sp - h.v) * Math.min(1, dt * 1.5); if (h.v < 0.05) { h.v = 0; continue; }
       const a = Math.atan2((gx - h.x) / L + Math.sin(h.t * 0.7 + h.seed * 9) * 0.5, dz / L); h.face += clamp(angDiff(h.face, a), -2 * dt, 2 * dt); const nx = h.x + Math.sin(h.face) * h.v * dt, nz = h.z + Math.cos(h.face) * h.v * dt; if (T.cov[T.idx(nx, nz)] > 0.7) h.face += dt * 3 * (h.seed < 0.5 ? 1 : -1); h.x = clamp(nx, 2, W - 2); h.z = clamp(nz, 2, D - 2);
     }

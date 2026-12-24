@@ -1,5 +1,6 @@
 // Boato e pânico: o vulto que vira alarme na noite e o exagero de quem foge. Corre pelas mesmas vozes da notícia.
 // Oficial, bandeira, banda e homem corajoso cortam a corrente. O abalo tem teto: um boato assusta uma companhia, nunca a desfaz.
+import { hypot } from "./rng.ts";
 import { sorte } from "./gente.ts";
 import type { Mente } from "./mente.ts";
 import type { Nova } from "./noticia.ts";
@@ -31,7 +32,7 @@ export class Boato {
     // o vulto: de noite, em campo calado, quem vigia vê mais do que há
     if (S.light < 0.35) for (const c of S.cos) { if (!c.active || c.band || c.moving || c.cd < 90 || c.sup > 0.05 || c.active < 6 || S.t - (this.ultimo.get(-9 - c.side) ?? -999) < 70 || sorte(c.id + this.M.sal, t | 0, 31) > 0.0015) continue; const L = c.men.filter((s) => s.st === "ok" && !s.off && s.rank === 0 && !this.firme(s)); if (!L.length) continue; const m = L.sort((a, b) => a.brave - b.brave)[(sorte(c.id + this.M.sal, t | 0, 32) * Math.min(5, L.length)) | 0], a = c.h + (sorte(c.id + this.M.sal, t | 0, 33) - 0.5) * 1.6, d = 45 + 40 * sorte(c.id + this.M.sal, t | 0, 34); this.ultimo.set(-9 - c.side, t); const f = N.boato(m, m.x + Math.sin(a) * d, m.z + Math.cos(a) * d, 20 + ((sorte(c.id + this.M.sal, t | 0, 35) * 6) | 0) * 10); this.alarmes.set(c.id, { c, f, t, falso: false }); this.M.conta.vultos++; this.M.gente.anota(m, "vulto"); S.msg(c.side, `Alarme n${art(c)} ${c.name} do ${c.b.short}: um vulto na noite`, m.x, m.z); }
     // o fugitivo: passa por outra companhia contando mais do que viu
-    for (const s of S.men) { if (s.st !== "rout" || s.medic || (this.conta.get(s.id) ?? -999) > t - 45 || sorte(s.name, t | 0, 41) > 0.35) continue; let o: Soldier | null = null; S.near(s.x, s.z, 8, (p) => { if (!o && p.side === s.side && p.st === "ok" && !p.medic && p.c !== s.c && !p.foe && p.off?.k !== "dormir") o = p; }); if (!o) continue; const q = o as Soldier; this.conta.set(s.id, t); if (S.t - (this.ultimo.get(q.c.id + 100) ?? -999) < 40) continue; this.ultimo.set(q.c.id + 100, t); let n = 0; for (const e of S.known[s.side]) if (Math.hypot(e.x - s.x, e.z - s.z) < 120) n++;
+    for (const s of S.men) { if (s.st !== "rout" || s.medic || (this.conta.get(s.id) ?? -999) > t - 45 || sorte(s.name, t | 0, 41) > 0.35) continue; let o: Soldier | null = null; S.near(s.x, s.z, 8, (p) => { if (!o && p.side === s.side && p.st === "ok" && !p.medic && p.c !== s.c && !p.foe && p.off?.k !== "dormir") o = p; }); if (!o) continue; const q = o as Soldier; this.conta.set(s.id, t); if (S.t - (this.ultimo.get(q.c.id + 100) ?? -999) < 40) continue; this.ultimo.set(q.c.id + 100, t); let n = 0; for (const e of S.known[s.side]) if (hypot(e.x - s.x, e.z - s.z) < 120) n++;
       const f = N.boato(q, s.c.tx || s.x, s.c.tz || s.z, Math.max(30, Math.round((n * (1.8 + 1.4 * sorte(s.name, 7))) / 10) * 10)); this.M.conta.exageros++; this.ouve(q, f, 1); }
   }
 }

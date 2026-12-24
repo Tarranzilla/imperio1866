@@ -1,4 +1,6 @@
 // Prisioneiros: quem se rende larga as armas, marcha até a retaguarda inimiga e senta no cercado.
+import type { Mapa } from "./terrain.ts";
+import { hypot } from "./rng.ts";
 import { Supply } from "./supply.ts";
 import { PEN } from "./terrain.ts";
 import type { Sim } from "./sim.ts";
@@ -10,12 +12,12 @@ interface Held { seat: number; st: "go" | "in" | "sat" }
 
 export class Prison {
   /** Lado que prende. */
-  side: Side; x: number; z: number; gate: { x: number; z: number; flow: Int32Array }; list = new Map<Soldier, Held>(); private sim: Sim;
+  side: Side; x: number; z: number; gate: { x: number; z: number; flow: Mapa }; list = new Map<Soldier, Held>(); private sim: Sim;
   constructor(sim: Sim, side: Side) {
     this.sim = sim; this.side = side; const p = PEN[side], z = p.z + (side ? 1 : -1) * (YARD.d / 2 + 1); this.x = p.x; this.z = p.z; // a entrada fica do lado do campo
-    this.gate = { x: p.x, z, flow: sim.ter.flow(p.x, z, undefined, side) };
+    this.gate = { x: p.x, z, flow: sim.ter.mapa(p.x, z, side) };
   }
-  refresh() { this.gate.flow = this.sim.ter.flow(this.gate.x, this.gate.z, undefined, this.side); }
+  refresh() { this.gate.flow = this.sim.ter.mapa(this.gate.x, this.gate.z, this.side); }
   get inside() { let n = 0; for (const h of this.list.values()) if (h.st !== "go") n++; return n; }
   get coming() { return this.list.size - this.inside; }
   private spot(i: number) {
@@ -34,7 +36,7 @@ export class Prison {
     for (const s of S.men) {
       if (s.st !== "sur" || s.side === this.side) continue; const h = this.list.get(s) ?? this.take(s), p = this.spot(h.seat); s.pace = 1.9;
       if (h.st === "sat") { s.v = 0; s.act = "rest"; s.pose = 1; continue; }
-      if (h.st === "go") { if (Supply.follow(S, s, this.gate as unknown as Box, 12) < 1.6) h.st = "in"; } else { s.gx = p.x; s.gz = p.z; if (Math.hypot(p.x - s.x, p.z - s.z) < 0.5) { h.st = "sat"; s.x = p.x; s.z = p.z; s.face = (this.side ? 0 : Math.PI) + (s.seed - 0.5) * 1.6; continue; } }
+      if (h.st === "go") { if (Supply.follow(S, s, this.gate as unknown as Box, 12) < 1.6) h.st = "in"; } else { s.gx = p.x; s.gz = p.z; if (hypot(p.x - s.x, p.z - s.z) < 0.5) { h.st = "sat"; s.x = p.x; s.z = p.z; s.face = (this.side ? 0 : Math.PI) + (s.seed - 0.5) * 1.6; continue; } }
       s.pose = 0; S.walk(s, dt); s.act = "idle";
     }
   }

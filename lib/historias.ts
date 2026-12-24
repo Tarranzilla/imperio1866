@@ -1,6 +1,7 @@
 // As histórias da batalha: do diário de cada homem saem duas passagens e o destino dele, em frases curtas.
 // Só entra o que aconteceu, com a hora; a escolha procura casos diferentes, dos dois lados.
 import { clock, nameOf } from "./names";
+import { aCoisa } from "./sim/canto";
 import type { Caso, Fato, Pessoa, Quem } from "./sim/gente";
 import { famaDe, type Feito } from "./sim/vida";
 import type { Sim } from "./sim/sim";
@@ -37,6 +38,7 @@ function cenas(p: Pessoa, fim: (q: Quem) => string, capitao: boolean): Cena[] {
   const fama = dos("apelido")[0]; if (fama && p.apelido) poe("fama", 5, fama, `ganhou o apelido de “${p.apelido}”`, `, porque ${famaDe(p)}`); const vet = dos("veterano")[0]; if (vet) poe("veterano", 2, vet, "já era tido por veterano"); const aco = dos("baioneta"); if (aco.length) poe("baioneta", 2.2, aco[0], "saiu vivo da luta corpo a corpo");
   const deuAula = unicos(dos("ensinou")); if (deuAula.length) { const d = deuAula.length === 1 && deuAula[0].o ? fim(deuAula[0].o) : ""; poe("mestre", 2.4 + 0.6 * Math.min(3, deuAula.length - 1), deuAula[0], deuAula.length > 1 ? `ensinou ${deuAula.length} recrutas: ${lista(deuAula.slice(0, 3).map(quem))}` : `ensinou o recruta ${quem(deuAula[0])}`, d ? `, que ${d}` : "", deuAula.map((q) => q.o), deuAula.length === 1); } const licao = dos("aprendeu")[0]; if (licao) poe("mestre", 2, licao, `aprendeu com o veterano ${quem(licao)}`, "", [licao.o]);
   const ran = dos("cozinhou"); if (ran.length) poe("oficio", 2.2, ran[0], "fez o rancho da companhia na fogueira"); const toc = dos("tocou"); if (toc.length) poe("oficio", 2.2, toc[0], `tocou ${p.side ? "flauta" : "pandeiro"} para os companheiros`);
+  const lem = dos("lembrou")[0]; if (lem) poe("lembranca", 4.2, lem, `guardou ${lem.que ? aCoisa(lem.que) : "uma lembrança"} de ${quem(lem)}`, "", [lem.o]);
   const rec = dos("recado")[0]; if (rec) poe("recado", 2.5, rec, `levou um recado do capitão a outra companhia`); const avi = dos("avisou")[0]; if (avi) poe("recado", 2, avi, "viu o inimigo antes dos outros e deu o alarme"); const vul = dos("vulto")[0]; if (vul) poe("boato", 3, vul, "jurou ter visto um vulto na noite"); const cor = dos("cortou")[0]; if (cor) poe("boato", 2.8, cor, "desmentiu um boato e acalmou os companheiros");
   const esp = dos("espiou")[0]; if (esp) poe("passeio", 0.9, esp, "saiu sozinho para olhar os arredores"); const rasp = dos("raspao")[0]; if (rasp) poe("ferida", 1.2, rasp, "foi atingido de raspão");
   return L;

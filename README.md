@@ -88,6 +88,9 @@ A capa mostra primeiro a foto (`public/inicio/capa.webp`) e depois a mesma cena 
     node scripts/cavalo-test.mts  # andaduras: ordem das patas, casco que não escorrega, curva, custo por quadro
     node scripts/tombo-test.mts   # queda do cavalo e do cavaleiro: tempos, juntas, valas, pilha, estouro
     node scripts/homes-test.mts   # trincheira que se mobilia, convívio e lugares de dormir
+    node scripts/comodo-test.mts  # salas cavadas atrás da vala: contorno, caminho e obra
+    node scripts/canto-test.mts   # recantos da turma: coisas no chão, uso, luto, e nada muda com a opção desligada
+    node scripts/longe-test.mts   # quem sai de campo some do desenho, e volta no lugar e na pose quando a câmera vira
     node scripts/medic-test.mts   # médicos sob fogo, recusas e abrigo, e a construção numa partida real
     node scripts/ruin-test.mts    # peças sob canhão e fogo, e o voo dos destroços
     node scripts/band-test.mts    # quantos fogem com e sem música, alcance, músicos caídos, banda que não combate
@@ -126,6 +129,15 @@ Em **Opções → Gráficos** há três níveis, e a troca vale na hora, sem rei
 - **Alto**: tudo do médio, mais barba, bigode e cabelo variados por soldado, malhas ainda mais redondas, uma segunda camada de capim (o dobro, vista mais longe), brilho só no que é muito claro (fogo, clarões), sombra mais nítida, imagem em resolução cheia de telas finas e anti-serrilhado com 8 amostras.
 
 O nível fica em `lib/render/detail.ts` (`LOD`, com `hi` para médio ou alto e `top` só para o alto). Cada construtor de malha pergunta `lod(baixo, médio, alto)`, e `Soldiers.regeo()` e `Guns.regeo()` refazem as malhas sem mexer nas instâncias.
+
+### Medidor e custo por quadro
+
+**Opções → Medidor de desempenho** mostra, acima da carta, os quadros por segundo, o pior quadro do último período, a memória do navegador e uma estimativa da memória de vídeo (`lib/render/medidor.ts`). A memória só aparece em navegadores que a informam, como o Chrome e o Edge.
+
+- O jogo é limitado pelo processador, não pela placa. Para medir, use o jogo compilado (`npx next build` e `npx next start`): o servidor de desenvolvimento é bem mais lento.
+- Quem está fora do campo de visão é posado um quadro em cada quatro, e quem está a mais de 70 m, um sim, um não. Um corpo parado não é recalculado.
+- A terra cavada vai para a placa em lotes, a cada 0,17 s, e só onde mudou. O capim e o sangue são desenhados por quadra, só as que aparecem.
+- Na simulação, evite `Math.hypot` (use o `hypot` de `rng.ts`), vetores e funções criados por homem a cada passo.
 
 ### Personagens originais e novos
 
@@ -201,6 +213,8 @@ A opção **Personagens** troca o desenho dos homens no meio da batalha e indepe
 - `lib/sim/homes.ts`: cada vala conta o tempo de sossego com gente dentro. De tempos em tempos, um soldado de folga faz mais uma peça, no máximo de 3 a 10 conforme o comprimento. O plano é sorteado por vala.
 - A alcova é cavada de verdade: vira parte da vala e protege. As outras peças são desmanchadas por explosões, fogo ou escavação por cima.
 - `nook` e `level` escolhem onde dormir: cama feita pela tropa, deitado ao comprido se o fundo for plano e estiver livre, ou sentado contra a parede.
+- `lib/sim/comodo.ts`: o dormitório e a área de descanso, cavados atrás da vala. O contorno de cada sala (`borda`) sai do lugar em que ela está: cantos redondos, paredes onduladas e um lado mais largo. O corredor chega torto à vala e se abre nela em funil.
+- `lib/sim/canto.ts`: os recantos da turma. Com a companhia sossegada, os homens de um trecho juntam as suas coisas em volta de uma mala, de um barril ou de uma manta. De folga, leem, rezam, tomam mate, talham madeira ou jogam cartas ali. Quem perde um amigo finca uma cruz e guarda uma lembrança dele. Desenho em `lib/render/cantos.ts`.
 - `lib/render/homes.ts` desenha as peças, uma malha por tipo.
 - Cada peça tem resistência (`hp`), fogo (`fire`), carvão (`char`) e ruína (`rot`). Granada que acerta despedaça a peça (`struck`, `smash`); estouro ao lado e metralha a avariam (`hurt`). Tiro amigo passa por cima.
 - Pano e madeira pegam fogo por estouro, por brasa ou pelo mato (`light`, `blaze`). O pano se solta primeiro, a armação vira carvão, fica de pé por 45 a 135 segundos e desaba. Quem está dentro sai, e a tropa refaz a peça depois.

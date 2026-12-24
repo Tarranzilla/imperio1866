@@ -49,6 +49,8 @@ export class Apoio {
   }
   /** É caso, e a pose já está deitada: então ela se escreve em chão plano. */
   serve(s: Soldier) { if (!this.quer(s)) return false; const q = this.m.pose(s.id, this.q); return q[0] < 0.35 && abs(q[2]) > 0.75; }
+  /** Neste quadro ele não se refaz: segue como estava. */
+  espera(i: number) { const F = this.L[i]; if (F) F.d = this.m.quadro.n; }
   /** Manda nas peças deste homem. */
   mexe(i: number) { return !!this.L[i]?.feito; }
 

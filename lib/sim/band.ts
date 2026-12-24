@@ -1,5 +1,5 @@
 // Banda de música: não combate. Enquanto toca, quem está por perto tem menos medo, se recupera mais depressa e aguenta mais.
-import { clamp } from "./rng.ts";
+import { clamp, hypot } from "./rng.ts";
 import { D, W } from "./terrain.ts";
 import type { Sim } from "./sim.ts";
 import type { Company, Side, Soldier } from "./types.ts";
@@ -25,7 +25,7 @@ export class Band {
   /** Músicos de pé, no lugar e sem se abaixar. */
   players() { return this.c ? this.c.men.filter((s) => s.st === "ok" && !s.away && !s.foe && s.act !== "cower") : []; }
   /** Quanto da música chega a um ponto, de 0 a 1. */
-  at(x: number, z: number, side: Side) { const c = this.c; if (!c || c.side !== side || this.power < 0.02) return 0; return this.power * clamp((SOUND.end - Math.hypot(x - c.cx, z - c.cz)) / (SOUND.end - SOUND.full), 0, 1); }
+  at(x: number, z: number, side: Side) { const c = this.c; if (!c || c.side !== side || this.power < 0.02) return 0; return this.power * clamp((SOUND.end - hypot(x - c.cx, z - c.cz)) / (SOUND.end - SOUND.full), 0, 1); }
   tick(dt: number) {
     const c = this.c; if (!c) return; const n = c.active ? this.players().length : 0; this.playing = this.on && n >= SOUND.min && c.order.k !== "retreat";
     const want = this.playing ? 0.35 + 0.65 * Math.min(1, n / c.n0) : 0; this.power += clamp(want - this.power, -dt / 3, dt / 6); // leva uns segundos para contagiar

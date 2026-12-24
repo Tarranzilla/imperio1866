@@ -1,5 +1,6 @@
 // Notícia: cada homem sabe só o que viu ou ouviu. A companhia age pelo que sabe o capitão, e o comandante pelo que lhe mandam dizer.
 // Uma notícia existe uma vez só; cada cabeça aponta para ela e guarda quando soube e por quantas bocas passou.
+import { hypot } from "./rng.ts";
 import { sorte } from "./gente.ts";
 import type { Mente } from "./mente.ts";
 import { D, W } from "./terrain.ts";
@@ -39,13 +40,13 @@ export class Noticia {
   /** Viu aquele homem com os próprios olhos há menos de `max` segundos. */
   viu(m: Soldier, e: Soldier, max: number) { const t = this.M.sim.t; for (let k = m.id * 4; k < m.id * 4 + 4; k++) if (this.olhosDe[k] === e.id && t - this.olhos[k] < max) return true; return false; }
   /** Acredita que há gente daquela companhia por ali. */
-  cre(m: Soldier, e: Soldier) { if (e.c.id < 0) return false; const f = this.nova(m.id * this.n + this.vaga[e.c.id]); return !!f && this.M.sim.t - f.visto < VIDA && Math.hypot(f.x - e.x, f.z - e.z) < 60; }
+  cre(m: Soldier, e: Soldier) { if (e.c.id < 0) return false; const f = this.nova(m.id * this.n + this.vaga[e.c.id]); return !!f && this.M.sim.t - f.visto < VIDA && hypot(f.x - e.x, f.z - e.z) < 60; }
   /** Os inimigos com que a companhia conta: o que sabe o capitão ou, sem ele, o que sabem quatro homens. */
   conhece(c: Company): Soldier[] {
     const S = this.M.sim, K = S.known[c.side], k = c.cap?.st === "ok" && c.cap.off?.k !== "dormir" ? c.cap : null, de = new Map<number, Nova>(), V = c.men.filter((m) => m.st === "ok" && this.vigias.has(m.id)); // capitão que dorme não sabe de nada: valem os vigias e o que sabem quatro homens
-    if (k) { for (let j = k.id * this.n, z = j + this.n; j < z; j++) { const f = this.nova(j); if (f && f.k === "inimigo" && S.t - f.visto < VIDA) de.set(f.de, f); } return K.filter((e) => { const f = de.get(e.c.id); return (f && Math.hypot(f.x - e.x, f.z - e.z) < 60) || this.viu(k, e, 6) || V.some((v) => this.viu(v, e, 6)); }); }
+    if (k) { for (let j = k.id * this.n, z = j + this.n; j < z; j++) { const f = this.nova(j); if (f && f.k === "inimigo" && S.t - f.visto < VIDA) de.set(f.de, f); } return K.filter((e) => { const f = de.get(e.c.id); return (f && hypot(f.x - e.x, f.z - e.z) < 60) || this.viu(k, e, 6) || V.some((v) => this.viu(v, e, 6)); }); }
     const n = new Map<number, number>(); for (const m of c.men) if (m.st === "ok") for (let j = m.id * this.n, z = j + this.n; j < z; j++) { const f = this.nova(j); if (f && f.k === "inimigo" && S.t - f.visto < VIDA) { n.set(f.de, (n.get(f.de) ?? 0) + 1); const g = de.get(f.de); if (!g || g.t < f.t) de.set(f.de, f); } }
-    return K.filter((e) => { const f = de.get(e.c.id); return (!!f && (n.get(e.c.id) ?? 0) >= Math.min(4, c.active) && Math.hypot(f.x - e.x, f.z - e.z) < 60) || V.some((v) => this.viu(v, e, 6)); });
+    return K.filter((e) => { const f = de.get(e.c.id); return (!!f && (n.get(e.c.id) ?? 0) >= Math.min(4, c.active) && hypot(f.x - e.x, f.z - e.z) < 60) || V.some((v) => this.viu(v, e, 6)); });
   }
   /** O que o comandante sabe: a última notícia de cada companhia inimiga, enquanto ela merece fé. */
   doComando(lado: Side): Nova[] { const t = this.M.sim.t, L: Nova[] = []; for (const f of this.geral[lado].values()) if (t - (this.acabou.get(f.de) ?? 1e9) < 35 && t - f.visto < (f.parada ? PARADA : CONFIA)) L.push(f); return L; }
@@ -55,10 +56,10 @@ export class Noticia {
 
   private onde(m: Soldier, f: Nova) { return m.id * this.n + (f.k === "boato" ? this.n - 3 + (f.id % 3) : this.vaga[f.de]); }
   /** Vale acordar alguém por isto? Só pelo que ele não sabia, pelo que andou ou pelo que está perto demais. */
-  private importa(o: Soldier, f: Nova) { const g = this.nova(this.onde(o, f)); return !f.parada || !g || g.de !== f.de || g.k !== f.k || Math.hypot(g.x - f.x, g.z - f.z) > 30 || Math.hypot(o.x - f.x, o.z - f.z) < 60; }
+  private importa(o: Soldier, f: Nova) { const g = this.nova(this.onde(o, f)); return !f.parada || !g || g.de !== f.de || g.k !== f.k || hypot(g.x - f.x, g.z - f.z) > 30 || hypot(o.x - f.x, o.z - f.z) < 60; }
   /** Guarda a notícia. Falso quando ela não acrescenta nada. */
   aprende(m: Soldier, f: Nova, bocas: number): boolean {
-    const cap = m === m.c.cap; if (bocas && !cap && Math.hypot(f.x - m.x, f.z - m.z) > 260) return false; const t = this.M.sim.t; const j = this.onde(m, f), g = this.nova(j); if (g === f) return false; let repete = false; if (g && g.de === f.de) { if (g.t >= f.t) return false; repete = t - g.visto < NOVIDADE && Math.hypot(g.x - f.x, g.z - f.z) < 40; }
+    const cap = m === m.c.cap; if (bocas && !cap && hypot(f.x - m.x, f.z - m.z) > 260) return false; const t = this.M.sim.t; const j = this.onde(m, f), g = this.nova(j); if (g === f) return false; let repete = false; if (g && g.de === f.de) { if (g.t >= f.t) return false; repete = t - g.visto < NOVIDADE && hypot(g.x - f.x, g.z - f.z) < 40; }
     this.sabe[j] = f; this.quando[j] = t; this.bocas[j] = Math.min(255, bocas); const fal = this.M.gente.todos[m.id].jeito.falador;
     this.dito[j] = f.k === "boato" ? (sorte(m.name, f.id, 9) > 0.25 + 0.5 * fal ? 2 : 1) : repete ? (bocas || sorte(m.name, f.id, 4) > 0.08 ? 2 : 1) : bocas && !cap && sorte(m.name, f.id, 9) > 0.1 + 0.4 * fal ? 2 : 0; // do que já se sabia, poucos repetem; do que se ouviu, só o falador passa adiante
     if (cap && f.k === "inimigo") this.despacha(m, f); return true;
@@ -66,13 +67,13 @@ export class Noticia {
   /** Viu com os próprios olhos: guarda o homem e, se o assunto é novo ou andou, faz a notícia. */
   avista(m: Soldier, e: Soldier) {
     const S = this.M.sim, t = S.t; let j = m.id * 4, v = 1e9; for (let k = m.id * 4; k < m.id * 4 + 4; k++) { if (this.olhosDe[k] === e.id) { j = k; break; } if (this.olhos[k] < v) { v = this.olhos[k]; j = k; } } this.olhosDe[j] = e.id; this.olhos[j] = t; if (e.medic || e.c.id < 0) return;
-    const c = e.c, key = c.id * 2 + m.side; let f = this.viva.get(key); if (!f || t - f.t > 12 || Math.hypot(f.x - c.cx, f.z - c.cz) > 25) { f = this.cria("inimigo", m.side, c.id, c.cx, c.cz, c.active, m.id, !c.moving && (!!c.trench || c.order.k === "hold" || c.order.k === "entrench")); this.viva.set(key, f); } f.visto = t; this.aprende(m, f, 0);
+    const c = e.c, key = c.id * 2 + m.side; let f = this.viva.get(key); if (!f || t - f.t > 12 || hypot(f.x - c.cx, f.z - c.cz) > 25) { f = this.cria("inimigo", m.side, c.id, c.cx, c.cz, c.active, m.id, !c.moving && (!!c.trench || c.order.k === "hold" || c.order.k === "entrench")); this.viva.set(key, f); } f.visto = t; this.aprende(m, f, 0);
   }
   /** O capitão avisa os outros do batalhão e o comando, no passo de quem leva o recado. */
   private despacha(cap: Soldier, f: Nova) {
     const S = this.M.sim, c = cap.c, key = c.id * 1000 + f.de; if (c.id < 0 || S.t - (this.enviou.get(key) ?? -99) < 30) return; this.enviou.set(key, S.t); this.M.conta.recados++;
-    for (const q of c.b.co) if (q !== c && q.active && q.cap) this.correio.push({ t: S.t + 4 + Math.hypot(q.cx - c.cx, q.cz - c.cz) / PASSO, c: q, lado: c.side, f });
-    this.correio.push({ t: S.t + 4 + Math.hypot(270 - c.cx, (c.side ? 24 : D - 24) - c.cz) / CAVALO, c: null, lado: c.side, f });
+    for (const q of c.b.co) if (q !== c && q.active && q.cap) this.correio.push({ t: S.t + 4 + hypot(q.cx - c.cx, q.cz - c.cz) / PASSO, c: q, lado: c.side, f });
+    this.correio.push({ t: S.t + 4 + hypot(270 - c.cx, (c.side ? 24 : D - 24) - c.cz) / CAVALO, c: null, lado: c.side, f });
   }
   private aoComando(lado: Side, f: Nova) { const g = this.geral[lado], v = g.get(f.de); if (!v || v.t < f.t) g.set(f.de, f); }
   /** Ferido que chega ao hospital conta o que viu, e o comando fica sabendo. */
@@ -91,7 +92,7 @@ export class Noticia {
     let j = -1, bs = 0; for (let k = i * this.n, z = k + this.n; k < z; k++) { const f = this.nova(k); if (!f || this.dito[k] >= 2 || f.morta || t - f.visto > VIDA || (this.dito[k] === 1 && t - this.quando[k] < 6 && f.k === "inimigo")) continue; const v = (3 - this.dito[k]) / (1 + (t - this.quando[k]) * 0.2); if (v > bs) { bs = v; j = k; } } if (j >= 0) this.fala(m, j, passo);
   }
   private fala(m: Soldier, j: number, passo: number) {
-    const S = this.M.sim, t = S.t, f = this.sabe[j]!, cap = m === m.c.cap, urge = Math.hypot(f.x - m.x, f.z - m.z) < 120; if (!cap && !urge && sorte(m.id, passo, 1) > 0.3 + 0.7 * this.M.gente.todos[m.id].jeito.falador) return;
+    const S = this.M.sim, t = S.t, f = this.sabe[j]!, cap = m === m.c.cap, urge = hypot(f.x - m.x, f.z - m.z) < 120; if (!cap && !urge && sorte(m.id, passo, 1) > 0.3 + 0.7 * this.M.gente.todos[m.id].jeito.falador) return;
     const R = (cap ? VOZ.capitao : urge && !m.medic ? VOZ.grito : VOZ.fala) / (1 + this.barulho(m.x, m.z) * 0.25); this.vez[m.id] = t; let novos = 0, frescos = 0, sabiam = 0, todos = 0;
     S.near(m.x, m.z, R, (o, d) => {
       if (o === m || o.side !== m.side || o.st !== "ok" || o.gunner || o.cook) return; if (o.off?.k === "dormir") { if (o.off.st === "on" && (cap || urge) && d < R * 0.75 && this.importa(o, f)) this.chama(o, 2.6); return; } // o grito acorda quem dorme perto, um de cada vez

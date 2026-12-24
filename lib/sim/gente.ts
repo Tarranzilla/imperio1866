@@ -1,8 +1,9 @@
 // Gente com nome: o jeito de cada soldado, os três camaradas dele, o diário do que viveu e a conversa nas horas calmas.
 // Nada aqui gasta o sorteio do jogo: tudo sai de `sorte`, tirada do nome do homem, para a mesma semente dar sempre a mesma batalha.
+import type { Coisa } from "./canto.ts";
 import type { Mente } from "./mente.ts";
 import { praca, type Feito } from "./vida.ts";
-import { clamp } from "./rng.ts";
+import { clamp, hypot } from "./rng.ts";
 import { W, D } from "./terrain.ts";
 import type { Company, Side, Soldier, State } from "./types.ts";
 
@@ -14,11 +15,11 @@ export const feitio = (name: number, side: Side) => ({ brave: clamp(0.2 + 0.75 *
 export type Traco = "paciente" | "curioso" | "camarada" | "falador";
 /** Quem é, mesmo depois que a vaga dele passou a outro. */
 export interface Quem { side: Side; name: number }
-export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido" | "aprendeu" | "ensinou" | "cozinhou" | "tocou";
+export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido" | "aprendeu" | "ensinou" | "cozinhou" | "tocou" | "canto" | "lembrou" | "semcanto";
 /** Fatos do dia a dia: contam-se, em vez de encher o diário. */
 export const ROTINA: ReadonlySet<Caso> = new Set<Caso>(["aprendeu", "ensinou", "cozinhou", "tocou"]);
 /** Um fato do diário: hora do dia, o que houve, com quem e quantas vezes. */
-export interface Fato { h: number; t: number; k: Caso; o?: Quem; n: number }
+export interface Fato { h: number; t: number; k: Caso; o?: Quem; n: number; /** A coisa que guardou. */ que?: Coisa }
 export interface Pessoa extends Quem { id: number; de: string; diario: Fato[]; jeito: Record<Traco, number>; amigos: number[]; laco: number[]; perdas: number; brave: number; /** Experiência, de 0 a 1. */ xp: number; feitos: Partial<Record<Feito, number>>; /** Nome dos que já socorreu. */ salvos: number[]; apelido: string; /** O feito que lhe deu o apelido. */ por?: Feito; /** O veterano que o ensina. */ mestre?: Quem }
 /** Conversa de dois, só de se ver e ouvir. `falas`: quem fala, que frase do repertório e quando. */
 export interface Conversa { a: Soldier; b: Soldier; t: number; fim: number; falas: { a: boolean; n: number; t: number }[]; /** É uma lição: quem a encerra é ela. */ aula?: boolean }
@@ -68,13 +69,13 @@ export class Gente {
 
   // ---------- diário ----------
   /** Anota um fato, e a experiência e a fama tomam conhecimento. */
-  anota(s: Soldier, k: Caso, o?: Quem | Soldier | null, n = 1) { if (this.M.on.gente) this.escreve(s, k, o, n); this.M.vida.fato(s, k, o); }
+  anota(s: Soldier, k: Caso, o?: Quem | Soldier | null, n = 1, que?: Coisa) { if (this.M.on.gente) this.escreve(s, k, o, n, que); this.M.vida.fato(s, k, o); }
   /** Repetido logo depois, só aumenta a conta. */
-  private escreve(s: Soldier, k: Caso, o: Quem | Soldier | null | undefined, n: number) {
+  private escreve(s: Soldier, k: Caso, o: Quem | Soldier | null | undefined, n: number, que?: Coisa) {
     const p = this.todos[s.id], u = p.diario[p.diario.length - 1], q = o ? { side: o.side, name: o.name } : undefined; if (k === "abateu") { const a = p.diario.find((f) => f.k === k); if (a) { a.n += n; a.t = this.M.sim.t; a.h = this.M.sim.hour; return; } }
     if (ROTINA.has(k)) { const a = p.diario.find((f) => f.k === k && f.o?.name === q?.name && f.o?.side === q?.side); if (a) { a.n += n; a.t = this.M.sim.t; a.h = this.M.sim.hour; return; } } // o que se repete todo dia ocupa uma linha só
     if (u && u.k === k && u.o?.name === q?.name && this.M.sim.t - u.t < 60) { u.n += n; u.t = this.M.sim.t; return; }
-    p.diario.push({ h: this.M.sim.hour, t: this.M.sim.t, k, o: q, n }); if (p.diario.length > 24) p.diario.splice(1, 1);
+    p.diario.push({ h: this.M.sim.hour, t: this.M.sim.t, k, o: q, n, que }); if (p.diario.length > 24) p.diario.splice(1, 1);
   }
   /** Outro homem ocupou a vaga: começa sem amigos firmes e sem passado. */
   private troca(s: Soldier) {
@@ -96,7 +97,7 @@ export class Gente {
   livre(s: Soldier) { const c = s.c; return s.st === "ok" && !s.foe && !s.help && !s.up && !s.gun && !s.medic && s.v < 0.2 && s.sup < 0.05 && s.sleep > 0.08 && c.cd > 150 && c.sup < 0.05 && !c.moving && !c.band && !this.M.noticia.vigias.has(s.id) && !this.M.oficios.tocando(s) && (s.act === "idle" || s.act === "sit" || (s.act === "rest" && s.mood === 0)) && (!s.off || (s.off.st === "on" && s.off.k === "roda")); }
   /** Uma vez por segundo: começa e termina as conversas. */
   papos() {
-    const S = this.M.sim, t = S.t; this.conversas = this.conversas.filter((q) => { const ok = t < q.fim && (q.aula || (this.livre(q.a) && this.livre(q.b))) && Math.hypot(q.a.x - q.b.x, q.a.z - q.b.z) < 4.5; if (!ok) { this.volta[q.a.id] = this.volta[q.b.id] = t + 6 + 20 * sorte(q.a.name, t | 0); this.ate[q.a.id] = this.ate[q.b.id] = -99; } return ok; });
+    const S = this.M.sim, t = S.t; this.conversas = this.conversas.filter((q) => { const ok = t < q.fim && (q.aula || (this.livre(q.a) && this.livre(q.b))) && hypot(q.a.x - q.b.x, q.a.z - q.b.z) < 4.5; if (!ok) { this.volta[q.a.id] = this.volta[q.b.id] = t + 6 + 20 * sorte(q.a.name, t | 0); this.ate[q.a.id] = this.ate[q.b.id] = -99; } return ok; });
     for (const [i, g] of this.gestos) if (t > g.fim) this.gestos.delete(i);
     for (const c of S.cos) {
       if (!c.active || c.cd < 150 || c.sup > 0.05 || c.moving || c.band || sorte(c.id + this.M.sal, t | 0, 61) > 0.35) continue; let n = 0; for (const q of this.conversas) if (q.a.c === c) n++; if (n >= Math.ceil(c.active / 9)) continue;
@@ -118,9 +119,9 @@ export class Gente {
   /** De folga, o curioso vai olhar de perto o que há em volta: um canhão, a beira da água, a companhia vizinha. Fica ao alcance da corneta. */
   espia(s: Soldier) {
     const S = this.M.sim, c = s.c, t = S.t, p = this.todos[s.id]; if (p.jeito.curioso < 0.6 || s.rank || s.off || s.away || s.rest > 0 || c.cd < 190 || c.order.k !== "hold" || c.watch === "vigilia" || c.works.length || c.trench?.want || s.load < 1 || this.ate[s.id] > t || !this.livre(s) || S.t - c.orderT < 30 || sorte(s.name, t | 0, 81) > 0.012 * p.jeito.curioso) return;
-    if (c.men.some((m) => m.off?.k === "espia")) return; const L: { x: number; z: number }[] = [], perto = (q: { x: number; z: number }) => { const d = Math.hypot(q.x - c.cx, q.z - c.cz); return d > 9 && d < 55; };
+    if (c.men.some((m) => m.off?.k === "espia")) return; const L: { x: number; z: number }[] = [], perto = (q: { x: number; z: number }) => { const d = hypot(q.x - c.cx, q.z - c.cz); return d > 9 && d < 55; };
     for (const g of S.art.guns) if (perto(g)) L.push(g); for (const q of S.cos) if (q !== c && q.side === c.side && q.active && !q.moving && perto({ x: q.cx, z: q.cz })) L.push({ x: q.cx, z: q.cz }); for (const q of S.camp[s.side].kitchens) if (perto(q)) L.push(q); for (const q of S.wild.hearths) if (perto(q)) L.push(q); for (const q of S.objs) if (perto(q)) L.push(q);
-    if (!L.length) return; const q = L[(sorte(s.name, t | 0, 82) * L.length) | 0], dx = s.x - q.x, dz = s.z - q.z, d = Math.hypot(dx, dz) || 1, r = Math.min(d, 3.4), x = clamp(q.x + (dx / d) * r, 3, W - 3), z = clamp(q.z + (dz / d) * r, 3, D - 3); if (S.ter.at(x, z) < 0.1 || S.ter.cov[S.ter.idx(x, z)] > 0.3) return;
+    if (!L.length) return; const q = L[(sorte(s.name, t | 0, 82) * L.length) | 0], dx = s.x - q.x, dz = s.z - q.z, d = hypot(dx, dz) || 1, r = Math.min(d, 3.4), x = clamp(q.x + (dx / d) * r, 3, W - 3), z = clamp(q.z + (dz / d) * r, 3, D - 3); if (S.ter.at(x, z) < 0.1 || S.ter.cov[S.ter.idx(x, z)] > 0.3) return;
     s.rest = 0; s.cvx = NaN; s.off = { k: "espia", st: "go", x, z, bed: -2, t: 0, f: Math.atan2(q.x - x, q.z - z), end: 10 + 16 * sorte(s.name, t | 0, 83) }; this.anota(s, "espiou"); this.M.conta.espias++;
   }
 }

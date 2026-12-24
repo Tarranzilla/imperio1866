@@ -127,20 +127,21 @@ export class Ground {
     const L = this.lume; for (const i of w.burning) { L[i * 4] = Math.min(1, w.heat[i] / 5) * 255; L[i * 4 + 1] = Math.min(255, L[i * 4 + 1] + e * 40); } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
   }
   get finos() { return this.relevo.count; }
+  /** Sobe quando o chão que se vê muda. */ get vez() { return this.relevo.vez; }
   /** Altura do chão que se vê, para quem se deita nele. */ altura(x: number, z: number) { return this.relevo.altura(x, z); }
   /** Quem diz quais cômodos existem. */ set comodos(f: () => Comodo[]) { this.relevo.comodos = f; }
   /** Fica num cômodo cavado, ou colado nele: ali vale o chão que se vê, e não o da simulação. */ sala(x: number, z: number) { return this.relevo.sala(x, z); }
-  update(t: number, dt: number, fx: number, fz: number) {
-    this.muda(); this.relevo.update(dt, fx, fz);
+  /** `chao` falso: a terra mexida espera, para juntar várias pás numa vez só. */
+  update(t: number, dt: number, fx: number, fz: number, chao = true) {
+    if (chao) this.muda(); this.relevo.update(dt, fx, fz, chao);
     this.agua.update(t, dt);
   }
   private muda() {
-    const q = this.ter.dirty; if (!q.length) return; for (const i of q) { this.relevo.mudou(i); this.agua.mudou(i); }
-    const near = new Set<number>(); let lo = 1e9, hi = 0;
-    for (const i of q) { this.pos.setY(i, this.ter.H[i]); this.spl.setZ(i, Math.min(1, Math.max(Math.abs(this.ter.dig[i]) * 2.5, this.ter.scar[i]))); this.wear.soil(this.ter, i); for (const j of [i, i - 1, i + 1, i - GW, i + GW]) near.add(j); lo = Math.min(lo, i); hi = Math.max(hi, i); }
-    for (const i of near) if (i >= 0 && i < GW * GD) this.normal(i);
-    q.length = 0; lo = Math.max(0, lo - GW); hi = Math.min(GW * GD - 1, hi + GW);
-    for (const a of [this.pos, this.nor, this.spl, this.cav]) { a.clearUpdateRanges(); a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize); a.needsUpdate = true; }
+    const D0 = this.ter.dirty; if (!D0.length) return; const q = new Set(D0); D0.length = 0; for (const i of q) { this.relevo.mudou(i); this.agua.mudou(i); }
+    const near = new Set<number>(), lin = new Map<number, [number, number]>(); // de cada linha da grade, só o trecho mexido vai para a placa
+    for (const i of q) { this.pos.setY(i, this.ter.H[i]); this.spl.setZ(i, Math.min(1, Math.max(Math.abs(this.ter.dig[i]) * 2.5, this.ter.scar[i]))); this.wear.soil(this.ter, i); for (const j of [i, i - 1, i + 1, i - GW, i + GW]) near.add(j); }
+    for (const i of near) if (i >= 0 && i < GW * GD) { this.normal(i); const z = (i / GW) | 0, l = lin.get(z); if (!l) lin.set(z, [i, i]); else if (i < l[0]) l[0] = i; else if (i > l[1]) l[1] = i; }
+    for (const a of [this.pos, this.nor, this.spl, this.cav]) { for (const [lo, hi] of lin.values()) a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize); a.needsUpdate = true; } // o Three esvazia as faixas depois do envio
   }
 }
 

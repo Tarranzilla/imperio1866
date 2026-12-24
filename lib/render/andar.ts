@@ -13,7 +13,7 @@ export interface Rumo {
 export type Andadura = "parado" | "passo" | "trote" | "canter" | "galope";
 const NOMES: Andadura[] = ["parado", "passo", "trote", "canter", "galope"], PARADO = 0, PASSO = 1, TROTE = 2, CANTER = 3, GALOPE = 4;
 
-const { PI, sin, cos, tanh, min, max, abs, sqrt, atan2, acos, floor, hypot, pow, sign } = Math, TAU = PI * 2, G = PI / 180;
+const { PI, sin, cos, tanh, min, max, abs, sqrt, atan2, acos, floor, pow, sign } = Math, hypot = (a: number, b: number, c = 0) => sqrt(a * a + b * b + c * c), /* bem mais rápida que a do Math */ TAU = PI * 2, G = PI / 180;
 const lim = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v), suave = (v: number) => { const t = lim(v, 0, 1); return t * t * (3 - 2 * t); }, rampa = (a: number, b: number, v: number) => suave((v - a) / (b - a)), volta = (v: number) => v - floor(v), meia = (v: number) => v - Math.round(v), onda = (v: number) => cos(TAU * v), giro = (a: number, b: number) => { const d = (b - a) % TAU; return d > PI ? d - TAU : d < -PI ? d + TAU : d; };
 const vao = (a: number, b: number) => hypot(REPOUSO[a][0] - REPOUSO[b][0], REPOUSO[a][1] - REPOUSO[b][1], REPOUSO[a][2] - REPOUSO[b][2]);
 const UM = vao(P.OMB, P.COT), RA = vao(P.COT, P.CAR), CD = vao(P.CAR, P.BOD), QD = vao(P.BOD, P.CAD), FE = vao(P.QUA, P.SOL), TI = vao(P.SOL, P.JAR), CT = vao(P.JAR, P.BOT), QT = vao(P.BOT, P.CAT), N1 = vao(P.PE1, P.PE2), N2 = vao(P.PE2, P.NUC), NC = vao(P.NUC, P.FOC), R1 = vao(P.RA0, P.RA1), R2 = vao(P.RA1, P.RA2);

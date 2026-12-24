@@ -7,7 +7,7 @@ import { historias } from "@/lib/historias";
 import { PARTES } from "@/lib/sim/mente";
 import { DEFAULTS, MENTES, TRACKS, load, save, type Options, type Track } from "@/lib/settings";
 import Inicio from "@/components/Inicio";
-import { BotaoExercito, Camadas, Carta, Dica, Escolhido, Faixa, Noticias, Pede, Placar, Quadro } from "@/components/Tela";
+import { BotaoExercito, Camadas, Carta, Desempenho, Dica, Escolhido, Faixa, Noticias, Pede, Placar, Quadro } from "@/components/Tela";
 import type { Side, Soldier } from "@/lib/sim/types";
 
 type Mode = "normal" | "infinita" | "treino";
@@ -30,6 +30,7 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
       {pick("Corpos no campo", [[1000, "1000"], [2000, "2000"], [0, "Ilimitado"]], opt.bodies, (bodies) => ({ ...opt, bodies }), opt.bodies ? `Passando de ${opt.bodies}, os mais antigos somem.` : "Nenhum corpo some. Em combates muito longos pode pesar no computador.")}
       {pick("Pegadas", [[true, "Mostrar"], [false, "Esconder"]], opt.prints, (prints) => ({ ...opt, prints }), "As trilhas de chão pisado aparecem sempre.")}
       {pick("Duração do dia", [[12, "12 min"], [24, "24 min"], [48, "48 min"], [0, "Sol parado"]], opt.day, (day) => ({ ...opt, day }), opt.day ? `Um dia inteiro passa em ${opt.day} minutos. À noite, todos enxergam e acertam menos.` : "A hora não passa. Os soldados continuam a ter fome e sono.")}
+      {pick("Medidor de desempenho", [[true, "Mostrar"], [false, "Esconder"]], opt.medidor, (medidor) => ({ ...opt, medidor }), "Na batalha, mostra os quadros por segundo (FPS), o quadro mais demorado e a memória em uso.")}
       {pick("Tremor das explosões", [[true, "Ligado"], [false, "Desligado"]], opt.shake, (shake) => ({ ...opt, shake }), "A câmera treme com canhões e granadas próximos.")}
       <section className="audio" aria-labelledby="audio-t">
         <h3 id="audio-t">Áudio</h3>
@@ -65,10 +66,14 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
         if (dead) return;
         try { g = new Game(host.current!, over.current!, side, mode === "treino" ? 1866 : (Date.now() % 100000) | 0, mode); } catch (e) { setErr(String(e)); return; }
         game.current = g; (window as unknown as { game: Game }).game = g; g.setOptions(optNow.current); setReady(true);
-        iv = window.setInterval(() => { g!.drill?.tick(); tick((n) => n + 1); const c = map.current?.getContext("2d"); if (c) g!.minimap(c); }, 160);
+        let vez = 0, feito = "", vista = ""; const jogo = g; // a lição e a tela na sua vez, a carta na outra; o que o jogador muda aparece logo, sem esperar a vez
+        iv = window.setInterval(() => {
+          jogo.drill?.tick(); const mapa = ++vez % 2 === 0, k = `${jogo.version} ${jogo.paused} ${jogo.speed} ${jogo.menu} ${jogo.folha} ${jogo.camadas} ${jogo.sim.winner} ${jogo.sim.wiped}`; if (!mapa || k !== feito || jogo.drill) { feito = k; tick((n) => n + 1); }
+          const v = `${jogo.version} ${jogo.focus.x.toFixed(1)} ${jogo.focus.z.toFixed(1)} ${jogo.yaw.toFixed(2)} ${jogo.dist.toFixed(1)}`; if (mapa || v !== vista) { vista = v; /* a câmera andou: o quadro na carta vai junto */ const c = map.current?.getContext("2d"); if (c) jogo.minimap(c); }
+        }, 160);
       }, 60);
     }).catch((e) => setErr(String(e)));
-    return () => { dead = true; clearInterval(iv); g?.dispose(); game.current = null; };
+    return () => { dead = true; clearInterval(iv); g?.dispose(); const w = window as unknown as { game?: Game }; if (w.game === g) delete w.game; g = game.current = null; };
   }, [side, mode]);
 
   useEffect(() => { if (ready) game.current?.setOptions(opt); }, [opt, ready]);
@@ -81,7 +86,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
       {!ready && <div className="loading"><p>{err ? "Não foi possível abrir o campo de batalha. Este jogo precisa de WebGL 2 ativo no navegador." : "Levantando a carta do terreno…"}</p>{err && <small>{err}</small>}</div>}
       {g && S && (
         <>
-          <Placar g={g} click={click} />
+          <Placar g={g} click={click} /><Desempenho g={g} />
           <div className="meio" role="status">
             {S.wiped >= 0 && S.winner < 0 && <div className="wiped"><strong>{S.wiped === side ? "Sua tropa foi destruída" : "Inimigo destruído"}</strong><span>A partida continua aberta até você decidir.</span><button onClick={click(() => { S.finish(); setHidden(false); })}>Terminar e ver relatório</button><button onClick={again}>Recomeçar</button><button onClick={click(() => S.goOn(true))}>Batalha Infinita</button></div>}
             <Dica g={g} />

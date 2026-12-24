@@ -106,8 +106,8 @@ export class Flora {
         if (h < 0.3 || Math.abs(ter.dig[i]) > 0.1 || rr.next() < woodDensity(x, z) * 0.7 || rr.next() < palmDensity(x, z) * 0.2 || (z > 335 && x > 130 && x < 385 && rr.next() < 0.8) || rr.next() < 0.85 * smooth(0.6, 0.36, fbm(x / 6 + 5, z / 6 + 70, 3))) continue; // o capim cresce em touceiras
         const sc = rr.range(0.45, 0.95) * (0.75 + 0.4 * smooth(1.8, 0.4, h)); im.setMatrixAt(n++, m.compose(v.set(x, h - 0.07, z), q.setFromEuler(e.set(0, rr.range(0, 3.14), 0)), s.set(sc, sc * rr.range(0.7, 1.25), sc)));
       }
-      im.count = n; im.receiveShadow = true; im.frustumCulled = false; return im; };
-    this.dense = lay(110000, 240, 1866); this.dense.visible = false; this.group.add(this.dense); // nível alto: o dobro de capim, visto mais longe
+      return this.quadras(im, n, 240, true); };
+    lay(110000, 240, 1866); // nível alto: o dobro de capim, visto mais longe
     const N = 78000, g = tuft(0.62, 0.95, 2), gm = foliage(blade, 0xffffff, 0.1, { grass: true, fade: 190 }), im = new THREE.InstancedMesh(g, gm, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), v = new THREE.Vector3();
     let n = 0;
     for (let k = 0; k < N * 5 && n < N; k++) {
@@ -116,7 +116,7 @@ export class Flora {
       const big = r.next() < 0.06 ? 1.6 : 1, sc = r.range(0.6, 1.15) * big * (0.75 + 0.4 * smooth(1.8, 0.4, h));
       im.setMatrixAt(n++, m.compose(v.set(x, h - 0.07, z), q.setFromEuler(e.set(0, r.range(0, 3.14), 0)), s.set(sc, sc * r.range(0.7, 1.2), sc)));
     }
-    im.count = n; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); this.ter = ter;
+    this.quadras(im, n, 190, false); this.ter = ter;
     this.stump = new THREE.InstancedMesh(toco(), madeira, 600); this.stump.count = 0; this.stump.castShadow = this.stump.receiveShadow = true; this.stump.frustumCulled = false; this.stump.setColorAt(0, new THREE.Color()); this.group.add(this.stump);
 
     // mata distante fechando o horizonte
@@ -124,14 +124,28 @@ export class Flora {
     for (let k = 0; k < 1500; k++) { const x = r.range(-330, W + 330), z = r.range(-330, D + 330), cx = clamp(x, 0, W), cz = clamp(z, 0, D), o = Math.hypot(x - cx, z - cz); if (o < 16 || (ter.at(cx, cz) < 0.3 && o < 120) || (x !== cx && Math.abs(z - esteroZ(x)) < 32)) continue; if (r.next() > 0.25 + o / 200) continue; far.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.6, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r.range(0, 6.28), 0)), new THREE.Vector3().setScalar(r.range(1, 1.7)))); }
     const fg = folhas([[0, 5.2, 0], [1.3, 4.3, 0.6], [-1.3, 4.1, -0.7], [0.4, 3.9, -1.4], [-0.3, 3.7, 1.4], [0.9, 2.5, 0.4], [-0.9, 2.3, -0.5]].map(([x, y, z]) => new THREE.Vector3(x, y, z)), 30, 2.5, 0.6, 12), fm = new THREE.InstancedMesh(fg, leafM, far.length); far.forEach((x, i) => fm.setMatrixAt(i, x)); fm.computeBoundingSphere(); fm.layers.enable(REFLEXO); this.group.add(fm);
   }
-  private ter: Terrain; private dense: THREE.InstancedMesh;
+  private ter: Terrain; private capim: { im: THREE.InstancedMesh; some: number; top: boolean }[] = [];
+  /** Reparte o capim em quadras de uns 65 m, cada tufo no mesmo lugar: a câmera só desenha as que vê, e o tufo já sumiu depois de `some` metros. */
+  private quadras(im: THREE.InstancedMesh, n: number, some: number, top: boolean) {
+    const NX = 8, NZ = 6, A = im.instanceMatrix.array as Float32Array, L: number[][] = Array.from({ length: NX * NZ }, () => []); for (let i = 0; i < n; i++) L[Math.min(NZ - 1, ((A[i * 16 + 14] / D) * NZ) | 0) * NX + Math.min(NX - 1, ((A[i * 16 + 12] / W) * NX) | 0)].push(i);
+    for (const Q of L) { if (!Q.length) continue; const q = new THREE.InstancedMesh(im.geometry, im.material, Q.length), B = q.instanceMatrix.array as Float32Array, cx = new THREE.Box3(), v = new THREE.Vector3(); Q.forEach((i, k) => { for (let j = 0; j < 16; j++) B[k * 16 + j] = A[i * 16 + j]; cx.expandByPoint(v.fromArray(A, i * 16 + 12)); });
+      q.boundingSphere = cx.getBoundingSphere(new THREE.Sphere()); q.boundingSphere.radius += 3; /* altura do tufo e o balanço do vento */ q.receiveShadow = true; q.matrixAutoUpdate = false; q.visible = !top; this.group.add(q); this.capim.push({ im: q, some, top }); }
+    im.dispose();
+  }
   /** Nível alto liga a segunda camada de capim. */
-  set top(v: boolean) { this.dense.visible = v; }
+  set top(v: boolean) { for (const q of this.capim) if (q.top) q.im.visible = v; this.muda++; }
+  private pm = new THREE.Matrix4(); private antes = new Float64Array(35).fill(1e9); private muda = 0;
+  /** A câmera, o sol e os pés estão como da última vez? Meio metro e meio grau cabem na folga de 16 m do recorte. */
+  private igual(cam: THREE.PerspectiveCamera, sx: number, sz: number) {
+    const A = this.antes, M = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, n = this.muda * 4 + (LOD.top ? 2 : LOD.hi ? 1 : 0); let ok = A[34] === n && Math.abs(A[32] - sx) < 1 && Math.abs(A[33] - sz) < 1 && Math.hypot(A[12] - M[12], A[13] - M[13], A[14] - M[14]) < 0.5; for (let i = 0; i < 16 && ok; i++) ok = (i > 11 || Math.abs(A[i] - M[i]) < 0.006) && Math.abs(A[16 + i] - P[i]) < 1e-6;
+    if (!ok) { A.set(M); A.set(P, 16); A[32] = sx; A[33] = sz; A[34] = n; } return ok;
+  }
   /** Escolhe, para esta câmera, quais pés desenhar e com quanto detalhe. Quem nunca chama isto vê todos os pés com a malha de perto. */
   vestir(cam: THREE.PerspectiveCamera, luz?: THREE.Vector3) {
     if (!this.copias.parent) { this.group.add(this.copias); for (const e of this.especies) this.group.remove(e.src); this.sombraLonge(); }
     const sx = luz ? -luz.x / Math.max(luz.y, 0.12) * 6 : 0, sz = luz ? -luz.z / Math.max(luz.y, 0.12) * 6 : 0; // ponta da sombra: a árvore fora do quadro continua valendo se a sombra dela entra nele
-    cam.updateMatrixWorld(); const P = this.fr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).planes, L = [P[0], P[1], P[5]], cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, a = LOD.top ? 30 : LOD.hi ? 20 : 0, b = LOD.top ? 100 : LOD.hi ? 70 : 34; // em cima e embaixo ninguém é cortado: a copa fora do quadro ainda aparece na água
+    cam.updateMatrixWorld(); if (this.igual(cam, sx, sz)) return; for (const { im, some, top } of this.capim) { const s = im.boundingSphere!; im.visible = (!top || LOD.top) && s.center.distanceTo(cam.position) < some + s.radius + 1; }
+    const P = this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).planes, L = [P[0], P[1], P[5]], cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, a = LOD.top ? 30 : LOD.hi ? 20 : 0, b = LOD.top ? 100 : LOD.hi ? 70 : 34; // em cima e embaixo ninguém é cortado: a copa fora do quadro ainda aparece na água
     for (const { src, copia, perto, longe } of this.especies) { copia.comeca(); const A = src.instanceMatrix.array; for (let i = 0; i < src.count; i++) { const o = i * 16, x = A[o + 12], y = A[o + 13] + 3, z = A[o + 14]; let fora = false; for (const p of L) if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant + Math.max(0, p.normal.x * sx + p.normal.z * sz) < -16) { fora = true; break; } if (fora) continue; const d = Math.hypot(x - cx, y - cy, z - cz); copia.poe(d < a * perto ? 0 : d < b * longe ? 1 : 2, i); } copia.acaba(); }
   }
   /** Para o mapa de sombra do campo inteiro: todos os pés, na malha mais simples, visíveis só para ele. */
@@ -140,16 +154,17 @@ export class Flora {
     for (const { src, copia } of this.especies) { const g = copia.simples; if (!g || !src.castShadow) continue; const m = new THREE.InstancedMesh(g, src.material, 0); m.instanceMatrix = src.instanceMatrix; m.count = src.count; m.customDepthMaterial = src.customDepthMaterial; m.castShadow = true; m.frustumCulled = false; m.layers.set(FIXO); this.group.add(m); }
   }
   update(t: number, focus: THREE.Vector3) { this.uT.value = t; this.uFocus.value.copy(focus); }
-  /** Árvores que tombam, queimam ou perdem a copa; obstáculos desfeitos por explosões. Devolve se algum pé mudou. */
+  private forma = new Map<Tree, number>(); private brasaT = 0;
+  /** Árvores que tombam, queimam ou perdem a copa; obstáculos desfeitos por explosões. Devolve se alguma sombra mudou: a brasa que só esfria não conta. */
   sync(wild: Wild, now: number): boolean {
-    const sumiu = this.gone < wild.gone.length;
+    let sumiu = this.gone < wild.gone.length; if (sumiu) this.muda++;
     for (const t of wild.touched) this.falling.add(t); wild.touched.length = 0;
     for (; this.gone < wild.gone.length; this.gone++) for (const e of this.slot.get(wild.gone[this.gone]) ?? []) { e.im.setMatrixAt(e.i, new THREE.Matrix4().makeScale(0, 0, 0)); e.im.instanceMatrix.needsUpdate = true; }
-    for (const t of this.falling) if (t.fire > 0 || (t.char > 0 && !this.quente.has(t))) this.quente.set(t, now); for (const [t, a] of this.quente) { if (now - a > 70) this.quente.set(t, -1); this.falling.add(t); }
+    for (const t of this.falling) if (t.fire > 0 || (t.char > 0 && !this.quente.has(t))) this.quente.set(t, now); if (now - this.brasaT > 0.2 || now < this.brasaT) { this.brasaT = now; for (const [t, a] of this.quente) { if (now - a > 70) this.quente.set(t, -1); this.falling.add(t); } } // a brasa esfria devagar: cinco vezes por segundo bastam
     if (this.cai) for (const t of this.falling) if (t.st === 1 && !this.caidas.has(t)) { this.caidas.add(t); if (t.char < 0.7) this.cai(t); }
-    if (!this.falling.size) return sumiu; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    if (!this.falling.size) return sumiu; this.muda++; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const t of this.falling) {
-      const k = t.st === 1 ? clamp((now - t.at) / 1.5, 0, 1) : 0, y = this.ter.at(t.x, t.z) - 0.1, L = t.t === "palm" ? 4.2 : 3.4, tip = this.ter.at(t.x + Math.sin(t.dir) * L, t.z + Math.cos(t.dir) * L), lie = Math.PI / 2 - Math.atan2(tip - y, L) - 0.06, a = k < 1 ? lie * k * k * k : lie - 0; // cai devagar no começo e bate no chão
+      const k = t.st === 1 ? clamp((now - t.at) / 1.5, 0, 1) : 0, y = this.ter.at(t.x, t.z) - 0.1, L = t.t === "palm" ? 4.2 : 3.4, tip = this.ter.at(t.x + Math.sin(t.dir) * L, t.z + Math.cos(t.dir) * L), lie = Math.PI / 2 - Math.atan2(tip - y, L) - 0.06, a = k < 1 ? lie * k * k * k : lie - 0, f = t.st * 1000 + Math.floor(k * 10) * 20 + (t.char >= 0.97 ? 10 : Math.floor(t.char * 10)); if (this.forma.get(t) !== f) { this.forma.set(t, f); sumiu = true; } // cai devagar no começo e bate no chão
       q.setFromAxisAngle(up, this.ter.props[t.p].r); if (t.st === 1) q.premultiply(r.setFromAxisAngle(ax.set(Math.cos(t.dir), 0, -Math.sin(t.dir)), a)); const base = t.st === 1 ? t.cut * (1 - k * k) + 0.28 * k * k : 0;
       for (const e of this.slot.get(t.p) ?? []) {
         const left = e.leaf ? (t.char >= 0.97 ? 0 : 1 - t.char * 0.45) : 1, size = t.st === 2 ? 0 : t.s * left; e.im.setMatrixAt(e.i, m.compose(v.set(t.x, y + base, t.z), q, s.set(size, size, size))); if (e.leaf && left < 1 && left) { e.im.getMatrixAt(e.i, m); m.elements[13] += (1 - left) * 4 * t.s * Math.cos(a); m.elements[12] += (1 - left) * 4 * t.s * Math.sin(a) * Math.sin(t.dir); m.elements[14] += (1 - left) * 4 * t.s * Math.sin(a) * Math.cos(t.dir); e.im.setMatrixAt(e.i, m); } // a copa encolhe em volta do próprio centro
@@ -158,6 +173,6 @@ export class Flora {
       if (t.st === 1 && this.stumps.size < 600) { let i = this.stumps.get(t.p); if (i === undefined) { i = this.stumps.size; this.stumps.set(t.p, i); this.stump.count = i + 1; } this.stump.setMatrixAt(i, m.compose(v.set(t.x, y, t.z), q.identity(), s.set(t.s, t.cut + 0.1, t.s))); const b = Math.max(0.08, 1 - t.char * 1.2); this.stump.setColorAt(i, c.setRGB(b, b, b)); this.stump.instanceMatrix.needsUpdate = true; this.stump.instanceColor!.needsUpdate = true; }
       if (k >= 1 || (t.st !== 1 && !t.fire)) { this.falling.delete(t); if (this.quente.get(t) === -1) this.quente.delete(t); }
     }
-    return true;
+    return sumiu;
   }
 }

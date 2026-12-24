@@ -20,25 +20,26 @@ export class Wear {
   raios(x: number, z: number) { const n = 13 + ((Math.random() * 6) | 0); for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, L = 3 + Math.random() ** 1.6 * 6; for (let d = 1.8; d < L; d += 0.4) { const f = 1 - d / L, s = (Math.random() - 0.5) * 0.7; const X = x + Math.sin(a) * d + Math.cos(a) * s, Z = z + Math.cos(a) * d - Math.sin(a) * s; if (X > 1 && Z > 1 && X < W - 1 && Z < D - 1) { this.add(X, Z, 0, 170 * f); if (d < L * 0.5) this.add(X, Z, 3, 60 * f); } } } }
   /** Cava e cratera: some a relva. */
   soil(ter: Terrain, i: number) { const x = i % GW, z = (i / GW) | 0, v = Math.max(Math.abs(ter.dig[i]) > 0.08 ? 1 : 0, ter.scar[i]) * 255; for (let b = -1; b < 1; b++) for (let a = -1; a < 1; a++) { const X = x * 2 + a, Z = z * 2 + b; if (X < 0 || Z < 0 || X >= TW || Z >= TD) continue; const k = (Z * TW + X) * 4 + 2; this.d[k] = Math.max(this.d[k], v); this.mark(X, Z); } }
-  flush(dt: number) { this.clock -= dt; if (this.clock > 0 || !this.ch) return; this.clock = 0.4; this.tex.clearUpdateRanges(); for (let z = 0; z < TD; z++) if (this.b[z] >= 0) this.tex.addUpdateRange((z * TW + this.a[z]) * 4, (this.b[z] - this.a[z] + 1) * 4); this.tex.needsUpdate = true; this.a.fill(TW); this.b.fill(-1); this.ch = false; }
+  flush(dt: number) { this.clock -= dt; if (this.clock > 0 || !this.ch) return; this.clock = 0.4; this.tex.clearUpdateRanges(); let n = 0; for (let z = 0; z < TD; z++) if (this.b[z] >= 0) n++; if (n <= 60) /* com muitas linhas, sem faixas: a textura vai inteira num envio só */ for (let z = 0; z < TD; z++) if (this.b[z] >= 0) this.tex.addUpdateRange((z * TW + this.a[z]) * 4, (this.b[z] - this.a[z] + 1) * 4); this.tex.needsUpdate = true; this.a.fill(TW); this.b.fill(-1); this.ch = false; }
 }
 
-/** Um ladrilho de 20 m com marcas no chão. Cresce conforme precisa; fora da vista não custa nada. */
+/** Um ladrilho com marcas no chão, de 20 m se não disserem outra coisa. Cresce conforme precisa; fora da vista não custa nada. */
 class Tile {
-  mesh: THREE.Mesh; n = 0; at: THREE.InstancedBufferAttribute[] = []; private geo = new THREE.InstancedBufferGeometry(); private lo = 1e9; private hi = -1; private size: number; cap = 0; y0: number; private names_: string[];
-  constructor(i: number, names: string[], size: number, mat: THREE.Material, ter: Terrain) {
+  mesh: THREE.Mesh; n = 0; at: THREE.InstancedBufferAttribute[] = []; private geo = new THREE.InstancedBufferGeometry(); private lo: number[] = []; private hi: number[] = []; private size: number; cap = 0; y0: number; private names_: string[];
+  constructor(i: number, names: string[], size: number, mat: THREE.Material, ter: Terrain, c = tileAt(i), raio = 17) {
     this.names_ = names;
-    const b = new THREE.PlaneGeometry(2, 2), c = tileAt(i); this.size = size; this.geo.index = b.index; this.geo.setAttribute("position", b.attributes.position); this.y0 = ter.at(c.x, c.z); this.geo.boundingSphere = new THREE.Sphere(c.setY(this.y0), 17); this.grow();
+    const b = new THREE.PlaneGeometry(2, 2); this.size = size; this.geo.index = b.index; this.geo.setAttribute("position", b.attributes.position); this.y0 = ter.at(c.x, c.z); this.geo.boundingSphere = new THREE.Sphere(c.setY(this.y0), raio); this.grow();
     this.mesh = new THREE.Mesh(this.geo, mat); this.mesh.matrixAutoUpdate = false;
   }
   private grow() {
     this.cap = this.cap ? this.cap * 2 : this.size; this.at = this.names_.map((k, j) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 4), 4); if (this.at[j]) (a.array as Float32Array).set(this.at[j].array as Float32Array); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(k, a); return a; });
-    if (this.n) this.geo.dispose(); this.lo = 1e9; this.hi = -1;
+    if (this.n) this.geo.dispose(); this.lo = this.at.map(() => 1e9); this.hi = this.at.map(() => -1);
   }
   put(k: number, v: number[][]) { v.forEach((q, j) => this.at[j].setXYZW(k, q[0], q[1], q[2], q[3])); this.touch(k); }
   push(v: number[][]) { if (this.n >= this.cap) this.grow(); const k = this.n++; this.put(k, v); this.geo.instanceCount = this.n; return k; }
-  touch(k: number) { if (k < this.lo) this.lo = k; if (k > this.hi) this.hi = k; }
-  flush() { if (this.hi < 0) return; for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(this.lo * 4, (this.hi - this.lo + 1) * 4); a.needsUpdate = true; } this.lo = 1e9; this.hi = -1; }
+  /** `so`: só este atributo mudou. */
+  touch(k: number, so = -1) { for (let j = so < 0 ? 0 : so; j < (so < 0 ? this.at.length : so + 1); j++) { if (k < this.lo[j]) this.lo[j] = k; if (k > this.hi[j]) this.hi[j] = k; } }
+  flush() { this.at.forEach((a, j) => { if (this.hi[j] < 0) return; const r = a.updateRanges[0], de = this.lo[j] * 4, ate = (this.hi[j] + 1) * 4; if (!r) a.addUpdateRange(de, ate - de); else { const f = Math.max(r.start + r.count, ate); r.start = Math.min(r.start, de); r.count = f - r.start; } a.needsUpdate = true; this.lo[j] = 1e9; this.hi[j] = -1; }); } // ladrilho fora da tela não é enviado: a faixa que espera cresce, em vez de se perder
 }
 
 const SLOTS = 1000, M = 1 << 20; // M: cada mancha se identifica por ladrilho e posição nele
@@ -80,9 +81,11 @@ export class Tracks {
   flush(cam: THREE.Vector3) { for (let i = 0; i < TILES; i++) { const t = this.tiles[i]; if (!t) continue; t.flush(); const s = (t.mesh.geometry as THREE.InstancedBufferGeometry).boundingSphere!; t.mesh.visible = this.on && cam.distanceTo(s.center) < 115; } }
 }
 
-/** Sangue no chão: fica para sempre, seca, e quem pisa espalha e leva na sola. */
+/** Ladrilhos do sangue: 40 m, para o campo manchado pedir poucas chamadas de desenho; `CHEIO` é só um teto de segurança, longe do que uma batalha longa alcança. */
+const SL = 40, SX = Math.ceil(W / SL), SN = SX * Math.ceil(D / SL), CHEIO = 24000;
+/** Sangue no chão: fica até o ladrilho encher, seca, e quem pisa espalha e leva na sola. */
 export class Stains {
-  group = new THREE.Group(); n = 0; private tiles: (Tile | null)[] = new Array(TILES).fill(null); private cell = new Map<number, number[]>(); private u: Record<string, THREE.IUniform>; private mat: THREE.ShaderMaterial; private ter: Terrain;
+  group = new THREE.Group(); n = 0; private tiles: (Tile | null)[] = new Array(SN).fill(null); private cell = new Map<number, number[]>(); private u: Record<string, THREE.IUniform>; private mat: THREE.ShaderMaterial; private ter: Terrain;
   constructor(ter: Terrain, noise: THREE.Texture) {
     this.ter = ter; this.u = { uT: { value: 0 }, uN: { value: noise } };
     this.mat = new THREE.ShaderMaterial({
@@ -103,9 +106,13 @@ export class Stains {
         }` });
   }
   add(t: number, x: number, z: number, size: number, grow = 0, stretch = 1) {
-    const T = this.ter, y = T.at(x, z); if (y < 0.02 || x < 1 || z < 1 || x > W - 1 || z > D - 1) return; const k = tileOf(x, z); let q = this.tiles[k]; if (!q) { q = this.tiles[k] = new Tile(k, ["aP", "aN", "aG", "aS"], 64, this.mat, T); q.mesh.renderOrder = 1; this.group.add(q.mesh); }
+    const T = this.ter, y = T.at(x, z); if (y < 0.02 || x < 1 || z < 1 || x > W - 1 || z > D - 1) return; const k = ((z / SL) | 0) * SX + ((x / SL) | 0); let q = this.tiles[k]; if (!q) { q = this.tiles[k] = new Tile(k, ["aP", "aN", "aG", "aS"], 64, this.mat, T, new THREE.Vector3(((k % SX) + 0.5) * SL, 0, (((k / SX) | 0) + 0.5) * SL), 33); q.mesh.renderOrder = 1; this.group.add(q.mesh); }
     const [nx, nz] = slope(T, x, z), a = Math.random() * 6.28, v = [[x, y, z, size], [nx, nz, Math.random(), stretch], [t, grow, 0, 0], [Math.sin(a), Math.cos(a), 0, 0]], c = T.idx(x, z); let L = this.cell.get(c); if (!L) this.cell.set(c, (L = []));
     if (L.length >= 48 && grow <= 0) { let b = L[0], w = -1; for (const e of L) { const i = e % M; if (e - i !== k * M) continue; if (q.at[3].getZ(i) > w && q.at[2].getY(i) <= 0) { w = q.at[3].getZ(i); b = e; } } if (w > 0) q.put(b % M, v); return; } // metro quadrado encharcado: a mancha mais gasta dá lugar à nova
+    if (q.n >= CHEIO) { // ladrilho cheio: sai a mancha mais gasta e mais velha; as poças ficam por último
+      const P = q.at[0], G = q.at[2].array, S = q.at[3].array; let b = 0, w = -1e9; for (let i = 0; i < q.n; i++) { const o = i * 4, e = S[o + 2] + (t - G[o]) * 1e-3 - (G[o + 1] > 0 ? 2 : 0); if (e > w) { w = e; b = i; } }
+      const d = T.idx(P.getX(b), P.getZ(b)), V = this.cell.get(d), j = V ? V.indexOf(k * M + b) : -1; if (j >= 0) V!.splice(j, 1); q.put(b, v); L.push(k * M + b); return;
+    }
     L.push(k * M + q.push(v)); this.n++;
   }
   /** Um pé em (x, z) andando para (dx, dz): espalha o que pisar e devolve quanto sangue levou na sola. */
@@ -116,7 +123,7 @@ export class Stains {
   }
   private smear(q: Tile, i: number, t: number, x: number, z: number, dx: number, dz: number, got: (v: number) => void) {
     const P = q.at[0], S = q.at[3], age = t - q.at[2].getX(i), g = q.at[2].getY(i); if (age < 0) return; const s = P.getW(i) * (g > 0 ? 0.22 + 0.78 * (1 - Math.exp(-age / g)) : 1); if (Math.hypot(P.getX(i) - x, P.getZ(i) - z) > s * 0.8 + 0.06) return;
-    const w = S.getZ(i), f = age < 150 ? 1 : 0.35; got(Math.min(1, s * 3.2) * f * (1 - 0.6 * w)); const nw = Math.min(1, w + (0.16 * f) / (1 + s * 3)), k = 0.35, mx = S.getX(i) * (1 - k) + dx * k, mz = S.getY(i) * (1 - k) + dz * k, l = Math.hypot(mx, mz) || 1; if (nw - w < 0.004) return; S.setXYZW(i, mx / l, mz / l, nw, 0); q.touch(i);
+    const w = S.getZ(i), f = age < 150 ? 1 : 0.35; got(Math.min(1, s * 3.2) * f * (1 - 0.6 * w)); const nw = Math.min(1, w + (0.16 * f) / (1 + s * 3)), k = 0.35, mx = S.getX(i) * (1 - k) + dx * k, mz = S.getY(i) * (1 - k) + dz * k, l = Math.hypot(mx, mz) || 1; if (nw - w < 0.004) return; S.setXYZW(i, mx / l, mz / l, nw, 0); q.touch(i, 3);
   }
   refit(near: Set<number>) { for (const c of near) { const L = this.cell.get(c); if (!L) continue; for (const e of L) { const q = this.tiles[(e / M) | 0]!, i = e % M, X = q.at[0].getX(i), Z = q.at[0].getZ(i), [nx, nz] = slope(this.ter, X, Z), y = this.ter.at(X, Z); if (Math.abs(y - q.at[0].getY(i)) > 0.3) q.at[3].setZ(i, 1); q.at[0].setY(i, y); q.at[1].setX(i, nx); q.at[1].setY(i, nz); q.touch(i); } } }
   flush(t: number, cam: THREE.Vector3) { this.u.uT.value = t; for (const q of this.tiles) { if (!q) continue; q.flush(); q.mesh.visible = cam.distanceTo((q.mesh.geometry as THREE.InstancedBufferGeometry).boundingSphere!.center) < 320; } }

@@ -1,12 +1,13 @@
-import type { Trench } from "./terrain.ts";
+import type { Mapa, Trench } from "./terrain.ts";
 import type { Gun } from "./artillery.ts";
 import type { Item } from "./homes.ts";
+import type { Canto, Faz, Trem } from "./canto.ts";
 export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
 export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid" | "ampara";
 /** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
 /** `obra`: ajeitando a trincheira; `roda`: convivendo; `espia`: foi ver algo de perto; `recado`: mensageiro entre companhias. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
-export interface Off { k: "dormir" | "comer" | "obra" | "roda" | "espia" | "recado" | "licao" | "rancho"; st: "go" | "on" | "up"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number; /** Na lição: é quem aprende. */ aluno?: boolean }
+export interface Off { k: "dormir" | "comer" | "obra" | "roda" | "espia" | "recado" | "licao" | "rancho" | "canto"; st: "go" | "on" | "up"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number; /** Na lição: é quem aprende. No canto: já pôs ou pegou. */ aluno?: boolean; /** Num recanto da turma: o que faz, em qual, e com que coisa. */ faz?: Faz; canto?: Canto; trem?: Trem }
 export type OrderKind = "hold" | "move" | "attack" | "entrench" | "charge" | "retreat";
 export type Form = "linha" | "atiradores" | "coluna" | "fila"; // fila: um atrás do outro, por dentro da trincheira
 export type FireMode = "livre" | "perto" | "salva";
@@ -45,9 +46,9 @@ export interface Soldier {
 }
 /** Cavalo: montado, preso enquanto a tropa combate a pé, solto, morto ou fora do campo. */
 export interface Horse { id: number; x: number; z: number; px: number; pz: number; face: number; pface: number; v: number; st: "up" | "tied" | "loose" | "dead" | "gone"; by: Soldier | null; hp: number; seed: number; gx: number; gz: number; t: number; hitT: number }
-export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Int32Array | null; t: number; still: boolean; fx: number; fz: number }
+export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Mapa | null; t: number; still: boolean; fx: number; fz: number }
 /** Caixa de munição (ou o paiol da base, que nunca esvazia). */
-export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Int32Array; was: number; cap?: number; lot?: number }
+export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Mapa; was: number; cap?: number; lot?: number }
 /** Caixa de granadas de um canhão. `chao`: assentada; `leva`: carregada por dois serventes; `sem`: perdida, à espera de outra. */
 /** `tampa`: 0 fechada, 1 aberta; `antes` e `agora` são os dois últimos passos, para o desenho interpolar; `quem` está com as mãos nela, há `pega` s. */
 export interface Chest extends Box { st: "chao" | "leva" | "sem"; t: number; by: Soldier[]; tampa: number; antes: number; agora: number; quem: Soldier | null; pega: number; toque: number }
@@ -90,5 +91,6 @@ export type Ev =
   | { k: "impact"; x: number; y: number; z: number; dx: number; dz: number; on: Surface }
   | { k: "hit"; x: number; y: number; z: number } | { k: "clash"; x: number; z: number } | { k: "body"; id: number; seed: number } | { k: "novo"; id: number } | { k: "fall"; id: number; dx: number; dz: number; f: number } | { k: "gib"; id: number; mask: number; x: number; y: number; z: number; dx: number; dz: number; force: number } | { k: "burn"; id: number; x: number; z: number; dead: boolean } | { k: "horse"; x: number; z: number } | { k: "wreck"; id: number; x: number; z: number } | { k: "rocket"; x: number; z: number } | { k: "horn"; side: Side; x: number; z: number }
   | { k: "gun"; x: number; y: number; z: number; face: number; el: number; metal: boolean } | { k: "boom"; x: number; y: number; z: number; on: "terra" | "agua" | "ar" } | { k: "skip"; x: number; y: number; z: number; dx: number; dz: number } | { k: "dud"; x: number; y: number; z: number; wet: boolean }
+  | { k: "canto"; canto: Canto; dx: number; dz: number; f: number } // um recanto da turma se desfaz
   | { k: "smash"; item: Item; y: number; dx: number; dz: number; f: number; all: boolean } // peça de trincheira: inteira em pedaços (`all`) ou só lascas
   | { k: "msg"; side: Side | -1; text: string; x: number; z: number; t: number };

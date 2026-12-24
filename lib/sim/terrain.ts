@@ -1,6 +1,6 @@
 // Campo de Tuiuti (24/05/1866), comprimido para 520 x 400 m.
 // x cresce para leste, z cresce para sul. Nível da água = 0.
-import { Rng, clamp, fbm, smooth } from "./rng.ts";
+import { Rng, clamp, fbm, smooth, hypot } from "./rng.ts";
 
 export const W = 520, D = 400, GW = W + 1, GD = D + 1;
 /** Hospitais, atrás de cada linha. */
@@ -11,7 +11,7 @@ export const DEPOT = [{ x: 228, z: 335 }, { x: 216, z: 15 }] as const;
 export const KITCHEN = [{ side: 0, x: 188, z: 336 }, { side: 0, x: 322, z: 338 }, { side: 1, x: 122, z: 11 }, { side: 1, x: 292, z: 10 }] as const;
 /** Cercado dos prisioneiros, na retaguarda de quem os prende. */
 export const PEN = [{ x: 120, z: 368 }, { x: 345, z: 11 }] as const;
-const CLEAR = [...HOSPITAL, ...DEPOT], kept = (x: number, z: number) => CLEAR.some((h) => Math.abs(h.x - x) < 11 && Math.abs(h.z - z) < 12) || KITCHEN.some((h) => Math.hypot(h.x - x, h.z - z) < 6) || PEN.some((h) => Math.abs(h.x - x) < 13 && Math.abs(h.z - z) < 10);
+const CLEAR = [...HOSPITAL, ...DEPOT], kept = (x: number, z: number) => CLEAR.some((h) => Math.abs(h.x - x) < 11 && Math.abs(h.z - z) < 12) || KITCHEN.some((h) => hypot(h.x - x, h.z - z) < 6) || PEN.some((h) => Math.abs(h.x - x) < 13 && Math.abs(h.z - z) < 10);
 export const NC = 4, NW = W / NC, ND = D / NC; // malha de navegação
 
 export type PropType = "tree" | "palm" | "bush" | "reed" | "mound" | "log" | "tent" | "wagon" | "crate";
@@ -25,11 +25,12 @@ export const LABOR = [36, 60, 40, 60] as const;
 export interface Cover { x: number; z: number; h: number }
 /** Faixa de passagem: a esta distância atrás de quem atira. */
 export const LANE = 0.95;
-export interface Trench { raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
+export interface Trench { raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Comprimento, rumo de a até b e frente: não mudam depois de traçada. */ L: number; ux: number; uz: number; fx: number; fz: number; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
 
+const medidas = (a: { x: number; z: number }, b: { x: number; z: number }, face: number) => { const L = hypot(b.x - a.x, b.z - a.z); return { L, ux: (b.x - a.x) / L, uz: (b.z - a.z) / L, fx: Math.sin(face), fz: Math.cos(face) }; };
 const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
   const dx = bx - ax, dz = bz - az, t = clamp(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz), 0, 1);
-  return Math.hypot(px - ax - dx * t, pz - az - dz * t);
+  return hypot(px - ax - dx * t, pz - az - dz * t);
 };
 const g = (d: number, s: number) => Math.exp(-(d * d) / (2 * s * s));
 
@@ -39,14 +40,44 @@ const FORDS = [95, 280, 440];
 export function woodDensity(x: number, z: number) {
   const edge = 128 + (fbm(z / 45 + 4, 2.5, 3) - 0.5) * 70;
   let d = smooth(edge + 8, edge - 14, x) * smooth(58, 92, z) * smooth(352, 318, z);
-  d *= smooth(0.8, 1.15, Math.hypot((x - 48) / 34, (z - 200) / 42)); // Potrero Pires: clareira na mata
+  d *= smooth(0.8, 1.15, hypot((x - 48) / 34, (z - 200) / 42)); // Potrero Pires: clareira na mata
   d *= smooth(3, 8, segDist(x, z, 60, 200, 140, 212)); // picada
   d *= smooth(3, 7, segDist(x, z, 95, 70, 62, 180));
   // ilhas de mato
-  d = Math.max(d, 0.8 * g(Math.hypot(x - 196, z - 128), 12), 0.75 * g(Math.hypot(x - 352, z - 236), 11), 0.8 * g(Math.hypot(x - 470, z - 130), 20));
+  d = Math.max(d, 0.8 * g(hypot(x - 196, z - 128), 12), 0.75 * g(hypot(x - 352, z - 236), 11), 0.8 * g(hypot(x - 470, z - 130), 20));
   return d;
 }
 export const palmDensity = (x: number, z: number) => smooth(375, 425, x + (fbm(x / 30, z / 30, 2) - 0.5) * 50) * smooth(95, 130, z) * smooth(330, 290, z);
+
+const casa = (x: number, z: number) => clamp((z / NC) | 0, 0, ND - 1) * NW + clamp((x / NC) | 0, 0, NW - 1);
+/** Caminhos até uma casa. Espalha-se a partir dela só até alcançar as casas perguntadas; o que já alcançou é definitivo. */
+export class Mapa {
+  private cost: Float32Array; private extra: Float32Array; private alvo: number; private dist: Float64Array | null = null; private next!: Int32Array; private heap: number[] = []; private key: number[] = [];
+  constructor(cost: Float32Array, extra: Float32Array, alvo: number) { this.cost = cost; this.extra = extra; this.alvo = alvo; }
+  /** A casa seguinte a esta no caminho, ou -1 no destino. */
+  de(i: number) { if (!this.dist || (this.heap.length && this.dist[i] > this.key[0])) this.anda(i); return this.next[i]; }
+  todo() { this.anda(-1); return this.next; }
+  private anda(ate: number) {
+    if (!this.dist) { this.dist = new Float64Array(NW * ND).fill(1e9); this.next = new Int32Array(NW * ND).fill(-1); this.dist[this.alvo] = 0; this.heap.push(this.alvo); this.key.push(0); }
+    const { cost, extra, dist, next, heap, key } = this;
+    while (heap.length) {
+      const i = heap[0], k = key[0]; if (ate >= 0 && dist[ate] <= k) return; const li = heap.pop()!, lk = key.pop()!, L = heap.length;
+      if (L) {
+        let c = 0; for (;;) { let m = c * 2 + 1; if (m >= L) break; let q = key[m]; if (m + 1 < L && key[m + 1] < q) q = key[++m]; if (q >= lk) break; heap[c] = heap[m]; key[c] = q; c = m; }
+        heap[c] = li; key[c] = lk;
+      }
+      if (k > dist[i]) continue;
+      const x = i % NW, z = (i / NW) | 0, a0 = x ? -1 : 0, a1 = x < NW - 1 ? 1 : 0, b1 = z < ND - 1 ? 1 : 0;
+      for (let b = z ? -1 : 0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+        const j = i + b * NW + a; if (dist[j] <= k) continue; // já definitiva (ou a própria)
+        const nd = k + (cost[j] + extra[j]) * (a && b ? 1.414 : 1); if (nd >= dist[j]) continue;
+        dist[j] = nd; next[j] = i; let c = heap.length; heap.push(j); key.push(nd);
+        while (c > 0) { const p = (c - 1) >> 1, q = key[p]; if (q <= nd) break; heap[c] = heap[p]; key[c] = q; c = p; }
+        heap[c] = j; key[c] = nd;
+      }
+    }
+  }
+}
 
 export class Terrain {
   base = new Float32Array(GW * GD);
@@ -56,7 +87,7 @@ export class Terrain {
   bags = new Float32Array(GW * GD); // sacos de areia: cobrem quem está atrás, com seteiras para atirar
   veg = new Float32Array(GW * GD); // opacidade por metro
   mud = new Float32Array(GW * GD);
-  navCost = new Float32Array(NW * ND);
+  navCost = new Float32Array(NW * ND); // trocada inteira a cada buildNav: os mapas já pedidos seguem com a sua
   smoke = new Float32Array(NW * ND); fire = new Uint8Array(NW * ND); // quadras em chamas, que as rotas contornam
   obst = new Float32Array(GW * GD).fill(1); // estacas e barricadas travam o passo
   covers: Cover[] = []; private cgrid = new Map<number, Cover[]>();
@@ -74,9 +105,9 @@ export class Terrain {
       // lombada aliada ao sul, elevação central e coxilhas laterais
       const ridge = 300 + 12 * Math.sin(x / 75);
       h += 6.2 * g(z - ridge, 25) * (0.72 + 0.28 * Math.cos((x - 260) / 130));
-      h += 5 * g(Math.hypot((x - 250) / 1.6, z - 172), 21);
-      h += 3.2 * g(Math.hypot(x - 405, (z - 205) / 1.4), 24);
-      h += 2.4 * g(Math.hypot(x - 165, (z - 250) / 1.3), 20);
+      h += 5 * g(hypot((x - 250) / 1.6, z - 172), 21);
+      h += 3.2 * g(hypot(x - 405, (z - 205) / 1.4), 24);
+      h += 2.4 * g(hypot(x - 165, (z - 250) / 1.3), 20);
       h += 1.2 * smooth(40, 10, z);
       // sangas secas: defiladas naturais, nunca abaixo do nível d'água
       const dry = h;
@@ -90,8 +121,8 @@ export class Terrain {
       const bottom = -1.15 + ford * 0.85;
       h += (bottom - h) * smooth(24, 9, ed);
       // lagoa Tuiuti e banhado do leste
-      h += (-0.95 - h) * smooth(1.35, 0.75, Math.hypot((x - 325) / 24, (z - 128) / 15) + (fbm(x / 10, z / 10, 2) - 0.5) * 0.4);
-      h += (-0.3 - h) * smooth(1.4, 0.7, Math.hypot((x - 478) / 30, (z - 262) / 40) + (fbm(x / 10, z / 10, 2) - 0.5) * 0.5);
+      h += (-0.95 - h) * smooth(1.35, 0.75, hypot((x - 325) / 24, (z - 128) / 15) + (fbm(x / 10, z / 10, 2) - 0.5) * 0.4);
+      h += (-0.3 - h) * smooth(1.4, 0.7, hypot((x - 478) / 30, (z - 262) / 40) + (fbm(x / 10, z / 10, 2) - 0.5) * 0.5);
       this.base[i] = h;
       this.mud[i] = smooth(0.75, 0.1, h);
     }
@@ -99,7 +130,7 @@ export class Terrain {
     // fosso de Mallet: escavado de antemão, parapeito para o lado aliado
     this.carve(212, 259, 308, 259, 1.45, 1.7, 0.95, 0, 1);
     for (const cx of [224, 248, 272, 296]) // atrás do parapeito de Mallet também há lugar para atiradores
-      this.trenches.push({ raze: false, kind: 0, id: this.ids++, side: 0, face: Math.PI, up: 0, want: false, off: 1.15, a: { x: cx + 12, z: 263.1 }, b: { x: cx - 12, z: 263.1 }, lip: Array.from({ length: 25 }, (_, k) => 262 * GW + cx - 12 + k), st: Array.from({ length: 24 }, (_, k) => ({ x: cx - (k - 11.5), z: 263.1, p: 1, cells: [] })) });
+      this.trenches.push({ raze: false, kind: 0, id: this.ids++, side: 0, face: Math.PI, up: 0, want: false, off: 1.15, a: { x: cx + 12, z: 263.1 }, b: { x: cx - 12, z: 263.1 }, ...medidas({ x: cx + 12, z: 263.1 }, { x: cx - 12, z: 263.1 }, Math.PI), lip: Array.from({ length: 25 }, (_, k) => 262 * GW + cx - 12 + k), st: Array.from({ length: 24 }, (_, k) => ({ x: cx - (k - 11.5), z: 263.1, p: 1, cells: [] })) });
     this.dig0 = this.dig.slice(); this.mud0 = this.mud.slice();
     this.populate(rng); this.bivouac();
     this.buildNav();
@@ -118,7 +149,7 @@ export class Terrain {
   private bivouac() {
     let n = 0; for (const z of [5.5, 13.5]) for (let x = 62; x < 440 && n < 34; x += 12) {
       let ok = !kept(x, z) && !DEPOT.some((d) => Math.abs(d.x - x) < 12); for (let j = -3; j <= 3 && ok; j++) for (let i = -3; i <= 3; i++) { const k = this.idx(x + i, z + j); if (this.cov[k] > 0.3 || this.H[k] < 0.5) { ok = false; break; } } if (!ok) continue;
-      n++; const r = ((x * 7) % 13) / 60 - 0.1; this.props.push({ t: "tent", x, z, s: 1, r }); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (Math.hypot(i, j) <= 1.8) { const k = this.idx(x + i, z + j); this.veg[k] = Math.max(this.veg[k], 1.2); }
+      n++; const r = ((x * 7) % 13) / 60 - 0.1; this.props.push({ t: "tent", x, z, s: 1, r }); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (hypot(i, j) <= 1.8) { const k = this.idx(x + i, z + j); this.veg[k] = Math.max(this.veg[k], 1.2); }
     }
   }
   private populate(rng: Rng) {
@@ -128,7 +159,7 @@ export class Terrain {
     };
     const disc = (x: number, z: number, r: number, v: number) => {
       for (let j = Math.floor(z - r); j <= z + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++)
-        if (i >= 0 && j >= 0 && i < GW && j < GD && Math.hypot(i - x, j - z) <= r) { const k = j * GW + i; this.veg[k] = Math.max(this.veg[k], v); }
+        if (i >= 0 && j >= 0 && i < GW && j < GD && hypot(i - x, j - z) <= r) { const k = j * GW + i; this.veg[k] = Math.max(this.veg[k], v); }
     };
     const solid = (x: number, z: number, h: number) => { if (kept(x, z)) return; const k = this.idx(x, z); this.cov[k] = Math.max(this.cov[k], h); this.addCover(Math.round(x), Math.round(z), h); };
     for (let z = 2; z < D; z += 3.6) for (let x = 2; x < W; x += 3.6) {
@@ -171,12 +202,12 @@ export class Terrain {
   crater(x: number, z: number, R: number, depth: number) {
     const big = depth > 0.3, wrecked = new Set<number>();
     if (big) for (const t of [...this.trenches]) {
-      if (this.fixed(t)) continue; let hit = 0; for (const s of t.st) { const d = Math.hypot(s.x - x, s.z - z); if (s.p <= 0 || d > R + 0.9) continue; for (const c of s.cells) if (c.d < 0 && s.p > 0.3) wrecked.add(c.i); hit++; this.undig(t, s, 1.15 * (1 - d / (R + 1.5))); }
+      if (this.fixed(t)) continue; let hit = 0; for (const s of t.st) { const d = hypot(s.x - x, s.z - z); if (s.p <= 0 || d > R + 0.9) continue; for (const c of s.cells) if (c.d < 0 && s.p > 0.3) wrecked.add(c.i); hit++; this.undig(t, s, 1.15 * (1 - d / (R + 1.5))); }
       if (hit && this.done(t) < 0.02) this.remove(t); // nada sobrou da obra
     }
-    if (big) for (const t of this.trenches) if (!t.kind && t.up > 0) { let n = 0; for (const i of t.lip) if (Math.hypot((i % GW) - x, ((i / GW) | 0) - z) < R + 0.3) { this.bags[i] = 0; n++; } if (n) { t.up = Math.max(0, t.up - n / t.lip.length); this.bagVersion++; } }
+    if (big) for (const t of this.trenches) if (!t.kind && t.up > 0) { let n = 0; for (const i of t.lip) if (hypot((i % GW) - x, ((i / GW) | 0) - z) < R + 0.3) { this.bags[i] = 0; n++; } if (n) { t.up = Math.max(0, t.up - n / t.lip.length); this.bagVersion++; } }
     for (let j = Math.max(1, Math.floor(z - R * 1.8)); j <= Math.min(D - 1, z + R * 1.8); j++) for (let i = Math.max(1, Math.floor(x - R * 1.8)); i <= Math.min(W - 1, x + R * 1.8); i++) {
-      const k = j * GW + i, d = Math.hypot(i - x, j - z) / (R * (0.88 + 0.24 * fbm(i * 0.7 + x, j * 0.7 + z, 2))); if (d > 1.7) continue;
+      const k = j * GW + i, d = hypot(i - x, j - z) / (R * (0.88 + 0.24 * fbm(i * 0.7 + x, j * 0.7 + z, 2))); if (d > 1.7) continue;
       let v = d < 1 ? -depth * (1 - d * d) : depth * 0.24 * smooth(1.7, 1.15, d); if (wrecked.has(k)) v *= 0.4; // a terra da borda escorre para dentro da vala
       const was = this.cut[k]; this.cut[k] = clamp(was + v, -1.7, 0.5); this.base[k] += this.cut[k] - was; this.H[k] = this.base[k] + this.dig[k]; this.scar[k] = Math.min(1, this.scar[k] + (d < 1 ? 1 : 1.5 * (1.7 - d))); this.veg[k] *= d < 1.2 ? 0.2 : 0.7; this.dirty.push(k);
     }
@@ -187,7 +218,7 @@ export class Terrain {
   addCover(x: number, z: number, h: number) { const c = { x, z, h }, k = ((z / 8) | 0) * 100 + ((x / 8) | 0); this.covers.push(c); const l = this.cgrid.get(k); if (l) l.push(c); else this.cgrid.set(k, [c]); }
   /** Troncos, cupins, carroças e caixotes em volta de um ponto. */
   coversNear(x: number, z: number, r: number, fn: (c: Cover) => void) {
-    for (let j = Math.max(0, ((z - r) / 8) | 0); j <= (z + r) / 8; j++) for (let i = Math.max(0, ((x - r) / 8) | 0); i <= (x + r) / 8; i++) for (const c of this.cgrid.get(j * 100 + i) ?? []) if (Math.hypot(c.x - x, c.z - z) < r) fn(c);
+    for (let j = Math.max(0, ((z - r) / 8) | 0); j <= (z + r) / 8; j++) for (let i = Math.max(0, ((x - r) / 8) | 0); i <= (x + r) / 8; i++) for (const c of this.cgrid.get(j * 100 + i) ?? []) if (hypot(c.x - x, c.z - z) < r) fn(c);
   }
   idx(x: number, z: number) { return clamp(Math.round(z), 0, D) * GW + clamp(Math.round(x), 0, W); }
   at(x: number, z: number) {
@@ -200,108 +231,87 @@ export class Terrain {
     return Math.max(0.3, (1 - d * 0.62) * (1 - this.mud[i] * 0.3) * (1 - Math.min(0.32, this.veg[i] * 2.2))) * this.obst[i];
   }
 
+  /** Com `piso`, devolve 0 assim que fica certo que não passa dele. */
   /** Fração do corpo do alvo visível do atirador. É daqui que sai a "defilada": cristas, sangas, parapeitos e troncos contam. */
-  vis(ax: number, az: number, ay: number, bx: number, bz: number, by: number, height: number, solidOnly = false) {
-    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+  vis(ax: number, az: number, ay: number, bx: number, bz: number, by: number, height: number, solidOnly = false, piso = 0) {
+    const dx = bx - ax, dz = bz - az, L = hypot(dx, dz);
     if (L < 1.6) return 1;
-    const ux = dx / L, uz = dz / L, top = by + height, { H, cov, veg, smoke, bags } = this;
+    const ux = dx / L, uz = dz / L, top = by + height, { H, cov, veg, smoke, bags } = this, teto = piso ? top - piso * 1.7 + 1e-6 : top, denso = piso ? Math.min(3.5, 1e-6 - Math.log(piso)) : 3.5;
     let need = -1e9, tr = 0, t = 0.8;
     while (t < L - 0.4) {
       const st = clamp(Math.min(t, L - t) * 0.12, 0.8, 4), x = ax + ux * t, z = az + uz * t;
       const i = ((z + 0.5) | 0) * GW + ((x + 0.5) | 0), h = H[i];
       const n = ay + (h + (t < 1.6 ? 0 : cov[i]) + (L - t < 3.2 ? bags[i] : 0) - ay) * L / t;
-      if (n > need) { need = n; if (need >= top) return 0; }
+      if (n > need) { need = n; if (need >= teto) return 0; }
       if (!solidOnly && t > 2 && ay + (top - ay) * t / L - h < 2.4) tr += veg[i] * st;
       if (!solidOnly) tr += smoke[((z / NC) | 0) * NW + ((x / NC) | 0)] * st * 0.02;
-      if (tr > 3.5) return 0;
+      if (tr > denso) return 0;
       t += st;
     }
     return clamp((top - Math.max(by, need)) / 1.7, 0, 1) * Math.exp(-tr);
   }
 
   buildNav() {
+    this.navCost = new Float32Array(NW * ND); this.front = [new Float32Array(NW * ND), new Float32Array(NW * ND)];
     for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
-      let c = 0;
-      for (const [a, b] of [[1, 1], [3, 1], [1, 3], [3, 3]]) c += 1 / this.speedAt(x * NC + a, z * NC + b);
+      const X = x * NC, Z = z * NC, c = 1 / this.speedAt(X + 1, Z + 1) + 1 / this.speedAt(X + 3, Z + 1) + 1 / this.speedAt(X + 1, Z + 3) + 1 / this.speedAt(X + 3, Z + 3);
       const s = Math.abs(this.at(x * NC, z * NC + 2) - this.at(x * NC + 4, z * NC + 2)) + Math.abs(this.at(x * NC + 2, z * NC) - this.at(x * NC + 2, z * NC + 4));
       this.navCost[z * NW + x] = c / 4 + s * 0.4 + this.fire[z * NW + x] * 14;
     }
-    this.front[0].fill(0); this.front[1].fill(0);
     for (const t of this.trenches) if (t.kind < 2 && !t.raze && this.done(t) > 0.5 && Math.cos(t.face) * (t.side ? 1 : -1) > 0.4) {
-      const fx = Math.sin(t.face), fz = Math.cos(t.face), L = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z);
+      const fx = Math.sin(t.face), fz = Math.cos(t.face), L = hypot(t.b.x - t.a.x, t.b.z - t.a.z);
       for (let q = 0; q <= L; q += 2) for (let d = 5; d <= 15; d += 2) { const x = t.a.x + ((t.b.x - t.a.x) * q) / L + fx * d, z = t.a.z + ((t.b.z - t.a.z) * q) / L + fz * d; if (x > 0 && z > 0 && x < W && z < D) this.front[t.side][((z / NC) | 0) * NW + ((x / NC) | 0)] = 1.2; }
     }
     // valas prontas atraem: andar por dentro delas custa menos da metade
     for (const t of this.trenches) if ((t.kind === 0 || t.kind === 3) && this.done(t) > 0.95) {
-      const L = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z), seen = new Set<number>();
+      const L = hypot(t.b.x - t.a.x, t.b.z - t.a.z), seen = new Set<number>();
       for (let q = 0; q <= L; q += 1) { const i = clamp(((t.a.z + ((t.b.z - t.a.z) * q) / L) / NC) | 0, 0, ND - 1) * NW + clamp(((t.a.x + ((t.b.x - t.a.x) * q) / L) / NC) | 0, 0, NW - 1); if (!seen.has(i)) { seen.add(i); if (!this.fire[i]) this.navCost[i] = 0.45; } }
     }
   }
 
   /** Trecho que passa diante dos canos de uma vala amiga. */
-  crosses(ax: number, az: number, bx: number, bz: number, side: number) { const L = Math.hypot(bx - ax, bz - az); let n = 0; for (let q = 0; q < L; q += 2) if (this.front[side][(((az + ((bz - az) * q) / L) / NC) | 0) * NW + (((ax + ((bx - ax) * q) / L) / NC) | 0)]) n += 2; return n; }
+  crosses(ax: number, az: number, bx: number, bz: number, side: number) { const L = hypot(bx - ax, bz - az); let n = 0; for (let q = 0; q < L; q += 2) if (this.front[side][(((az + ((bz - az) * q) / L) / NC) | 0) * NW + (((ax + ((bx - ax) * q) / L) / NC) | 0)]) n += 2; return n; }
   /** Soma em `batido` o terreno que este inimigo vê. É conta pesada: quem chama faz um inimigo por passo. */
   bate(t: { x: number; z: number }, batido: Float32Array, caution = 2.5) {
     const y = this.at(t.x, t.z) + 1.5; for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
-      const cx = x * NC + 2, cz = z * NC + 2, d = Math.hypot(t.x - cx, t.z - cz); if (d > 230) continue;
-      batido[z * NW + x] += (this.vis(t.x, t.z, y, cx, cz, this.at(cx, cz), 1.7) > 0.3 ? caution * (1 - d / 260) : 0) + (d < 45 ? caution * 1.5 : 0);
+      const cx = x * NC + 2, cz = z * NC + 2, d = hypot(t.x - cx, t.z - cz); if (d > 230) continue;
+      batido[z * NW + x] += (this.vis(t.x, t.z, y, cx, cz, this.at(cx, cz), 1.7, false, 0.3) > 0.3 ? caution * (1 - d / 260) : 0) + (d < 45 ? caution * 1.5 : 0);
     }
   }
   /** Campo de fluxo até (tx,tz). Com `batido`, evita o terreno que o inimigo vê. */
   flow(tx: number, tz: number, batido?: Float32Array, side = -1, shy?: Float32Array): Int32Array {
-    const n = NW * ND, dist = new Float64Array(n).fill(1e9), next = new Int32Array(n).fill(-1), extra = batido ?? new Float32Array(n);
+    const n = NW * ND, extra = batido ?? new Float32Array(n);
     if (side >= 0) { const f = this.front[side]; for (let i = 0; i < n; i++) extra[i] += f[i]; }
     if (shy) for (let i = 0; i < n; i++) extra[i] += shy[i];
-    const heap: number[] = [], key: number[] = [];
-    const push = (i: number, k: number) => {
-      let c = heap.length; heap.push(i); key.push(k);
-      while (c > 0) { const p = (c - 1) >> 1; if (key[p] <= k) break; heap[c] = heap[p]; key[c] = key[p]; c = p; }
-      heap[c] = i; key[c] = k;
-    };
-    const s = clamp((tz / NC) | 0, 0, ND - 1) * NW + clamp((tx / NC) | 0, 0, NW - 1);
-    dist[s] = 0; push(s, 0);
-    while (heap.length) {
-      const i = heap[0], k = key[0], li = heap.pop()!, lk = key.pop()!;
-      if (heap.length) {
-        let c = 0; const L = heap.length;
-        for (;;) { let m = c * 2 + 1; if (m >= L) break; if (m + 1 < L && key[m + 1] < key[m]) m++; if (key[m] >= lk) break; heap[c] = heap[m]; key[c] = key[m]; c = m; }
-        heap[c] = li; key[c] = lk;
-      }
-      if (k > dist[i]) continue;
-      const x = i % NW, z = (i / NW) | 0;
-      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-        if (!a && !b) continue;
-        const X = x + a, Z = z + b; if (X < 0 || Z < 0 || X >= NW || Z >= ND) continue;
-        const j = Z * NW + X, nd = k + (this.navCost[j] + extra[j]) * (a && b ? 1.414 : 1);
-        if (nd < dist[j]) { dist[j] = nd; next[j] = i; push(j, nd); }
-      }
-    }
-    return next;
+    return new Mapa(this.navCost, extra, casa(tx, tz)).todo();
   }
+  /** O mesmo mapa, sem batido, para quem só pergunta por algumas casas: calculado aos poucos, com a malha desta hora. */
+  mapa(tx: number, tz: number, side = -1) { return new Mapa(this.navCost, this.front[side] ?? new Float32Array(NW * ND), casa(tx, tz)); }
 
   /** Puxa um ponto para a vala mais próxima, na faixa de trás: quem passa rente anda por dentro e por trás de quem atira. */
   pull(x: number, z: number, horse = false, r = 2.8) {
     let bx = x, bz = z, bd = r;
     for (const t of this.trenches) if ((t.kind === 0 && !horse) || t.kind === 3) {
-      const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, k = clamp(((x - t.a.x) * dx + (z - t.a.z) * dz) / (dx * dx + dz * dz), 0, 1), px = t.a.x + dx * k, pz = t.a.z + dz * k, d = Math.hypot(px - x, pz - z);
+      if (Math.abs((x - t.a.x) * t.uz - (z - t.a.z) * t.ux) > bd + 1e-6) continue; // longe do eixo: a maioria
+      const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, k = clamp(((x - t.a.x) * dx + (z - t.a.z) * dz) / (dx * dx + dz * dz), 0, 1), px = t.a.x + dx * k, pz = t.a.z + dz * k, d = hypot(px - x, pz - z);
       if (d < bd && (t.kind ? this.done(t) > 0.95 : this.dig[this.idx(px, pz)] < -0.5)) { const k = t.kind ? 0 : LANE; bd = d; bx = px - Math.sin(t.face) * k; bz = pz - Math.cos(t.face) * k; }
     }
     return { x: bx, z: bz };
   }
   /** Caminho que prefere as valas: um metro lá dentro custa `w` de um metro a descoberto. `toll` encarece ou proíbe uma vala. */
   route(ax: number, az: number, bx: number, bz: number, w: number, toll?: (t: Trench) => number): { x: number; z: number; t: Trench | null }[] {
-    const goal = { x: bx, z: bz, t: null }, L = Math.hypot(bx - ax, bz - az); if (L < 9) return [goal];
+    const goal = { x: bx, z: bz, t: null }, L = hypot(bx - ax, bz - az); if (L < 9) return [goal];
     const N: { x: number; z: number; t: Trench | null }[] = [{ x: ax, z: az, t: null }, goal], on = (t: Trench, x: number, z: number) => { const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, k = clamp(((x - t.a.x) * dx + (z - t.a.z) * dz) / (dx * dx + dz * dz), 0, 1); return { x: t.a.x + dx * k, z: t.a.z + dz * k, t }; };
-    const C = this.trenches.filter((t) => { if (t.kind === 1 || t.kind === 2 || this.done(t) < (t.kind ? 0.95 : 0.6)) return false; const p = on(t, ax, az), q = on(t, bx, bz); return Math.min(Math.hypot(p.x - ax, p.z - az) + Math.hypot(p.x - bx, p.z - bz), Math.hypot(q.x - ax, q.z - az) + Math.hypot(q.x - bx, q.z - bz)) < L * 1.6 + 8; }), fee = new Map(C.map((t) => [t, toll?.(t) ?? 0]));
-    for (const t of C) { if (fee.get(t)! > 1e5) continue; N.push({ ...t.a, t }, { ...t.b, t }, on(t, ax, az), on(t, bx, bz)); for (const o of C) if (o !== t) for (const e of [o.a, o.b]) { const p = on(t, e.x, e.z); if (Math.hypot(p.x - e.x, p.z - e.z) < 2.5) N.push(p); } }
+    const C = this.trenches.filter((t) => { if (t.kind === 1 || t.kind === 2 || this.done(t) < (t.kind ? 0.95 : 0.6)) return false; const p = on(t, ax, az), q = on(t, bx, bz); return Math.min(hypot(p.x - ax, p.z - az) + hypot(p.x - bx, p.z - bz), hypot(q.x - ax, q.z - az) + hypot(q.x - bx, q.z - bz)) < L * 1.6 + 8; }), fee = new Map(C.map((t) => [t, toll?.(t) ?? 0]));
+    for (const t of C) { if (fee.get(t)! > 1e5) continue; N.push({ ...t.a, t }, { ...t.b, t }, on(t, ax, az), on(t, bx, bz)); for (const o of C) if (o !== t) for (const e of [o.a, o.b]) { const p = on(t, e.x, e.z); if (hypot(p.x - e.x, p.z - e.z) < 2.5) N.push(p); } }
     if (N.length === 2) return [goal];
     const n = N.length, dist = new Float64Array(n).fill(1e9), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n); dist[0] = 0;
     for (;;) {
       let i = -1, m = 1e9; for (let k = 0; k < n; k++) if (!done[k] && dist[k] < m) { m = dist[k]; i = k; } if (i < 0 || i === 1) break; done[i] = 1;
-      for (let k = 1; k < n; k++) if (!done[k]) { const same = N[i].t && N[i].t === N[k].t, d = Math.hypot(N[i].x - N[k].x, N[i].z - N[k].z) * (same ? w : 1) + (same || !N[k].t ? 0 : 1 + fee.get(N[k].t!)!); if (dist[i] + d < dist[k]) { dist[k] = dist[i] + d; prev[k] = i; } }
+      for (let k = 1; k < n; k++) if (!done[k]) { const same = N[i].t && N[i].t === N[k].t, d = hypot(N[i].x - N[k].x, N[i].z - N[k].z) * (same ? w : 1) + (same || !N[k].t ? 0 : 1 + fee.get(N[k].t!)!); if (dist[i] + d < dist[k]) { dist[k] = dist[i] + d; prev[k] = i; } }
     }
     const P: typeof N = []; for (let i = 1; i > 0; i = prev[i]) P.unshift(N[i]);
-    let walk = 0, x = ax, z = az; for (const p of P) { walk += Math.hypot(p.x - x, p.z - z); x = p.x; z = p.z; } return walk > Math.max(L * 1.7, L + 14) ? [goal] : P; // atrai, mas não desvia sem fim
+    let walk = 0, x = ax, z = az; for (const p of P) { walk += hypot(p.x - x, p.z - z); x = p.x; z = p.z; } return walk > Math.max(L * 1.7, L + 14) ? [goal] : P; // atrai, mas não desvia sem fim
   }
   addTrench(side: number, cx: number, cz: number, face: number, n: number, gap: number): Trench {
     const lx = Math.cos(face), lz = -Math.sin(face), h = (n * gap) / 2; return this.addSeg(side, { x: cx - lx * h, z: cz - lz * h }, { x: cx + lx * h, z: cz + lz * h }, face, n);
@@ -309,7 +319,7 @@ export class Terrain {
   /** Trincheira de ponta a ponta. As pontas são redondas: duas que se tocam viram uma vala só, em qualquer ângulo. */
   addSeg(side: number, a: { x: number; z: number }, b: { x: number; z: number }, face: number, n: number, kind: Kind = 0): Trench {
     const fx = Math.sin(face), fz = Math.cos(face), lx = Math.cos(face), lz = -Math.sin(face); if ((b.x - a.x) * lx + (b.z - a.z) * lz < 0) [a, b] = [b, a];
-    const L = Math.hypot(b.x - a.x, b.z - a.z), cx = (a.x + b.x) / 2, cz = (a.z + b.z) / 2, st: Station[] = [], lip: number[] = [], R = L / 2 + 5;
+    const L = hypot(b.x - a.x, b.z - a.z), cx = (a.x + b.x) / 2, cz = (a.z + b.z) / 2, st: Station[] = [], lip: number[] = [], R = L / 2 + 5;
     for (let k = 0; k < n; k++) { const q = (k + 0.5) / n; st.push({ x: clamp(a.x + (b.x - a.x) * q, 4, W - 4), z: clamp(a.z + (b.z - a.z) * q, 4, D - 4), p: 0, cells: [] }); }
     for (let z = Math.max(1, Math.floor(cz - R)); z <= Math.min(D - 1, cz + R); z++) for (let x = Math.max(1, Math.floor(cx - R)); x <= Math.min(W - 1, cx + R); x++) {
       const lat = (x - cx) * lx + (z - cz) * lz, dep = (x - cx) * fx + (z - cz) * fz, s = segDist(x, z, a.x, a.z, b.x, b.z);
@@ -322,7 +332,7 @@ export class Terrain {
       if (d > 0 && s < 2.1) lip.push(z * GW + x);
       st[clamp(Math.floor((lat / L + 0.5) * n), 0, n - 1)].cells.push({ i: z * GW + x, d });
     }
-    const t: Trench = { raze: false, kind, id: this.ids++, side, face, st, up: kind ? 1 : 0, want: false, off: 1.5, lip, a: { ...a }, b: { ...b } };
+    const t: Trench = { raze: false, kind, id: this.ids++, side, face, st, up: kind ? 1 : 0, want: false, off: 1.5, lip, a: { ...a }, b: { ...b }, ...medidas(a, b, face) };
     this.trenches.push(t); return t;
   }
   /** Assenta sacos de areia sobre o parapeito: mais alto e mais difícil de varar. */
@@ -339,10 +349,10 @@ export class Terrain {
   stripBags(t: Trench) { if (t.kind || !t.up) return; t.up = 0; t.want = false; this.restore(t, t.lip); }
   remove(t: Trench) { for (const s of t.st) s.p = 0; if (!t.kind) t.up = 0; this.trenches = this.trenches.filter((o) => o !== t); this.restore(t, [...t.st, ...(t.sala ? [t.sala] : [])].flatMap((s) => s.cells.map((c) => c.i)).concat(t.lip)); this.navDirty = true; }
   private restore(t: Trench, cells: number[]) {
-    const S = new Set(cells), m = t.st[t.st.length >> 1], R = (o: Trench) => Math.hypot(o.b.x - o.a.x, o.b.z - o.a.z) / 2 + (o.sala ? 9 : 6); // com o dormitório atrás
+    const S = new Set(cells), m = t.st[t.st.length >> 1], R = (o: Trench) => hypot(o.b.x - o.a.x, o.b.z - o.a.z) / 2 + (o.sala ? 9 : 6); // com o dormitório atrás
     for (const i of S) { this.dig[i] = this.dig0[i]; this.bags[i] = 0; this.obst[i] = 1; this.mud[i] = this.mud0[i]; }
     for (const o of this.trenches) {
-      const q = o.st[o.st.length >> 1]; if (Math.hypot(q.x - m.x, q.z - m.z) > R(o) + R(t)) continue;
+      const q = o.st[o.st.length >> 1]; if (hypot(q.x - m.x, q.z - m.z) > R(o) + R(t)) continue;
       for (const s of o.sala ? [...o.st, o.sala] : o.st) if (s.p > 0) for (const c of s.cells) if (S.has(c.i)) {
         if (o.kind === 1) { this.bags[c.i] = c.d * s.p; this.obst[c.i] = 1 - 0.55 * s.p; } else if (o.kind === 2) this.obst[c.i] = 1 - (1 - c.d) * s.p;
         else if (o.kind === 3) { this.dig[c.i] = c.d * s.p; this.mud[c.i] *= 1 - s.p; }

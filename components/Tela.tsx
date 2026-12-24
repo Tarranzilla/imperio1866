@@ -39,7 +39,7 @@ const balas = (c: Company) => { let n = 0, k = 0; for (const m of c.men) if (m.s
 /** O que está errado com a companhia, do pior para o menos grave. Vazio quando ela está bem. */
 function males(c: Company): string[] {
   const L: string[] = []; if (c.shaky) L.push("prestes a debandar"); if (c.cd < 20) L.push("inimigo à baioneta"); if (c.sup >= 0.45) L.push("pregada ao chão"); if (c.routing) L.push(conta(c.routing, "# homem em fuga", "# homens em fuga"));
-  if (!c.cap && c.active > 3) L.push("sem comando"); if (!c.band && balas(c) < 6) L.push(balas(c) < 1 ? "sem cartuchos" : "poucos cartuchos"); if (c.sleep < 0.3) L.push("com sono"); if (c.food < 0.3) L.push("com fome"); if (c.fat >= 0.5) L.push("exausta"); return L;
+  if (!c.cap && c.active > 3) L.push("sem comando"); const b = c.band ? 99 : balas(c); if (b < 6) L.push(b < 1 ? "sem cartuchos" : "poucos cartuchos"); if (c.sleep < 0.3) L.push("com sono"); if (c.food < 0.3) L.push("com fome"); if (c.fat >= 0.5) L.push("exausta"); return L;
 }
 const grave = (c: Company) => c.shaky || c.sup >= 0.45 || (!c.band && balas(c) < 1);
 
@@ -54,6 +54,12 @@ export function Placar({ g, click, mapa }: P & { mapa?: ReactNode }) {
       <button onClick={click(() => { g.menu = true; })}>Menu</button>
       <b className="py" title="Pontos do Paraguai. Quem chega a 1000 vence.">{Math.floor(S.score[1])}<span className="so"> Paraguai</span></b>{mapa}
     </header>);
+}
+
+/** Medidor ligado no menu: quadros por segundo, o quadro mais demorado e a memória. */
+export function Desempenho({ g }: { g: Game }) {
+  const m = g.medidor, mb = (v: number) => (v >= 1000 ? `${(v / 1024).toFixed(1).replace(".", ",")} GB` : `${v} MB`); if (!m.on) return null;
+  return <dl className="medidor vidro"><div title="Quadros por segundo no último segundo"><dt>FPS</dt><dd data-ruim={m.fps > 0 && m.fps < 30}>{m.fps || "…"}</dd></div><div title={`O quadro mais demorado dos últimos 3 segundos. No processador, em média: batalha ${m.batalha.toFixed(1)} ms, desenho ${m.desenho.toFixed(1)} ms`}><dt>Pior quadro</dt><dd>{m.pior} ms</dd></div><div title={m.memoria === null ? "Este navegador não informa a memória da página. O Chrome e o Edge informam." : "Memória do computador usada pelo jogo"}><dt>Memória</dt><dd>{!m.fps ? "…" : m.memoria === null ? "sem dado" : mb(m.memoria)}</dd></div><div title="Calculada pelas malhas, texturas e telas do jogo"><dt>Vídeo, cerca de</dt><dd>{m.video ? mb(m.video) : "…"}</dd></div></dl>;
 }
 
 /** Recados sobre o que o jogador está fazendo agora: pausa, mira de uma ordem, obra a entregar. */
@@ -191,7 +197,7 @@ function Detalhes({ g, click, L, one, avg, worst }: P & { L: Company[]; one: Com
 
 /** Quem é o soldado escolhido: o jeito, os amigos, por que faz o que faz e o que já passou. */
 function Man({ g, click, volta }: P & { volta: boolean }) {
-  const s = g.man!.s, S = g.sim, p = S.mente.gente.de(s), jeito = [pracaDe(s, p, S), ...jeitoDe(s, p)].filter(Boolean), fama = famaDe(p), agora = porque(s, S), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).filter((f, i, L) => !ROTINA.has(f.k) || L.slice(0, i).filter((q) => ROTINA.has(q.k)).length < 2).slice(0, g.mais ? 8 : 3); // no máximo duas linhas de rotina
+  const s = g.man!.s, S = g.sim, p = S.mente.gente.de(s), jeito = [pracaDe(s, p, S), ...jeitoDe(s, p)].filter(Boolean), fama = famaDe(p), agora = porque(s, S), seu = S.mente.canto.descreve(s, nameOf), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).filter((f, i, L) => !ROTINA.has(f.k) || L.slice(0, i).filter((q) => ROTINA.has(q.k)).length < 2).slice(0, g.mais ? 8 : 3); // no máximo duas linhas de rotina
   return (
     <Barra rotulo="Soldado" titulo={nameOf(s)} sub={`${stateOf(s, S.mente.on.noticia && S.mente.noticia.vigias.has(s.id))}`} lado={<>{volta && <button onClick={click(() => { g.ficha = false; })}>Ver a companhia</button>}<button aria-expanded={g.mais} onClick={click(() => { g.mais = !g.mais; })}>{g.mais ? "Menos" : "Detalhes"}</button><button aria-label="Fechar a ficha" onClick={click(() => { g.man = null; g.ficha = false; })}>×</button></>}>
       <div className="ficha">
@@ -199,6 +205,7 @@ function Man({ g, click, volta }: P & { volta: boolean }) {
           <p>{p.de.replace(/\.$/, "")}.{jeito.length > 0 && ` ${jeito[0].charAt(0).toUpperCase()}${jeito.join(", ").replace(/, ([^,]*)$/, " e $1").slice(1)}.`}{S.mente.on.oficios && !s.medic && s.rank !== 1 && ` Antes da guerra, era ${antesDe(p.side, p.name)}.`}</p>
           {p.apelido && <p><b>“{p.apelido}”</b> para a companhia: {fama}.</p>}
           {agora && <p><b>Agora:</b> {agora}{/[.!?]$/.test(agora) ? "" : "."}</p>}
+          {seu && <p>{seu}.</p>}
           {g.mais && <p>{vivo && `Sono ${pct(s.sleep)}, comida ${pct(s.food)}. `}{story(s)}</p>}
         </div>
         <div>

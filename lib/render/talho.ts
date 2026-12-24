@@ -1,24 +1,28 @@
 // O cômodo cavado, com paredes a prumo: um remendo de chão alinhado à planta, que entra no lugar do pedaço da malha fina que o cobre.
 // `relevo.ts` abre o buraco e refaz o terreno natural em volta; aqui ficam o piso, a rampa do corredor e as paredes.
+// A grade é reta, mas cada triângulo é cortado na linha do contorno: a parede acompanha a curva, sem degraus.
 import * as THREE from "three";
-import { PORTA, V0, V1, local, modulos, mundo, type Comodo } from "../sim/comodo";
+import { PORTA, margem, meia, modulos, mundo, local, rumo, type Comodo } from "../sim/comodo";
 import { clamp, fbm, smooth } from "../sim/rng";
 import type { Terrain } from "../sim/terrain";
 import { REFLEXO } from "./agua";
 
-/** Folga do piso para fora das escoras, espessura da parede de terra, e borda de terreno natural que o remendo leva junto. */
+/** Folga do piso para fora das escoras, espessura da parede de terra, borda de terreno natural que o remendo leva junto, onde ele começa na vala e o lado da grade. */
 const F = 0.08, E = 0.12, M = 0.75, VI = 0.7, PASSO = 0.3;
 type Alt = (x: number, z: number) => number;
-/** Linhas da grade: as marcas exatas e, entre elas, passos iguais. */
-const linhas = (m: number[]) => { const q = [...new Set(m.map((v) => +v.toFixed(4)))].sort((a, b) => a - b), L: number[] = []; for (let i = 0; i < q.length - 1; i++) { const n = Math.max(1, Math.round((q[i + 1] - q[i]) / PASSO)); for (let k = 0; k < n; k++) L.push(q[i] + ((q[i + 1] - q[i]) * k) / n); } L.push(q[q.length - 1]); return L; };
-const acha = (L: number[], v: number) => { let a = 0, b = L.length - 2; while (a < b) { const m = (a + b + 1) >> 1; if (L[m] <= v) a = m; else b = m - 1; } return a; };
+/** Ponto da grade: a, v, x, z, terreno, piso, distância até a parede (negativa dentro), inclinações do terreno e do piso, para onde a parede olha, as quatro misturas do solo. */
+const AA = 0, VV = 1, XX = 2, ZZ = 3, NAT = 4, PIS = 5, DIS = 6, NA = 7, NV = 8, PA = 9, PV = 10, SA = 11, SV = 12, COR = 13, TAM = 17;
 
 export class Talho {
-  readonly c: Comodo; /** O remendo está à vista e a malha fina, furada. */ on = false; velho = true; mesh: THREE.Mesh | null = null; private A: number[]; private B: number[]; private Y: Float32Array; private M: number[]; private p: number[]; private ramal = 0; private alt = 0; private ter: Terrain;
+  readonly c: Comodo; /** O remendo está à vista e a malha fina, furada. */ on = false; velho = true; mesh: THREE.Mesh | null = null; private na: number; private nb: number; private a0: number; private Q: Float64Array; private M: number[]; private p: number[]; private ramal = 0; private alt = 0; private ter: Terrain;
   constructor(ter: Terrain, c: Comodo) {
-    this.ter = ter; this.c = c; this.M = modulos(c); this.p = this.M.map(() => 0); const a = c.a0 - F, b = c.a1 + F;
-    this.A = linhas([a - M, a - E, a, -PORTA - M, -PORTA - E, -PORTA, PORTA, PORTA + E, PORTA + M, b, b + E, b + M]); this.B = linhas([VI, V0 - M, V0 - F - E, V0 - F, V1 + F, V1 + F + E, V1 + M]); this.Y = new Float32Array(this.A.length * this.B.length); this.mede();
+    this.ter = ter; this.c = c; this.M = modulos(c); this.p = this.M.map(() => 0); const K = c.caixa, f = c.boca, a = Math.min(K[0], f - 1.8) - M - PASSO, b = Math.max(K[1], f + 1.8) + M + PASSO; this.a0 = a; this.na = Math.ceil((b - a) / PASSO) + 1; this.nb = Math.ceil((K[3] + M + PASSO - VI) / PASSO) + 1; this.Q = new Float64Array(this.na * this.nb * TAM);
+    for (let j = 0; j < this.nb; j++) for (let i = 0; i < this.na; i++) { const o = (j * this.na + i) * TAM, A = a + i * PASSO, V = VI + j * PASSO, p = mundo(c, A, V); this.Q[o] = A; this.Q[o + VV] = V; this.Q[o + XX] = p.x; this.Q[o + ZZ] = p.z; this.Q[o + DIS] = this.dist(A, V); } this.ladeira(DIS, SA); this.mede();
   }
+  /** Até a parede mais perto: a da câmara ou a do corredor. */
+  private dist(a: number, v: number) { const c = this.c, s = margem(c, a, v) - F; return v < c.porta + 0.3 ? Math.min(s, Math.max(Math.abs(a - rumo(c, v)) - meia(c, v) - F, v - c.porta - 0.3)) : s; }
+  /** Inclinação de uma das alturas da grade, em a e em v. */
+  private ladeira(de: number, em: number) { const { Q, na, nb } = this, h = (i: number, j: number) => Q[(clamp(j, 0, nb - 1) * na + clamp(i, 0, na - 1)) * TAM + de]; for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const o = (j * na + i) * TAM + em; Q[o] = (h(i + 1, j) - h(i - 1, j)) / (2 * PASSO); Q[o + 1] = (h(i, j + 1) - h(i, j - 1)) / (2 * PASSO); } }
   /** Quanto já se cavou, lido do próprio chão: vale para a obra, para o aterro e para quem a desfez. Verdadeiro se mudou. */
   mede() {
     const T = this.ter, de = (k: number) => { const q = this.c.pecas[k]?.cells; if (!q?.length) return 0; let s = 0; for (const { i, d } of q) s += d < 0 ? clamp(T.dig[i] / d, 0, 1) : 0; const n = q.reduce((v, e) => v + (e.d < 0 ? 1 : 0), 0); return n ? s / n : 0; };
@@ -28,34 +32,38 @@ export class Talho {
   get cavado() { return this.ramal > 0.04 || this.p.some((v) => v > 0.04); }
   /** O remendo cobre este ponto? (`m`: folga para dentro) */
   cobre(x: number, z: number, m = 0) { const [a, v] = local(this.c, x, z); return this.tem(a, v, m); }
-  private tem(a: number, v: number, m = 0) { const A = this.A, B = this.B; return v > VI + m && v < B[B.length - 1] - m && a > A[0] + m && a < A[A.length - 1] - m && (v > V0 - M + m || Math.abs(a) < PORTA + M - m); }
+  private tem(a: number, v: number, m = 0) { const { na, nb, a0, Q } = this, x = (a - a0) / PASSO, y = (v - VI) / PASSO; if (v < VI + m || x < 0 || y < 0 || x >= na - 1 || y >= nb - 1) return false; const i = x | 0, j = y | 0, u = x - i, w = y - j, o = (j * na + i) * TAM + DIS, q = o + na * TAM; return (Q[o] * (1 - u) + Q[o + TAM] * u) * (1 - w) + (Q[q] * (1 - u) + Q[q + TAM] * u) * w < M - m; }
+  /** Quanto daquele trecho já foi cavado: cada módulo no seu passo. */
   private feito(a: number) { const b = Math.abs(a) - PORTA; let k = 0, d = 1e9; this.M.forEach((m, i) => { const e = Math.abs(m - a); if (e < d) { d = e; k = i; } }); const u = smooth(0, 0.25, b); return this.ramal * (1 - u) + this.p[k] * u; }
-  private conta(a: number, v: number, nat: number, x: number, z: number) {
-    const c = this.c, T = this.ter, sala = Math.max(c.a0 - F - a, a - c.a1 - F, V0 - F - v, v - V1 - F), rua = v <= V0 ? Math.abs(a) - PORTA : 9, t = clamp(Math.min(sala, rua) / E, 0, 1); if (t >= 1) return nat;
-    let fundo = c.chao, p = this.feito(a); if (sala > 1e-4 && v < V0) { const k = clamp((v - 1.8) / (V0 - F - 1.8), 0, 1), xi = Math.floor(x), zi = Math.floor(z), u = x - xi, w = z - zi, B = T.base, i = T.idx(xi, zi), j = T.idx(xi, zi + 1), b = (B[i] * (1 - u) + B[i + 1] * u) * (1 - w) + (B[j] * (1 - u) + B[j + 1] * u) * w; if (rua < sala + E) { p = this.ramal * smooth(VI, 1.4, v); } fundo = (b - 0.92) * (1 - k) + c.chao * k; }
-    let h = Math.min(nat, nat + (fundo - nat) * p); const mundoH = T.at(x, z); if (mundoH < c.chao - 0.15 && p > 0.9) h = Math.min(h, mundoH + 0.1); // cratera dentro do cômodo
-    return h + (nat - h) * t;
+  /** Altura do piso neste ponto, como se não houvesse parede: na câmara, plano; no corredor, a rampa que sai do fundo da vala. */
+  private piso(a: number, v: number, nat: number, x: number, z: number) {
+    const c = this.c, T = this.ter, V = c.porta; let fundo = c.chao, p = this.feito(a);
+    if (v < V + 0.3 && Math.abs(a - rumo(c, v)) - meia(c, v) < margem(c, a, v)) { const k = clamp((v - 1.8) / (V - 1.8), 0, 1), xi = Math.floor(x), zi = Math.floor(z), u = x - xi, w = z - zi, B = T.base, i = T.idx(xi, zi), j = T.idx(xi, zi + 1), b = (B[i] * (1 - u) + B[i + 1] * u) * (1 - w) + (B[j] * (1 - u) + B[j + 1] * u) * w; p = this.ramal * smooth(VI, 1.4, v); fundo = (b - 0.92) * (1 - k) + c.chao * k; }
+    let h = Math.min(nat, nat + (fundo - nat) * p); const m = T.at(x, z); if (m < c.chao - 0.15 && p > 0.9) h = Math.min(h, m + 0.1); // cratera dentro do cômodo
+    if (nat - h > 0.05) h += (fbm(x * 2.3 + 9, z * 2.3 + 4, 2) - 0.5) * 0.025; return h - 0.004;
   }
   /** Altura do remendo, triângulo a triângulo. */
   altura(x: number, z: number) {
-    const [a, v] = local(this.c, x, z), { A, B, Y } = this, i = acha(A, a), j = acha(B, v), n = A.length, u = clamp((a - A[i]) / (A[i + 1] - A[i]), 0, 1), w = clamp((v - B[j]) / (B[j + 1] - B[j]), 0, 1), o = j * n + i, b = Y[o + 1], c = Y[o + n];
-    if (u + w <= 1) return Y[o] + (b - Y[o]) * u + (c - Y[o]) * w; const d = Y[o + n + 1]; return d + (c - d) * (1 - u) + (b - d) * (1 - w);
+    const [a, v] = local(this.c, x, z), { na, nb, Q } = this, X = clamp((a - this.a0) / PASSO, 0, na - 1.001), Y = clamp((v - VI) / PASSO, 0, nb - 1.001), i = X | 0, j = Y | 0, u = X - i, w = Y - j, o = (j * na + i) * TAM, e = u + w <= 1, q = e ? o : o + (na + 1) * TAM, k = (n: number) => (e ? Q[q + n] + (Q[o + TAM + n] - Q[q + n]) * u + (Q[o + na * TAM + n] - Q[q + n]) * w : Q[q + n] + (Q[o + na * TAM + n] - Q[q + n]) * (1 - u) + (Q[o + TAM + n] - Q[q + n]) * (1 - w)), s = k(DIS);
+    return s <= 0 ? k(PIS) : s >= E ? k(NAT) : k(PIS) + (k(NAT) - k(PIS)) * (s / E);
   }
   /** Refaz a malha. `nat`: terreno em volta, sem o cômodo; `tinta`: as quatro misturas do solo neste ponto. */
   faz(nat: Alt, tinta: (x: number, z: number, o: number[]) => void, mat: THREE.Material, group: THREE.Group) {
-    this.velho = false; const { A, B, Y, c } = this, na = A.length, nb = B.length, X = new Float32Array(na * nb), Z = new Float32Array(na * nb), N = new Float32Array(na * nb);
-    for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const o = j * na + i, p = mundo(c, A[i], B[j]); X[o] = p.x; Z[o] = p.z; const g = nat(p.x, p.z); N[o] = g; Y[o] = this.conta(A[i], B[j], g, p.x, p.z) - 0.004; if (g - Y[o] > 0.05) Y[o] += (fbm(p.x * 2.3 + 9, p.z * 2.3 + 4, 2) - 0.5) * 0.025; }
-    const P: number[] = [], R: number[] = [], S: number[] = [], C: number[] = [], I: number[] = [], cell = (i: number, j: number) => { const o = j * na + i, da = A[i + 1] - A[i], dv = B[j + 1] - B[j]; return [(Y[o + 1] - Y[o] + Y[o + na + 1] - Y[o + na]) / 2 / da, (Y[o + na] - Y[o] + Y[o + na + 1] - Y[o + 1]) / 2 / dv]; }, G = Array.from({ length: (na - 1) * (nb - 1) }, (_, k) => cell(k % (na - 1), (k / (na - 1)) | 0)), ing = (i: number, j: number) => (i < 0 || j < 0 || i >= na - 1 || j >= nb - 1 ? null : G[j * (na - 1) + i]);
-    const s = Math.sin(c.f), k = Math.cos(c.f), cor = [0, 0, 0, 0];
+    this.velho = false; const { Q, na, nb, c } = this, cor = [0, 0, 0, 0], sn = Math.sin(c.f), cs = Math.cos(c.f);
+    for (let o = 0; o < Q.length; o += TAM) { const x = Q[o + XX], z = Q[o + ZZ], g = nat(x, z); Q[o + NAT] = g - 0.004; Q[o + PIS] = Q[o + DIS] < 0.6 ? this.piso(Q[o], Q[o + VV], g, x, z) : g - 0.004; if (Q[o + DIS] < M + 0.6) { tinta(x, z, cor); for (let k = 0; k < 4; k++) Q[o + COR + k] = cor[k]; } } this.ladeira(NAT, NA); this.ladeira(PIS, PA);
+    const P: number[] = [], R: number[] = [], S: number[] = [], C: number[] = []; type Pt = ArrayLike<number>;
+    const meio = (p: Pt, q: Pt, s: number) => { const u = (s - p[DIS]) / (q[DIS] - p[DIS]), r = new Array<number>(TAM); for (let k = 0; k < TAM; k++) r[k] = p[k] + (q[k] - p[k]) * u; r[DIS] = s; return r; };
+    /** Parte do polígono de um lado da linha `s`. */
+    const corta = (L: Pt[], s: number, menor: boolean) => { const O: Pt[] = []; L.forEach((p, k) => { const q = L[(k + 1) % L.length], a = menor ? p[DIS] <= s : p[DIS] >= s, b = menor ? q[DIS] <= s : q[DIS] >= s; if (a) O.push(p); if (a !== b && p[DIS] !== s && q[DIS] !== s) O.push(meio(p, q, s)); }); return O; };
+    const poe = (L: Pt[], parte: 0 | 1 | 2) => { // piso, parede, terreno em volta
+      if (L.length < 3) return; const V = L.map((q) => { const f = q[NAT] - q[PIS], u = parte === 1 ? clamp(q[DIS] / E, 0, 1) : parte / 2, y = q[PIS] + f * u; let ga = parte ? q[NA] : q[PA], gv = parte ? q[NV] : q[PV]; if (parte === 1) { const l = Math.hypot(q[SA], q[SV]) || 1, d = f / E; ga = (q[SA] / l) * d; gv = (q[SV] / l) * d; } const nx = -(ga * cs - gv * sn), nz = ga * sn + gv * cs, l = Math.hypot(nx, 1, nz), t = f * (1 - u), prumo = parte === 1 && f > 0.17; return [q[XX], y, q[ZZ], nx / l, 1 / l, nz / l, q[COR], q[COR + 1], Math.max(q[COR + 2], Math.min(1, t * 3)), q[COR + 3], prumo ? (t > 0.2 ? 0.45 : -0.1) : 0]; });
+      for (let k = 1; k + 1 < V.length; k++) for (const w of [V[0], V[k], V[k + 1]]) { P.push(w[0], w[1], w[2]); R.push(w[3], w[4], w[5]); S.push(w[6], w[7], w[8], w[9]); C.push(w[10]); }
+    };
     for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
-      if (!this.tem((A[i] + A[i + 1]) / 2, (B[j] + B[j + 1]) / 2)) continue; const g = ing(i, j)!, prumo = Math.hypot(g[0], g[1]) > 1.4, q0 = P.length / 3;
-      for (const [e, w] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-        const o = (j + w) * na + i + e; let ga = g[0], gv = g[1]; if (!prumo) { let n = 0; ga = gv = 0; for (const dj of [-1, 0]) for (const di of [-1, 0]) { const h = ing(i + e + di, j + w + dj); if (h && Math.hypot(h[0], h[1]) <= 1.4) { ga += h[0]; gv += h[1]; n++; } } ga /= n || 1; gv /= n || 1; } // a quina fica viva: parede e piso não misturam a luz
-        const nx = -(ga * k - gv * s), nz = -(-ga * s - gv * k), L = Math.hypot(nx, 1, nz); P.push(X[o], Y[o], Z[o]); R.push(nx / L, 1 / L, nz / L); tinta(X[o], Z[o], cor); const f = N[o] - Y[o]; S.push(cor[0], cor[1], Math.max(cor[2], Math.min(1, f * 3)), cor[3]); C.push(prumo ? (f > 0.2 ? 0.45 : -0.1) : 0);
-      }
-      I.push(q0, q0 + 1, q0 + 2, q0 + 1, q0 + 3, q0 + 2);
+      const o = (j * na + i) * TAM; if (Math.min(Q[o + DIS], Q[o + TAM + DIS], Q[o + na * TAM + DIS], Q[o + (na + 1) * TAM + DIS]) > M) continue; const [a, b, d, e] = [o, o + TAM, o + na * TAM, o + (na + 1) * TAM].map((q) => Q.subarray(q, q + TAM));
+      for (const L of [[a, b, d], [b, e, d]]) { const lo = Math.min(L[0][DIS], L[1][DIS], L[2][DIS]), hi = Math.max(L[0][DIS], L[1][DIS], L[2][DIS]); if (hi <= 0) poe(L, 0); else if (lo >= E) poe(L, 2); else { poe(corta(L, 0, true), 0); poe(corta(corta(L, 0, false), E, true), 1); poe(corta(L, E, false), 2); } }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(R, 3)); g.setAttribute("splat", new THREE.Float32BufferAttribute(S, 4)); g.setAttribute("cav", new THREE.Float32BufferAttribute(C, 1)); g.setIndex(I); g.computeBoundingSphere();
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(R, 3)); g.setAttribute("splat", new THREE.Float32BufferAttribute(S, 4)); g.setAttribute("cav", new THREE.Float32BufferAttribute(C, 1)); g.computeBoundingSphere();
     if (!this.mesh) { this.mesh = new THREE.Mesh(g, mat); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.matrixAutoUpdate = false; this.mesh.layers.enable(REFLEXO); group.add(this.mesh); } else { this.mesh.geometry.dispose(); this.mesh.geometry = g; } this.mesh.visible = true;
   }
   fim() { if (this.mesh) { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh = null; } this.on = false; }

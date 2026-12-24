@@ -5,19 +5,24 @@ import { D, GD, GW, W, type Terrain } from "../sim/terrain";
 import { clamp, fbm, smooth } from "../sim/rng";
 import { LOD } from "./detail";
 import { REFLEXO } from "./agua";
-import { V1, mundo, type Comodo } from "../sim/comodo";
+import { mundo, type Comodo } from "../sim/comodo";
 import { Talho } from "./talho";
 
 const T = 8, NX = W / T, NZ = D / T, S = 4, N = T * S + 1; // ladrilho de 8 m, 4 pontos por metro
 interface Fonte { spl: THREE.BufferAttribute; cav: THREE.BufferAttribute; idx: THREE.BufferAttribute; group: THREE.Group; mat: THREE.Material }
+/** Pesos de Catmull-Rom nos quartos de metro da malha fina. */
+const PESO = Array.from({ length: S }, (_, k) => { const t = k / S; return [((-t + 2) * t - 1) * t / 2, ((3 * t - 5) * t * t + 2) / 2, ((-3 * t + 4) * t + 1) * t / 2, ((t - 1) * t * t) / 2]; });
+/** Milésimos de segundo por quadro para refazer ladrilhos; ao menos um sempre sai. */
+const FOLGA = 1.5;
 export class Relevo {
   private on = new Map<number, THREE.Mesh>(); private livre: THREE.Mesh[] = []; private pede = new Set<number>(); private eleito = new Uint8Array(NX * NZ); private olha = new Set<number>(); private clock = 0; private ter: Terrain; private f: Fonte; private ix: THREE.BufferAttribute; private h = new Float32Array((N + 2) * (N + 2)); private J = new Float32Array((T + 5) * (T + 5));
-  /** Cômodos desta batalha, ligados por fora; sem isto, só há crateras e valas. */ comodos: (() => Comodo[]) | null = null; private salas = new Map<Comodo, { t: Talho; K: number[] }>(); private daSala = new Set<number>(); private visto = -1; private mapa: Uint8Array | null = null;
+  /** Cômodos desta batalha, ligados por fora; sem isto, só há crateras e valas. */ comodos: (() => Comodo[]) | null = null; private salas = new Map<Comodo, { t: Talho; K: number[]; h: number }>(); private daSala = new Set<number>(); private visto = -1; private mapa: Uint8Array | null = null;
   constructor(ter: Terrain, f: Fonte) {
     this.ter = ter; this.f = f; const a: number[] = []; for (let z = 0; z < N - 1; z++) for (let x = 0; x < N - 1; x++) { const i = z * N + x; a.push(i, i + N, i + 1, i + 1, i + N, i + N + 1); } this.ix = new THREE.BufferAttribute(new Uint16Array(a), 1);
     for (let k = 0; k < NX * NZ; k++) this.avalia(k);
   }
   get count() { return this.on.size; }
+  /** Sobe quando o chão que se vê muda em algum ladrilho. */ vez = 0; private mexeu = false;
   /** Altura do chão que se vê: a malha fina do ladrilho ligado, triângulo a triângulo; senão, a da simulação. */
   altura(x: number, z: number) {
     x = clamp(x, 0, W - 0.001); z = clamp(z, 0, D - 0.001); const m = this.on.get(((z / T) | 0) * NX + ((x / T) | 0)); if (!m) return this.ter.at(x, z); if (this.mapa?.[(z | 0) * GW + (x | 0)]) for (const { t } of this.salas.values()) if (t.on && t.cobre(x, z)) return t.altura(x, z); return this.fina(m, x, z);
@@ -33,13 +38,14 @@ export class Relevo {
   /** O ponto `i` da grade mudou de altura. */
   mudou(i: number) { const x = i % GW, z = (i / GW) | 0; for (const a of [-2, 2]) for (const b of [-2, 2]) this.olha.add(clamp(((z + b) / T) | 0, 0, NZ - 1) * NX + clamp(((x + a) / T) | 0, 0, NX - 1)); }
   /** Alturas em volta do ladrilho, já sem os cômodos talhados: onde eles cavaram, o terreno de antes. */
-  private janela(X: number, Z: number, S: Talho[]) { const q = this.ter, J = this.J, n = T + 5; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) J[j * n + i] = q.H[clamp(Z + j - 2, 0, GD - 1) * GW + clamp(X + i - 2, 0, GW - 1)]; for (const t of S) for (const p of t.c.pecas) for (const { i, d } of p.cells) if (d < 0) { const x = (i % GW) - X + 2, z = ((i / GW) | 0) - Z + 2; if (x >= 0 && z >= 0 && x < n && z < n) J[z * n + x] = q.base[i]; } }
+  private janela(X: number, Z: number, S: Talho[]) { const q = this.ter, J = this.J, n = T + 5; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) J[j * n + i] = q.H[clamp(Z + j - 2, 0, GD - 1) * GW + clamp(X + i - 2, 0, GW - 1)]; for (const t of S) for (const p of t.c.pecas) for (const { i, d, n: v = 0 } of p.cells) if (d < 0) { const x = (i % GW) - X + 2, z = ((i / GW) | 0) - Z + 2; if (x >= 0 && z >= 0 && x < n && z < n) J[z * n + x] = q.base[i] + v; } }
   private alt(x: number, z: number, X: number, Z: number) { // Catmull-Rom nos dois eixos: a cratera fica redonda, e não facetada
-    const H = this.J, L = T + 5, xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, w = (t: number) => [((-t + 2) * t - 1) * t / 2, ((3 * t - 5) * t * t + 2) / 2, ((-3 * t + 4) * t + 1) * t / 2, ((t - 1) * t * t) / 2], A = w(fx), B = w(fz); let s = 0;
+    const H = this.J, L = T + 5, xi = Math.floor(x), zi = Math.floor(z), A = PESO[(x - xi) * S], B = PESO[(z - zi) * S]; let s = 0;
     for (let b = 0; b < 4; b++) { const r = clamp(zi + b + 1 - Z, 0, L - 1) * L; let q = 0; for (let a = 0; a < 4; a++) q += A[a] * H[r + clamp(xi + a + 1 - X, 0, L - 1)]; s += B[b] * q; } return s;
   }
   private bi(A: ArrayLike<number>, x: number, z: number, n = 1, o = 0) { const xi = Math.min(W - 1, x | 0), zi = Math.min(D - 1, z | 0), fx = x - xi, fz = z - zi, i = zi * GW + xi; return (A[i * n + o] * (1 - fx) + A[(i + 1) * n + o] * fx) * (1 - fz) + (A[(i + GW) * n + o] * (1 - fx) + A[(i + GW + 1) * n + o] * fx) * fz; }
   private faz(k: number) {
+    this.mexeu = true;
     const X = (k % NX) * T, Z = ((k / NX) | 0) * T, q = this.ter, tem = (a: number, b: number) => { const x = (k % NX) + a, z = ((k / NX) | 0) + b; return x >= 0 && z >= 0 && x < NX && z < NZ && this.eleito[z * NX + x] === 1 && (LOD.hi || this.daSala.has(z * NX + x)); }, salas = [...this.salas.values()].filter((s) => s.t.on && s.K.includes(k)).map((s) => s.t); this.janela(X, Z, salas); for (const t of salas) t.velho = true;
     const viz = [-1, 0, 1].map((b) => [-1, 0, 1].map((a) => tem(a, b))), h = this.h, M = N + 2;
     for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
@@ -65,29 +71,29 @@ export class Relevo {
   private planta() {
     if (!this.comodos || this.visto === this.ter.digVersion) return; this.visto = this.ter.digVersion; const L = this.comodos(); let muda = false;
     for (const [c, s] of this.salas) { s.t.mede(); if (!L.includes(c) && !s.t.cavado) { s.t.fim(); this.salas.delete(c); for (const k of s.K) this.pede.add(k); muda = true; } } // abandonado, o buraco continua de paredes a prumo até ser aterrado
-    for (const c of L) { if (this.salas.has(c)) continue; const t = new Talho(this.ter, c); if (!t.cavado) continue; const K = new Set<number>(); for (let v = 0; v <= V1 + 3; v += 1) for (let a = c.a0 - 2.5; a <= c.a1 + 3; a += 1) { const p = mundo(c, a, v); if (p.x > 0 && p.z > 0 && p.x < W && p.z < D) K.add(((p.z / T) | 0) * NX + ((p.x / T) | 0)); } this.salas.set(c, { t, K: [...K] }); muda = true; }
+    for (const c of L) { if (this.salas.has(c)) continue; const t = new Talho(this.ter, c); if (!t.cavado) continue; const K = new Set<number>(); for (let v = 0; v <= c.caixa[3] + 2.5; v += 1) for (let a = Math.min(c.caixa[0], -2.6) - 1.5; a <= Math.max(c.caixa[1], 2.6) + 2; a += 1) { const p = mundo(c, a, v); if (p.x > 0 && p.z > 0 && p.x < W && p.z < D) K.add(((p.z / T) | 0) * NX + ((p.x / T) | 0)); } this.salas.set(c, { t, K: [...K], h: 0 }); muda = true; }
     if (!muda) return; const antes = [...this.daSala]; this.daSala.clear(); for (const s of this.salas.values()) for (const k of s.K) this.daSala.add(k); for (const k of [...antes, ...this.daSala]) this.avalia(k);
     this.mapa = this.salas.size ? new Uint8Array(GW * GD) : null; for (const { t } of this.salas.values()) { const R = 14; for (let z = Math.max(0, Math.floor(t.c.z - R)); z <= Math.min(GD - 1, t.c.z + R); z++) for (let x = Math.max(0, Math.floor(t.c.x - R)); x <= Math.min(GW - 1, t.c.x + R); x++) if ([0, 1].some((b) => [0, 1].some((a) => t.cobre(x + a, z + b, -0.8)))) this.mapa![z * GW + x] = 1; }
   }
   /** Liga ou desliga o talho de cada cômodo, conforme todos os seus ladrilhos estejam na malha fina. */
-  private talha() {
-    for (const { t, K } of this.salas.values()) { const quer = t.cavado && K.every((k) => this.on.has(k)); if (quer !== t.on) { t.on = quer; if (t.mesh) t.mesh.visible = quer; for (const k of K) if (this.on.has(k)) this.faz(k); } }
-    for (const { t } of this.salas.values()) if (t.on && t.velho) { const sp = this.f.spl.array; t.faz((x, z) => { const m = this.on.get(((z / T) | 0) * NX + ((x / T) | 0)); return m ? this.fina(m, x, z) : this.ter.at(x, z); }, (x, z, o) => { for (let c = 0; c < 4; c++) o[c] = this.bi(sp, x, z, 4, c); }, this.f.mat, this.f.group); }
+  private talha(dt: number) {
+    for (const s of this.salas.values()) { const { t, K } = s, quer = t.cavado && K.every((k) => this.on.has(k)); s.h -= dt; if (quer !== t.on) { t.on = quer; s.h = 0; if (t.mesh) t.mesh.visible = quer; for (const k of K) if (this.on.has(k)) this.faz(k); } }
+    for (const s of this.salas.values()) if (s.t.on && s.t.velho && s.h <= 0) { const t = s.t; s.h = 0.25; this.mexeu = true; const sp = this.f.spl.array; t.faz((x, z) => { const m = this.on.get(((z / T) | 0) * NX + ((x / T) | 0)); return m ? this.fina(m, x, z) : this.ter.at(x, z); }, (x, z, o) => { for (let c = 0; c < 4; c++) o[c] = this.bi(sp, x, z, 4, c); }, this.f.mat, this.f.group); }
   }
   private nova() { const g = new THREE.BufferGeometry(), n = N * N; g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute("splat", new THREE.BufferAttribute(new Float32Array(n * 4), 4)); g.setAttribute("cav", new THREE.BufferAttribute(new Float32Array(n), 1)); g.setIndex(this.ix); const m = new THREE.Mesh(g, this.f.mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.layers.enable(REFLEXO); this.f.group.add(m); return m; }
   /** Tira (ou devolve) o pedaço da malha comum que o ladrilho fino substitui. */
   private fura(k: number, sai: boolean) {
     const X = (k % NX) * T, Z = ((k / NX) | 0) * T, A = this.f.idx.array as Uint32Array; for (let z = Z; z < Z + T; z++) { let o = (z * W + X) * 6; this.f.idx.addUpdateRange(o, T * 6); for (let x = X; x < X + T; x++) { const i = z * GW + x; if (sai) A.fill(0, o, o + 6); else { A[o] = i; A[o + 1] = i + GW; A[o + 2] = i + 1; A[o + 3] = i + 1; A[o + 4] = i + GW; A[o + 5] = i + GW + 1; } o += 6; } } this.f.idx.needsUpdate = true;
   }
-  private tira(k: number) { const m = this.on.get(k); if (!m) return; m.visible = false; this.livre.push(m); this.on.delete(k); this.fura(k, false); }
-  update(dt: number, x: number, z: number) { this.planta(); this.ronda(dt, x, z); if (this.salas.size) this.talha(); }
+  private tira(k: number) { const m = this.on.get(k); if (!m) return; this.mexeu = true; m.visible = false; this.livre.push(m); this.on.delete(k); this.fura(k, false); }
+  update(dt: number, x: number, z: number, chao = true) { if (chao) this.planta(); this.ronda(dt, x, z); if (this.salas.size) this.talha(dt); if (this.mexeu) { this.mexeu = false; this.vez++; } }
   private ronda(dt: number, x: number, z: number) {
     if (this.olha.size) { for (const k of this.olha) { this.avalia(k); this.pede.add(k); } this.olha.clear(); }
-    const fino = LOD.top ? 85 : LOD.hi ? 52 : 0, reach = Math.max(fino, this.salas.size ? 48 : 0), vai = (k: number) => (this.daSala.has(k) ? reach : fino); let n = 0; // no nível baixo, só os cômodos ganham malha fina
-    for (const k of this.pede) { if (!this.on.has(k)) { this.pede.delete(k); continue; } if (n++ >= 6) break; this.pede.delete(k); if (this.eleito[k]) this.faz(k); else this.tira(k); }
+    const fino = LOD.top ? 85 : LOD.hi ? 52 : 0, reach = Math.max(fino, this.salas.size ? 48 : 0), vai = (k: number) => (this.daSala.has(k) ? reach : fino); const t0 = performance.now(), cheio = (n: number) => n > 0 && (n >= 6 || performance.now() - t0 > FOLGA); let n = 0; // no nível baixo, só os cômodos ganham malha fina
+    for (const k of this.pede) { if (!this.on.has(k)) { this.pede.delete(k); continue; } if (cheio(n++)) break; this.pede.delete(k); if (this.eleito[k]) this.faz(k); else this.tira(k); }
     if ((this.clock -= dt) > 0) return; this.clock = 0.12; const d = (k: number) => Math.hypot((k % NX) * T + T / 2 - x, ((k / NX) | 0) * T + T / 2 - z);
     for (const k of [...this.on.keys()]) if (d(k) > vai(k) + 12 || !vai(k)) this.tira(k); if (!reach) return; let q = 0; const L: [number, number][] = [];
     for (let j = Math.max(0, ((z - reach) / T) | 0); j <= Math.min(NZ - 1, (z + reach) / T); j++) for (let i = Math.max(0, ((x - reach) / T) | 0); i <= Math.min(NX - 1, (x + reach) / T); i++) { const k = j * NX + i; if (this.eleito[k] && !this.on.has(k)) { const v = d(k); if (v < vai(k)) L.push([v, k]); } }
-    L.sort((a, b) => a[0] - b[0]); for (const [, k] of L) { if (q++ >= 6 || this.on.size >= (LOD.top ? 150 : 70)) break; this.faz(k); }
+    L.sort((a, b) => a[0] - b[0]); for (const [, k] of L) { if (this.on.size >= (LOD.top ? 150 : 70)) break; if (cheio(q++)) { this.clock = 0; break; } this.faz(k); } // o que não coube segue no próximo quadro
   }
 }

@@ -1,5 +1,5 @@
 // Vegetação viva: árvores que tombam e queimam, fogo que corre pelo capim e salta de copa em copa.
-import { Rng, clamp, fbm, smooth } from "./rng.ts";
+import { Rng, clamp, fbm, smooth, hypot } from "./rng.ts";
 import { D, DEPOT, GD, GW, HOSPITAL, NC, NW, W, woodDensity, type PropType, type Terrain } from "./terrain.ts";
 
 export const FC = 2, FW = W / FC, FD = D / FC;
@@ -31,7 +31,7 @@ export class Wild {
     for (let j = 0; j < FD; j++) for (let i = 0; i < FW; i++) {
       const x = i * FC + 1, z = j * FC + 1, h = ter.at(x, z); if (h < 0.35) continue;
       let f = smooth(0.35, 1.1, h) * smooth(0.36, 0.6, fbm(x / 24 + 7, z / 24 + 31, 3)) * (0.75 + 0.25 * woodDensity(x, z)) + Math.min(0.5, ter.veg[ter.idx(x, z)]); // manchas secas e manchas úmidas
-      if (z > 335 && x > 130 && x < 385) f *= 0.15; if ([...HOSPITAL, ...DEPOT].some((q) => Math.hypot(q.x - x, q.z - z) < 16)) f = 0;
+      if (z > 335 && x > 130 && x < 385) f *= 0.15; if ([...HOSPITAL, ...DEPOT].some((q) => hypot(q.x - x, q.z - z) < 16)) f = 0;
       this.fuel[j * FW + i] = clamp(f, 0, 1);
     }
   }
@@ -42,14 +42,14 @@ export class Wild {
   /** Quanto o fogo ameaça quem fica parado em (x, z): 1 nas chamas, menos quanto mais longe, 0 a `SEGURO` metros delas. O vento o empurra, e do lado para onde sopra ele conta mais perto. */
   perigo(x: number, z: number) {
     if (!this.lit.length) return 0; const n = Math.ceil((SEGURO * 1.3) / FC), X = (x / FC) | 0, Z = (z / FC) | 0; let v = 0;
-    for (let b = -n; b <= n; b++) for (let a = -n; a <= n; a++) { const i = X + a, j = Z + b; if (i < 0 || j < 0 || i >= FW || j >= FD || this.glow[j * FW + i] < 0.4) continue; const dx = x - (i * FC + 1), dz = z - (j * FC + 1), d = Math.hypot(dx, dz), w = d > 0.1 ? (dx * WIND.x + dz * WIND.z) / d : 0; v = Math.max(v, 1 - d / (SEGURO * (1 + 0.3 * Math.max(0, w)))); }
+    for (let b = -n; b <= n; b++) for (let a = -n; a <= n; a++) { const i = X + a, j = Z + b; if (i < 0 || j < 0 || i >= FW || j >= FD || this.glow[j * FW + i] < 0.4) continue; const dx = x - (i * FC + 1), dz = z - (j * FC + 1), d = hypot(dx, dz), w = d > 0.1 ? (dx * WIND.x + dz * WIND.z) / d : 0; v = Math.max(v, 1 - d / (SEGURO * (1 + 0.3 * Math.max(0, w)))); }
     return v;
   }
   private shine() {
     const G = this.glow, L = this.lit, set = (X: number, Z: number, v: number) => { if (X < 0 || Z < 0 || X >= FW || Z >= FD) return; const k = Z * FW + X; if (!G[k]) L.push(k); if (v > G[k]) G[k] = v; };
     for (const k of L) G[k] = 0; L.length = 0;
     for (const i of this.burning) { const X = i % FW, Z = (i / FW) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) set(X + a, Z + b, a || b ? 0.45 : 1); }
-    for (const t of this.blazing) { const X = (t.x / FC) | 0, Z = (t.z / FC) | 0, r = t.t === "bush" ? 1 : 2; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const d = Math.hypot((X + a) * FC + 1 - t.x, (Z + b) * FC + 1 - t.z); if (t.t === "bush" ? d < 2.4 : d < 4) set(X + a, Z + b, d < (t.t === "bush" ? 1.4 : 2.3) ? 1 : 0.45); } }
+    for (const t of this.blazing) { const X = (t.x / FC) | 0, Z = (t.z / FC) | 0, r = t.t === "bush" ? 1 : 2; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const d = hypot((X + a) * FC + 1 - t.x, (Z + b) * FC + 1 - t.z); if (t.t === "bush" ? d < 2.4 : d < 4) set(X + a, Z + b, d < (t.t === "bush" ? 1.4 : 2.3) ? 1 : 0.45); } }
     for (const q of this.hearths) set((q.x / FC) | 0, (q.z / FC) | 0, 1);
     const N = this.ter.fire; N.fill(0); for (const k of L) if (G[k] > 0.2) N[(((k / FW) | 0) * FC / NC | 0) * NW + ((k % FW) * FC / NC | 0)] = 1;
   }
@@ -59,7 +59,7 @@ export class Wild {
   hearths: { x: number; z: number }[] = [];
   hot(x: number, z: number) { return this.heat[this.id(x, z)] > 0; }
   treesNear(x: number, z: number, r: number, fn: (t: Tree, d: number) => void) {
-    for (let j = Math.max(0, ((z - r) / FC) | 0); j <= Math.min(FD - 1, (z + r) / FC); j++) for (let i = Math.max(0, ((x - r) / FC) | 0); i <= Math.min(FW - 1, (x + r) / FC); i++) for (const t of this.cell.get(j * FW + i) ?? []) { const d = Math.hypot(t.x - x, t.z - z); if (d <= r) fn(t, d); }
+    for (let j = Math.max(0, ((z - r) / FC) | 0); j <= Math.min(FD - 1, (z + r) / FC); j++) for (let i = Math.max(0, ((x - r) / FC) | 0); i <= Math.min(FW - 1, (x + r) / FC); i++) for (const t of this.cell.get(j * FW + i) ?? []) { const d = hypot(t.x - x, t.z - z); if (d <= r) fn(t, d); }
   }
 
   /** Acende o capim; `sure` ignora a umidade. Vala, água e chão já queimado não pegam. */
@@ -77,7 +77,7 @@ export class Wild {
     T.setCover(t.x, t.z, Math.min(0.9, t.cut)); this.falls.push({ t: now + 1.5, tree: t });
   }
   /** O mato some e deixa ver através. */
-  private thin(x: number, z: number, r: number) { const T = this.ter; for (let j = Math.floor(z - r); j <= z + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (i >= 0 && j >= 0 && i < GW && j < GD && Math.hypot(i - x, j - z) <= r) T.veg[j * GW + i] *= 0.25; }
+  private thin(x: number, z: number, r: number) { const T = this.ter; for (let j = Math.floor(z - r); j <= z + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (i >= 0 && j >= 0 && i < GW && j < GD && hypot(i - x, j - z) <= r) T.veg[j * GW + i] *= 0.25; }
 
   /** Explosão de granada em (x, z): quebra, derruba e às vezes acende. */
   blast(x: number, z: number, now: number, power = 1) {
@@ -89,7 +89,7 @@ export class Wild {
       if (d < 4.5 && r.next() < 0.28) this.torch(t);
     });
     for (let k = 0; k < 3; k++) if (r.next() < 0.3) this.ignite(x + r.range(-3, 3), z + r.range(-3, 3));
-    this.ter.props.forEach((p, i) => { if ((p.t === "mound" || p.t === "crate" || p.t === "log") && Math.hypot(p.x - x, p.z - z) < 1.7 * power && !this.gone.includes(i)) { this.gone.push(i); if (p.t === "log") for (let k = -2.2; k <= 2.2; k += 0.7) this.ter.setCover(p.x + Math.cos(p.r) * k * p.s, p.z - Math.sin(p.r) * k * p.s, 0); else this.ter.setCover(p.x, p.z, 0); } });
+    this.ter.props.forEach((p, i) => { if ((p.t === "mound" || p.t === "crate" || p.t === "log") && hypot(p.x - x, p.z - z) < 1.7 * power && !this.gone.includes(i)) { this.gone.push(i); if (p.t === "log") for (let k = -2.2; k <= 2.2; k += 0.7) this.ter.setCover(p.x + Math.cos(p.r) * k * p.s, p.z - Math.sin(p.r) * k * p.s, 0); else this.ter.setCover(p.x, p.z, 0); } });
   }
 
   /** Um passo de meio segundo. `crush` recebe cada trecho de tronco que bate no chão. */
@@ -105,7 +105,7 @@ export class Wild {
       const i = B[k], cx = i % FW, cz = (i / FW) | 0, x = cx * FC + 1, z = cz * FC + 1; this.heat[i] -= dt;
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
         if (!a && !b) continue; const X = cx + a, Z = cz + b; if (X < 0 || Z < 0 || X >= FW || Z >= FD) continue; const j = Z * FW + X; if (this.heat[j] > 0 || this.ash[j]) continue;
-        const w = (a * WIND.x + b * WIND.z) / Math.hypot(a, b), p = dt * 0.029 * this.fuel[j] * (1 + 0.75 * w) * damp * (a && b ? 0.7 : 1); if (r.next() < p) this.ignite(X * FC + 1, Z * FC + 1, true);
+        const w = (a * WIND.x + b * WIND.z) / hypot(a, b), p = dt * 0.029 * this.fuel[j] * (1 + 0.75 * w) * damp * (a && b ? 0.7 : 1); if (r.next() < p) this.ignite(X * FC + 1, Z * FC + 1, true);
       }
       for (const t of this.cell.get(i) ?? []) if (!t.fire && !t.char && r.next() < dt * (t.t === "bush" ? 0.2 : t.st ? 0.05 : 0.028)) this.torch(t);
       T.puff(x, z, 0.1 * dt * 2);

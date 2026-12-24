@@ -23,15 +23,16 @@ export const MENTES = [
   ["boato", "Boatos e pânico", "À noite, um vulto pode virar alarme falso, e quem foge exagera o que viu. Quem ouve perde um pouco de moral, até um oficial ou um homem corajoso desmentir."],
   ["retirada", "Feridos que voltam de pé", "Quem ainda se aguenta volta curvado, de muleta ou apoiado noutro ferido. Um grande amigo pode largar a linha para levá-lo ao hospital."],
   ["oficios", "Ofícios", "O que o soldado fazia antes da guerra serve à companhia: o carpinteiro e o poceiro adiantam as obras, o cozinheiro faz o rancho na fogueira, o barbeiro estanca feridas mais depressa e o tocador anima a roda."],
+  ["canto", "Recantos da turma", "Com a companhia sossegada numa trincheira pronta, os homens de cada trecho juntam as suas coisas pelo chão, em volta de uma mala, de um barril ou de uma manta. De folga, leem, rezam, tomam mate e jogam cartas ali. Quem perde um amigo faz uma cruz e guarda uma lembrança dele."],
   ["licao", "Veterano ensina o recruta", "Nas horas calmas, o veterano procura um recruta da companhia e treina com ele. O recruta chega a soldado feito sem passar pelo fogo, e os dois ficam amigos. Pede a experiência e fama ligada."],
   ["vida", "Experiência e fama", "O recruta se assusta mais; quem passa pelo fogo aprende, e o veterano se abala menos e recarrega mais depressa. Quem repete um feito ganha apelido: os companheiros se firmam perto dele e sentem quando ele cai."],
 ] as const;
 export type Cabeca = (typeof MENTES)[number][0];
-/** `falas`: balões com o que os soldados dizem, com a câmera perto. */
-export interface Options { falas: boolean; mente: Record<Cabeca, boolean>; gfx: "baixo" | "medio" | "alto"; men: "originais" | "novos"; bodies: number; prints: boolean; shake: boolean; day: number; volume: number; mix: Mix; off: Track[] }
+/** `medidor`: mostra FPS e memória na tela. `falas`: balões com o que os soldados dizem, com a câmera perto. */
+export interface Options { medidor: boolean; falas: boolean; mente: Record<Cabeca, boolean>; gfx: "baixo" | "medio" | "alto"; men: "originais" | "novos"; bodies: number; prints: boolean; shake: boolean; day: number; volume: number; mix: Mix; off: Track[] }
 const flat = () => Object.fromEntries(TRACKS.map(([k]) => [k, 1])) as Mix;
 const cabeca = (o?: Partial<Record<Cabeca, unknown>> | null) => Object.fromEntries(MENTES.map(([k]) => [k, o?.[k] !== false])) as Record<Cabeca, boolean>;
-export const DEFAULTS: Options = { falas: true, mente: cabeca(), gfx: "medio", men: "originais", bodies: 1000, prints: true, shake: true, day: 24, volume: 0.5, mix: flat(), off: [] };
+export const DEFAULTS: Options = { medidor: false, falas: true, mente: cabeca(), gfx: "medio", men: "originais", bodies: 1000, prints: true, shake: true, day: 24, volume: 0.5, mix: flat(), off: [] };
 /** Conjuntos prontos da página inicial. Só mexem no que pesa no computador; som, dia e tremor ficam como estão. */
 export type Preset = "leve" | "equilibrado" | "completo";
 export const PRESETS: Record<Preset, { name: string; note: string; set: Pick<Options, "gfx" | "men" | "bodies"> }> = {
@@ -60,7 +61,7 @@ export function load(): Options {
     const raw = localStorage.getItem(KEY); if (raw === null) return { ...DEFAULTS, mente: cabeca(), mix: flat(), ...PRESETS[suggest().preset].set }; // primeira visita: parte do que combina com o computador
     const o = JSON.parse(raw), mix = flat(); for (const [k] of TRACKS) mix[k] = num(o.mix?.[k], 2, 1);
     if (!o.mix && typeof o.voices === "number") mix.vozes = num(o.voices / 0.8, 2, 1); // opção antiga, quando só as vozes tinham volume
-    return { falas: o.falas !== false, mente: cabeca(o.mente), gfx: ["baixo", "medio", "alto"].includes(o.gfx) ? o.gfx : DEFAULTS.gfx, men: o.men === "novos" ? "novos" : "originais", bodies: num(o.bodies, Infinity, DEFAULTS.bodies), prints: o.prints !== false, shake: o.shake !== false, day: num(o.day, 48, DEFAULTS.day), volume: num(o.volume, 1, DEFAULTS.volume), mix, off: TRACKS.map(([k]) => k).filter((k) => Array.isArray(o.off) && o.off.includes(k)) };
+    return { medidor: o.medidor === true, falas: o.falas !== false, mente: cabeca(o.mente), gfx: ["baixo", "medio", "alto"].includes(o.gfx) ? o.gfx : DEFAULTS.gfx, men: o.men === "novos" ? "novos" : "originais", bodies: num(o.bodies, Infinity, DEFAULTS.bodies), prints: o.prints !== false, shake: o.shake !== false, day: num(o.day, 48, DEFAULTS.day), volume: num(o.volume, 1, DEFAULTS.volume), mix, off: TRACKS.map(([k]) => k).filter((k) => Array.isArray(o.off) && o.off.includes(k)) };
   } catch { return { ...DEFAULTS }; }
 }
 export function save(o: Options) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* navegação privada: vale só para esta partida */ } }

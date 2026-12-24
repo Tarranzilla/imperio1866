@@ -38,7 +38,7 @@ export function eventos(S, V) {
 }
 /** Uma batalha com o desenho por cima, como no jogo. `t0`: segundos que a simulação anda sozinha antes; `vel`: 1 ou 4; `pausa`: [a cada tantos quadros, para por quantos]; `soma`: de quantos em quantos quadros entram as matrizes; `cada`: chamado depois de cada quadro. */
 export async function batalha(M, { seed = 5, t0 = 0, T = 60, fps = 60, vel = 1, novos = false, ligado = true, troca = 0, pausa = null, soma = 5, marcas = 20, camera = true, cada = null, antiga = false } = {}) {
-  semente(seed); const { THREE, DT } = M, S = new M.Sim(-1, seed); if (antiga && S.retirada) S.mente.on.retirada = false; while (S.t < t0 - 1e-6) { S.step(); S.events.length = 0; }
+  semente(seed); const { THREE, DT } = M, S = new M.Sim(-1, seed); if (antiga && S.retirada) S.mente.on.retirada = S.mente.on.canto = false; while (S.t < t0 - 1e-6) { S.step(); S.events.length = 0; }
   semente(seed + 100); M.LOD.hi = M.LOD.top = novos; const V = new M.Soldiers(S); if (V.re) V.re.ligado = ligado; await V.horses.carregou; if (novos) await V.trajar(true, () => {}); const F = new M.Field(S, new THREE.BoxGeometry(0.6, 0.1, 1.9)), cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 600); cam.position.set(220, 30, 200); cam.lookAt(220, 0, 150);
   const R = { S, V, F, cam, dt: 1 / fps, vel, n: 0, acc: 0, ms: [], parado: false }, dt = R.dt, total = Math.round((T * fps) / vel), passo = Math.max(1, Math.floor(total / marcas)), A = [], sm = new Soma(); let foco = null, resto = 0;
   const desenha = (parado) => {
@@ -48,7 +48,7 @@ export async function batalha(M, { seed = 5, t0 = 0, T = 60, fps = 60, vel = 1, 
   for (let q = 0; q < total; q++) { if (troca) R.vel = vel = Math.floor((q * dt) / troca) % 2 ? 4 : 1; R.acc += dt * vel; while (R.acc >= DT) { S.step(); R.acc -= DT; } eventos(S, V); desenha(false); if (pausa && q % pausa[0] === pausa[0] - 1) for (let k = 0; k < pausa[1]; k++) desenha(true); if ((q + 1) % passo === 0 && A.length < marcas) A.push(sm.v); } R.marcas = A; R.luta = luta(S).v; R.mortos = corpos(V).v; R.conta = { mortos: S.men.filter((s) => s.st === "dead").length, feridos: S.men.filter((s) => s.st === "down" || s.st === "evac").length, corpos: V.pile.size, quadros: R.n }; return R;
 }
 /** A mesma batalha sem desenho. */
-export function seca(M, { seed = 5, t0 = 0, T = 60, antiga = false }) { const S = new M.Sim(-1, seed); if (antiga && S.retirada) S.mente.on.retirada = false; while (S.t < t0 - 1e-6) { S.step(); S.events.length = 0; } return S; }
+export function seca(M, { seed = 5, t0 = 0, T = 60, antiga = false }) { const S = new M.Sim(-1, seed); if (antiga && S.retirada) S.mente.on.retirada = S.mente.on.canto = false; while (S.t < t0 - 1e-6) { S.step(); S.events.length = 0; } return S; }
 /** Os corpos dos mortos: pontos e velocidade. */
 export function corpos(V, s = new Soma()) { V.rag.forEach((g, i) => { if (g && !g.vivo) { s.n(i); s.f(g.p).f(g.o); } }); return s; }
 

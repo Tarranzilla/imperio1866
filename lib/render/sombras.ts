@@ -57,7 +57,7 @@ const NEAR = 10, FAR = 900, CAMPO = 330;
 }
 
 export class Sombras {
-  private longe = new THREE.DirectionalLight(0xffffff, 0); private feito = new THREE.Vector3(); private suja = true; private espera = 0; private par = 0; private baixo = true; private antes = [0, 0, 0]; /** Quantas vezes o mapa de longe foi refeito. */ refeitos = 0;
+  private longe = new THREE.DirectionalLight(0xffffff, 0); private feito = new THREE.Vector3(); private suja = true; private aos = false; private desde = 9; private par = 0; private baixo = true; private antes = [0, 0, 0]; /** Quantas vezes o mapa de longe foi refeito. */ refeitos = 0;
   private sol: THREE.DirectionalLight; private fixos: THREE.Object3D[] = [];
   constructor(scene: THREE.Scene, sol: THREE.DirectionalLight) {
     this.sol = sol; const l = this.longe, s = l.shadow, p = sol.shadow;
@@ -67,12 +67,12 @@ export class Sombras {
   }
   /** Grupos parados, refeitos por outros arquivos ao longo da batalha; a flora cuida das próprias malhas. */
   fixa(...g: THREE.Object3D[]) { this.fixos.push(...g); }
-  /** Algo parado mudou: árvore caiu, terra foi cavada. */
-  mudou() { this.suja = true; }
+  /** Algo parado mudou: árvore caiu, peça ficou pronta. `aos`: mudança que não para, como a terra sendo cavada; essa se junta e sai a cada 2 s. */
+  mudou(aos = false) { if (aos) this.aos = true; else this.suja = true; }
   nivel(g: Gfx) {
     const [a, b] = MAPAS[g]; this.baixo = g === "baixo";
     for (const [l, n] of [[this.sol, a], [this.longe, b]] as const) { l.shadow.mapSize.setScalar(n); l.shadow.map?.dispose(); l.shadow.map = null; l.shadow.needsUpdate = true; }
-    this.longe.shadow.normalBias = g === "baixo" ? 0.45 : 0.25; this.sol.shadow.camera.right = 0; this.suja = true; this.espera = 0;
+    this.longe.shadow.normalBias = g === "baixo" ? 0.45 : 0.25; this.sol.shadow.camera.right = 0; this.suja = true; this.desde = 9;
   }
   /** `x`, `z`: ponto olhado; `yaw`: rumo da câmera; `dir`: de onde vem a luz. */
   update(dt: number, x: number, z: number, dist: number, yaw: number, dir: THREE.Vector3) {
@@ -82,8 +82,8 @@ export class Sombras {
     const m = (sc.right * 2) / p.mapSize.x; p.radius = this.baixo ? 1 : -1 / m; p.bias = -(0.14 + 2 * m) / (FAR - NEAR);
     // no nível baixo, com a câmera parada, basta refazer em quadros alternados
     const a = this.antes, parada = a[0] === fx && a[1] === fz && a[2] === sc.right; a[0] = fx; a[1] = fz; a[2] = sc.right; p.autoUpdate = !this.baixo; if (this.baixo && (!parada || (this.par ^= 1) === 1)) p.needsUpdate = true;
-    if ((this.espera -= dt) > 0 || !(this.suja || this.feito.dot(dir) < 0.99998)) return; // 0,36 grau
-    this.espera = 0.5; this.suja = false; this.feito.copy(dir); this.refeitos++; for (const g of this.fixos) g.traverse((o) => o.layers.enable(FIXO));
+    this.desde += dt; const ja = this.suja || this.feito.dot(dir) < 0.99998; /* 0,36 grau */ if (this.desde < (ja ? 0.5 : 2) || !(ja || this.aos)) return;
+    this.desde = 0; this.suja = this.aos = false; this.feito.copy(dir); this.refeitos++; for (const g of this.fixos) g.traverse((o) => o.layers.enable(FIXO));
     const l = this.longe; l.target.position.set(W / 2, 0, D / 2); l.position.copy(l.target.position).addScaledVector(dir, 520); l.shadow.needsUpdate = true;
   }
 }

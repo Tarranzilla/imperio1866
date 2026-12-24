@@ -52,6 +52,7 @@ export class Horses {
   /** A queda deste cavalo, para quem caiu com ele. */
   tranco(h: Horse): Tranco | null { const b = this.B[h.id], q = b?.q; return q ? { modo: q.modo, v: Math.hypot(b.vx, b.vz), f: h.face, lado: q.lado, forca: b.forca, q, D: b.D } : null; }
 
+  /** Conta de quadros, para os de fora da tela não se refazerem todos no mesmo; negativa, sem ela. */ vez = -1;
   update(a: number, dt: number, player: Side | -1, men: Float32Array, frozen: boolean) {
     const S = this.sim, H = S.cav.horses, r = this.r; this.tropa.cabe(H.length);
     for (const h of H) {
@@ -59,7 +60,7 @@ export class Horses {
       const x = h.px + (h.x - h.px) * a, z = h.pz + (h.z - h.pz) * a, f = h.pface + angDiff(h.pface, h.face) * a;
       if (h.st === "dead") { if (!b.q) this.derruba(h, b, x, z, f); if (!frozen && !b.q!.still) { b.q!.atualiza(dt, this.at, this.pile); b.pronto = false; } b.sangue = Math.min(1, b.sangue + dt * 0.25); continue; }
       if (b.q) { this.pile.remove(b.q.tag); b.q = null; b.posto = b.pronto = false; b.sangue = 0; } if (!b.posto || Math.hypot(x - b.x, z - b.z) > 2.5) { b.a.poe(x, z, f, this.at); b.posto = true; b.x = x; b.z = z; b.vx = b.vz = 0; }
-      if (frozen || dt <= 0) continue; b.falta += dt; const fora = b.d < 0; if (fora && b.falta < 0.05) continue; const D = b.falta, hz = fora ? 20 : 45; b.falta = 0; // fora da tela, passos mais espaçados
+      if (frozen || dt <= 0) continue; b.falta += dt; const fora = b.d < 0; if (fora && (this.vez < 0 ? b.falta < 0.05 : b.falta < 0.15 && (this.vez + i) % 3)) continue; const D = b.falta, hz = fora ? 20 : 45; b.falta = 0; // fora da tela, passos mais espaçados
       const s = h.by, x0 = b.x, z0 = b.z, n = Math.max(1, Math.ceil(D * hz - 1e-6)), m = 1 - Math.exp(-D * 8); b.vx += ((x - x0) / D - b.vx) * m; b.vz += ((z - z0) / D - b.vz) * m; b.medo *= Math.exp(-D * 0.7); if (h.hp < 1) b.sangue = Math.max(b.sangue, (1 - h.hp) * 0.7);
       r.f = f; r.v = h.v; r.modo = h.st === "up" ? "montado" : h.st === "tied" ? "preso" : "solto"; r.medo = clamp(b.medo + (h.st === "loose" && h.t < 5 ? 0.8 : 0) + (s && s.sup > 0.5 ? 0.2 : 0), 0, 1); r.golpe = clamp(1 - (S.t - h.hitT) * 1.6, 0, 1); r.carga = !!s && s.c.order.k === "charge" && h.v > 3; if (h.st !== "up") b.a.g.pes = b.a.g.mao = null;
       for (let k = 1; k <= n; k++) { r.x = x0 + ((x - x0) * k) / n; r.z = z0 + ((z - z0) * k) / n; r.t = S.t - D + (D * k) / n; b.a.passo(D / n, r, hz); } b.x = x; b.z = z;

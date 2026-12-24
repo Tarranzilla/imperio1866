@@ -1,7 +1,8 @@
 // Acampamento: cozinhas, rancheiros, barracas e o sono de cada soldado.
 // Energia = metade sono + metade comida. Comer não substitui dormir: sem sono, o homem cai onde estiver.
+import type { Mapa } from "./terrain.ts";
 import { comPa } from "./oficios.ts";
-import { angDiff, clamp, smooth } from "./rng.ts";
+import { angDiff, clamp, smooth, hypot } from "./rng.ts";
 import { Supply } from "./supply.ts";
 import { D, KITCHEN, W } from "./terrain.ts";
 import type { Sim } from "./sim.ts";
@@ -19,18 +20,18 @@ export const energy = (s: Soldier) => (s.sleep + s.food) / 2;
 /** Quanto do vigor resta: pleno até 40% de energia, caindo a 65% quando ela acaba. */
 export const vigor = (s: Soldier) => 0.65 + 0.35 * clamp(energy(s) / 0.4, 0, 1);
 
-export interface Kitchen { x: number; z: number; pot: number; flow: Int32Array }
+export interface Kitchen { x: number; z: number; pot: number; flow: Mapa }
 export interface Bearer { s: Soldier; k: number; st: "wait" | "fill" | "go" | "give"; n: number; c: Company | null; w: Soldier | null; t: number }
 
 export class Camp {
   side: Side; c: Company; kitchens: Kitchen[] = []; cooks: Soldier[] = []; bearers: Bearer[] = []; tents: { x: number; z: number; r: number }[]; served = 0; slept = 0; dropped = 0;
   private sim: Sim; private clock = 0; private beds: (Soldier | null)[] = [];
   constructor(sim: Sim, side: Side, c: Company) {
-    this.sim = sim; this.side = side; this.c = c; const T = sim.ter; this.kitchens = KITCHEN.filter((k) => k.side === side).map((k) => ({ x: k.x, z: k.z, pot: 70, flow: T.flow(k.x, k.z, undefined, side) }));
+    this.sim = sim; this.side = side; this.c = c; const T = sim.ter; this.kitchens = KITCHEN.filter((k) => k.side === side).map((k) => ({ x: k.x, z: k.z, pot: 70, flow: T.mapa(k.x, k.z, side) }));
     this.tents = T.props.filter((p) => p.t === "tent" && p.s < 1.2 && (side ? p.z < 60 : p.z > 300)).map((p) => ({ x: p.x, z: p.z, r: p.r }));
     for (let i = 0; i < 4; i++) this.cook(); this.bear(); this.bear();
   }
-  refresh(k: Kitchen) { k.flow = this.sim.ter.flow(k.x, k.z, undefined, this.side); }
+  refresh(k: Kitchen) { k.flow = this.sim.ter.mapa(k.x, k.z, this.side); }
   get cooking() { return this.cooks.filter((s) => s.st === "ok").length; }
   get bearing() { return this.bearers.filter((b) => b.s.st === "ok").length; }
   get rations() { return Math.floor(this.kitchens.reduce((a, k) => a + k.pot, 0)); }
@@ -52,23 +53,23 @@ export class Camp {
   /** Quatro por barraca; as vagas seguintes são no chão, em três fileiras de cada lado dela. */
   private spot(i: number) { const n = this.tents.length * 4, t = this.tents[(i % n) >> 2], k = i % 4, row = Math.floor(i / n), a = (k & 1 ? 1 : -1) * (row ? 1.55 + row : 0.62), b = k > 1 ? 0.95 : -0.95, s = Math.sin(t.r), c = Math.cos(t.r); return { x: clamp(t.x + c * a + s * b, 1.5, W - 1.5), z: clamp(t.z - s * a + c * b, 1.5, D - 1.5), f: t.r }; }
   private bed(s: Soldier) {
-    const T = this.sim.ter, n = this.tents.length * 4; for (const base of [0, n, n * 2, n * 3]) { let bi = -1, bd = 1e9; for (let i = base; i < base + n; i++) { if (this.taken(i)) continue; const p = this.spot(i), d = Math.hypot(p.x - s.x, p.z - s.z); if (d < bd && T.at(p.x, p.z) > 0.2 && (i < n || T.cov[T.idx(p.x, p.z)] < 0.3)) { bd = d; bi = i; } } if (bi >= 0) { this.beds[bi] = s; return { i: bi, ...this.spot(bi), d: bd }; } }
+    const T = this.sim.ter, n = this.tents.length * 4; for (const base of [0, n, n * 2, n * 3]) { let bi = -1, bd = 1e9; for (let i = base; i < base + n; i++) { if (this.taken(i)) continue; const p = this.spot(i), d = hypot(p.x - s.x, p.z - s.z); if (d < bd && T.at(p.x, p.z) > 0.2 && (i < n || T.cov[T.idx(p.x, p.z)] < 0.3)) { bd = d; bi = i; } } if (bi >= 0) { this.beds[bi] = s; return { i: bi, ...this.spot(bi), d: bd }; } }
     return null;
   }
 
   // ---------- quem sai do posto, e quando ----------
   private calm(c: Company) { return c.cd > 130 && c.sup < 0.12 && !c.moving && c.order.k === "hold" && !c.works.length && !c.trench?.want; }
   /** Dorme por ali: na cama que a tropa fez, na vala ou, em último caso, onde está. */
-  private lie(s: Soldier) { const H = this.sim.homes, cama = H.bed(s, this.calm(s.c)), b = cama ?? H.nook(s) ?? H.level(s), it = cama && H.dono(s.c.trench, cama); s.off = { k: "dormir", st: Math.hypot(b.x - s.x, b.z - s.z) > 0.3 ? "go" : "on", x: b.x, z: b.z, bed: -2, t: 0, f: b.f, h: b.h }; if (it?.com) { s.off.item = it; if (s.seed < 0.35) s.off.f = b.f + Math.PI; } /* na tarimba, a cabeça fica sempre do lado do inimigo: quem dorme de bruços se vira */ this.sim.mente.noticia.acorda[s.id] = 1e9; this.rest(s); }
+  private lie(s: Soldier) { const H = this.sim.homes, cama = H.bed(s, this.calm(s.c)), b = cama ?? H.nook(s) ?? H.level(s), it = cama && H.dono(s.c.trench, cama); s.off = { k: "dormir", st: hypot(b.x - s.x, b.z - s.z) > 0.3 ? "go" : "on", x: b.x, z: b.z, bed: -2, t: 0, f: b.f, h: b.h }; if (it?.com) { s.off.item = it; if (s.seed < 0.35) s.off.f = b.f + Math.PI; } /* na tarimba, a cabeça fica sempre do lado do inimigo: quem dorme de bruços se vira */ this.sim.mente.noticia.acorda[s.id] = 1e9; this.rest(s); }
   private rest(s: Soldier) { s.box = null; s.rest = 0; s.target = null; s.fin = null; s.cvx = NaN; if (s.help) { s.help.helper = null; s.help = null; } }
   /** Chama de volta quem está fora do posto. */
   recall(c: Company) { for (const s of c.men) if (s.off && s.off.k !== "recado" && (s.off.k !== "dormir" || s.sleep > 0.12)) this.back(s); if (c.nap) { c.nap = false; this.sim.cav.ride(c, true); } }
-  back(s: Soldier) { if (!s.off) return; if (s.off.k === "dormir") this.sim.mente.noticia.acorda[s.id] = 1e9; s.off = null; s.act = "idle"; s.pose = 0; s.v = 0; s.gx = s.x; s.gz = s.z; const [x, z] = this.sim.slot(s); s.away = Math.hypot(x - s.x, z - s.z) > 9; }
+  back(s: Soldier) { if (!s.off) return; if (s.off.k === "dormir") this.sim.mente.noticia.acorda[s.id] = 1e9; s.off = null; s.act = "idle"; s.pose = 0; s.v = 0; s.gx = s.x; s.gz = s.z; const [x, z] = this.sim.slot(s); s.away = hypot(x - s.x, z - s.z) > 9; }
   private shifts(c: Company) {
     const S = this.sim, L = c.men.filter((s) => s.st === "ok" && !s.gun); c.sleep = c.food = 0; c.asleep = c.eating = 0; if (!L.length) return;
     for (const s of L) { c.sleep += s.sleep / L.length; c.food += s.food / L.length; if (s.off) { if (s.off.k === "dormir") c.asleep++; else if (s.off.k === "comer") c.eating++; } }
     const calm = this.calm(c), dug = !!c.trench && !c.moving && c.cd > 45, night = S.light < 0.35, n = L.length;
-    if (c.watch === "vigilia") for (const s of L) if (s.off?.k === "licao" || s.off?.k === "rancho" || (S.mente.on.amigos && s.off?.k === "espia")) this.back(s); // em vigília ninguém passeia
+    if (c.watch === "vigilia") for (const s of L) if (s.off?.k === "licao" || s.off?.k === "rancho" || s.off?.k === "canto" || (S.mente.on.amigos && s.off?.k === "espia")) this.back(s); // em vigília ninguém passeia
     if (c.watch === "vigilia" && c.asleep) for (const s of L) if (s.off?.k === "dormir" && s.sleep > 0.15) this.back(s);
     if (c.cd < 90 || c.sup > 0.25) for (const s of L) if (s.off && s.off.k !== "recado" && (s.off.k !== "dormir" || s.off.bed >= 0) && s.sleep > 0.12) { if (S.mente.on.noticia && s.off.k === "dormir" && s.off.st === "on") S.mente.noticia.chama(s, 5); else this.back(s); } // inimigo perto da companhia: quem está na base volta
     // o esquadrão apeia para dormir e monta quando a maioria descansou
@@ -81,22 +82,22 @@ export class Camp {
     }
     const due = this.bearers.some((b) => b.c === c && b.s.st === "ok"), eat = c.watch === "vigilia" ? 0 : Math.ceil(n * 0.25) - c.eating;
     if (calm && eat > 0) for (const s of L.filter((m) => at(m) && m.food < (due ? 0.2 : 0.42)).sort((a, b) => a.food - b.food).slice(0, Math.min(eat, 3))) {
-      const k = this.near(s.x, s.z); if (!k || Math.hypot(k.x - s.x, k.z - s.z) > 230) break; const a = s.seed * 6.28, r = 2.7 + ((s.seed * 37) % 1) * 3.2; this.rest(s); s.off = { k: "comer", st: "go", x: k.x + Math.cos(a) * r, z: k.z + Math.sin(a) * r, bed: this.kitchens.indexOf(k), t: 0 }; s.away = true; // ninguém serve a companhia: um turno vai buscar
+      const k = this.near(s.x, s.z); if (!k || hypot(k.x - s.x, k.z - s.z) > 230) break; const a = s.seed * 6.28, r = 2.7 + ((s.seed * 37) % 1) * 3.2; this.rest(s); s.off = { k: "comer", st: "go", x: k.x + Math.cos(a) * r, z: k.z + Math.sin(a) * r, bed: this.kitchens.indexOf(k), t: 0 }; s.away = true; // ninguém serve a companhia: um turno vai buscar
     }
   }
-  private near(x: number, z: number) { return this.kitchens.filter((k) => k.pot >= 4).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] ?? null; }
+  private near(x: number, z: number) { return this.kitchens.filter((k) => k.pot >= 4).sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z))[0] ?? null; }
   /** Vai até um ponto do acampamento: de longe, pelo caminho já calculado; de perto, direto. */
   private go(s: Soldier, x: number, z: number) {
-    const k = [...this.kitchens].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0], d = Math.hypot(x - s.x, z - s.z);
-    if (s.off?.k !== "espia" && d > 45 && Math.hypot(k.x - s.x, k.z - s.z) > 30) Supply.follow(this.sim, s, k as unknown as Box); else this.sim.via(s, x, z); return d;
+    const k = [...this.kitchens].sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z))[0], d = hypot(x - s.x, z - s.z);
+    if (s.off?.k !== "espia" && d > 45 && hypot(k.x - s.x, k.z - s.z) > 30) Supply.follow(this.sim, s, k as unknown as Box); else this.sim.via(s, x, z); return d;
   }
   /** O passo de quem está dormindo, comendo ou a caminho. Falso: volta às ordens da companhia. */
   duty(s: Soldier, dt: number): boolean {
     const o = s.off!, S = this.sim, c = s.c; if (s.st !== "ok" || s.foe || s.up) { s.off = null; return false; }
-    if ((s.thinkT -= dt) <= 0) { s.thinkT = 0.5; let hot = s.sup > 0.3 || S.t - s.hitT < 4 || S.wild.warmth(s.x, s.z) > 0.15 || (c.order.k === "charge" && s.sleep > 0.1); const N = S.mente.on.noticia ? S.mente.noticia : null, dorme = !!N && o.k === "dormir" && o.st === "on"; if (dorme && (S.t > N!.acorda[s.id] || (N!.barulho(s.x, s.z) > 2.5 && s.sleep > 0.06))) { N!.acorda[s.id] = 1e9; if (s.sleep > 0.06) hot = true; } if (!hot) for (const e of S.known[s.side]) if (Math.hypot(e.x - s.x, e.z - s.z) < (dorme ? 9 : 42)) { hot = true; break; } if (hot && !(N && o.k === "dormir" && o.st !== "go" && S.t - s.hitT >= 4 && s.sleep > 0.06)) { this.back(s); return false; } if (hot && o.st === "on") { o.st = "up"; o.t = 0; } }
+    if ((s.thinkT -= dt) <= 0) { s.thinkT = 0.5; let hot = s.sup > 0.3 || S.t - s.hitT < 4 || S.wild.warmth(s.x, s.z) > 0.15 || (c.order.k === "charge" && s.sleep > 0.1); const N = S.mente.on.noticia ? S.mente.noticia : null, dorme = !!N && o.k === "dormir" && o.st === "on"; if (dorme && (S.t > N!.acorda[s.id] || (N!.barulho(s.x, s.z) > 2.5 && s.sleep > 0.06))) { N!.acorda[s.id] = 1e9; if (s.sleep > 0.06) hot = true; } if (!hot) for (const e of S.known[s.side]) if (hypot(e.x - s.x, e.z - s.z) < (dorme ? 9 : 42)) { hot = true; break; } if (hot && !(N && o.k === "dormir" && o.st !== "go" && S.t - s.hitT >= 4 && s.sleep > 0.06)) { this.back(s); return false; } if (hot && o.st === "on") { o.st = "up"; o.t = 0; } }
     if (o.st === "up") { s.v = 0; s.act = "idle"; s.pose = 1; s.low = true; if ((o.t += dt) < DESPERTA) return true; this.back(s); return false; } // acordado: senta, olha em volta e só então se levanta
-    if (o.st === "go") { const d = this.go(s, o.x, o.z); s.pose = 0; s.low = false; s.pace = 2.1; s.act = "idle"; const near = o.bed < 0, com = !!o.item?.com, R = com ? 0.3 : near ? 0.6 : 1.7; if (d > R && (o.t += dt) < (o.k === "espia" || o.k === "licao" || com ? 45 : near ? 14 : 240)) { if (near && d < 9) { s.gx = o.x; s.gz = o.z; s.low = S.ter.dig[S.ter.idx(s.x, s.z)] < -0.4 && c.cd < 200; s.pose = s.low ? 1 : 0; s.pace = 1.4; } S.walk(s, dt); return true; }
-      o.st = "on"; o.t = 0; if (o.k === "dormir") S.mente.noticia.acorda[s.id] = 1e9; if (d <= R) { s.x = o.x; s.z = o.z; } else if (o.k === "dormir") { o.item = undefined; const b = S.homes.level(s); o.bed = -2; o.f = b.f; o.h = b.h; } else if (o.k === "roda" || o.k === "obra" || o.k === "espia" || o.k === "licao" || o.k === "rancho") { this.back(s); return false; } } // caminho fechado: deita onde está
+    if (o.st === "go") { const d = this.go(s, o.x, o.z); s.pose = 0; s.low = false; s.pace = 2.1; s.act = "idle"; const near = o.bed < 0, com = !!o.item?.com || o.k === "canto", R = com ? 0.3 : near ? 0.6 : 1.7; if (d > R && (o.t += dt) < (o.k === "espia" || o.k === "licao" || com ? 45 : near ? 14 : 240)) { if (near && d < 9) { s.gx = o.x; s.gz = o.z; s.low = S.ter.dig[S.ter.idx(s.x, s.z)] < -0.4 && c.cd < 200; s.pose = s.low ? 1 : 0; s.pace = 1.4; } if (com && d <= 0.55) s.v = Math.max(s.v, 0.2); /* parado, ele só arranca para mais de 55 cm: dá o passo que falta */ S.walk(s, dt); return true; }
+      o.st = "on"; o.t = 0; if (o.k === "dormir") S.mente.noticia.acorda[s.id] = 1e9; if (d <= R) { s.x = o.x; s.z = o.z; } else if (o.k === "dormir") { o.item = undefined; const b = S.homes.level(s); o.bed = -2; o.f = b.f; o.h = b.h; } else if (o.k === "roda" || o.k === "obra" || o.k === "espia" || o.k === "licao" || o.k === "rancho" || o.k === "canto") { this.back(s); return false; } } // caminho fechado: deita onde está
     s.v = 0; o.t += dt;
     if (o.k === "dormir") {
       const sit = o.h !== undefined && o.h >= 0; s.act = "sleep"; s.pose = sit ? 1 : 2; s.low = true; if (o.bed >= 0) s.face = this.spot(o.bed).f; else if (o.f !== undefined) s.face = o.f; const h = dt / S.hourLen; s.sleep = Math.min(1, s.sleep + h * (o.item?.k === "tarimba" ? LIFE.tent : o.bed < 0 ? LIFE.trench : o.bed < this.tents.length * 4 ? LIFE.tent : LIFE.ground) + h * LIFE.awake);
@@ -108,6 +109,7 @@ export class Camp {
     }
     if (o.k === "roda") { const bom = (o.item?.com?.tipo === "descanso" ? 2 : 1) * S.mente.oficios.ouve(s); s.act = "sit"; s.pose = 1; s.face = o.f ?? s.face; s.mor = Math.min(Math.max(s.mor, 90), s.mor + dt * 0.12 * bom); s.fat = Math.max(0, s.fat - dt * 0.012 * bom); if (o.t < (o.end ?? 30) && S.homes.good(o.item!)) return true; this.back(s); return false; }
     if (o.k === "rancho") return S.mente.oficios.rancha(s, dt);
+    if (o.k === "canto") return S.mente.canto.passo(s, dt);
     if (o.k === "licao") return S.mente.licao.passo(s, dt);
     if (o.k === "espia") { s.act = "idle"; s.pose = 0; s.face += clamp(angDiff(s.face, o.f ?? s.face), -2 * dt, 2 * dt); if (o.t < (o.end ?? 15)) return true; this.back(s); return false; }
     s.act = "eat"; s.pose = 1; if (o.t < 8) return true; const k = this.kitchens[o.bed]; if (o.bed >= 0 && k) { if (k.pot < 1) { this.back(s); return false; } k.pot--; s.food = Math.min(1, s.food + LIFE.meal); this.served++; } this.back(s); return false;
@@ -131,21 +133,21 @@ export class Camp {
     for (const s of this.cooks) { if (s.st !== "ok") continue; const k = this.kitchens[s.kit], i = this.cooks.indexOf(s); s.gx = k.x + (i % 4 > 1 ? 1.2 : -1.2); s.gz = k.z + (i % 8 > 3 ? -0.9 : 0.7); s.pace = 1.4; s.pose = 0; if (!S.walk(s, dt)) { s.act = "cook"; s.face = Math.atan2(k.x - s.x, k.z - s.z); } }
     this.bearers.forEach((b, i) => this.carry(b, i, dt));
   }
-  private danger(x: number, z: number, r: number) { return this.sim.known[this.side].some((e) => e.st === "ok" && Math.hypot(e.x - x, e.z - z) < r); }
+  private danger(x: number, z: number, r: number) { return this.sim.known[this.side].some((e) => e.st === "ok" && hypot(e.x - x, e.z - z) < r); }
   private carry(b: Bearer, i: number, dt: number) {
     const s = b.s, S = this.sim, k = this.kitchens[b.k]; if (s.st !== "ok") { b.st = "wait"; b.c = null; b.w = null; b.n = 0; return; } s.low = S.ter.dig[S.ter.idx(s.x, s.z)] < -0.4; s.pose = s.low ? 1 : 0;
     const need = (c: Company) => c.men.reduce((a, m) => a + (m.st === "ok" && m.food < 0.62 && !m.gun ? 1 - m.food : 0), 0);
     if (b.st === "fill") { s.v = 0; s.act = "take"; if ((b.t -= dt) <= 0) { const n = Math.min(TRAY, Math.floor(k.pot)); k.pot -= n; b.n = n; b.st = n ? "go" : "wait"; } return; }
     if (b.st === "give") { s.v = 0; s.act = "take"; if ((b.t -= dt) <= 0) { const w = b.w; if (w?.st === "ok" && b.n > 0) { b.n--; this.served++; w.food = Math.min(1, w.food + LIFE.meal); if (!w.off && !w.foe && w.c.cd > 60 && !w.c.moving && !w.up && !w.help) w.off = { k: "comer", st: "on", x: w.x, z: w.z, bed: -2, t: 0 }; } b.w = null; b.st = "go"; s.act = "idle"; } return; }
     if (b.st === "wait" || (b.st === "go" && b.n <= 0)) {
-      b.n = 0; b.w = null; b.st = "wait"; b.c = null; const x = k.x + 2.6 + ((i >> 2) % 2) * 1.2, z = k.z + (i % 4) * 1.1 - 1.6, d = Math.hypot(x - s.x, z - s.z);
+      b.n = 0; b.w = null; b.st = "wait"; b.c = null; const x = k.x + 2.6 + ((i >> 2) % 2) * 1.2, z = k.z + (i % 4) * 1.1 - 1.6, d = hypot(x - s.x, z - s.z);
       if (d > 2) { if (d > 30) Supply.follow(S, s, k as unknown as Box); else { s.gx = x; s.gz = z; } s.pace = 2.6; S.walk(s, dt); return; } s.v = 0; s.act = "idle"; if (k.pot < 12) return;
-      let bs = 0; for (const c of S.cos) { if (c.side !== this.side || !c.active || c.moving || c.cd < 30 || c.order.k === "charge") continue; const v = need(c) / (1 + 3 * this.bearers.filter((q) => q.c === c).length) / (120 + Math.hypot(c.cx - s.x, c.cz - s.z)); if (need(c) > 2.5 && v > bs) { bs = v; b.c = c; } }
+      let bs = 0; for (const c of S.cos) { if (c.side !== this.side || !c.active || c.moving || c.cd < 30 || c.order.k === "charge") continue; const v = need(c) / (1 + 3 * this.bearers.filter((q) => q.c === c).length) / (120 + hypot(c.cx - s.x, c.cz - s.z)); if (need(c) > 2.5 && v > bs) { bs = v; b.c = c; } }
       if (b.c) { b.st = "fill"; b.t = 4; } return;
     }
-    const c = b.c!; if (!c.active || need(c) < 0.4 || this.danger(s.x, s.z, 16)) { if (this.danger(s.x, s.z, 16)) { b.n = 0; } else { b.c = S.cos.filter((q) => q.side === this.side && q.active && !q.moving && q.cd > 30 && need(q) > 1.5).sort((p, q) => Math.hypot(p.cx - s.x, p.cz - s.z) - Math.hypot(q.cx - s.x, q.cz - s.z))[0] ?? null; if (!b.c) b.n = 0; } b.w = null; return; }
-    if (!b.w || b.w.st !== "ok" || b.w.food >= 0.62) { b.w = null; let bd = 1e9; for (const m of c.men) if (m.st === "ok" && !m.gun && m.food < 0.62 && m.off?.st !== "go" && Math.hypot(m.x - c.cx, m.z - c.cz) < 45 && !this.bearers.some((q) => q !== b && q.w === m)) { const d = Math.hypot(m.x - s.x, m.z - s.z) + m.food * 12; if (d < bd) { bd = d; b.w = m; } } if (!b.w) { b.c = null; b.n = 0; return; } }
-    if (Math.hypot(b.w.x - s.x, b.w.z - s.z) < 1.5) { b.st = "give"; b.t = 0.8; s.face = Math.atan2(b.w.x - s.x, b.w.z - s.z); return; }
+    const c = b.c!; if (!c.active || need(c) < 0.4 || this.danger(s.x, s.z, 16)) { if (this.danger(s.x, s.z, 16)) { b.n = 0; } else { b.c = S.cos.filter((q) => q.side === this.side && q.active && !q.moving && q.cd > 30 && need(q) > 1.5).sort((p, q) => hypot(p.cx - s.x, p.cz - s.z) - hypot(q.cx - s.x, q.cz - s.z))[0] ?? null; if (!b.c) b.n = 0; } b.w = null; return; }
+    if (!b.w || b.w.st !== "ok" || b.w.food >= 0.62) { b.w = null; let bd = 1e9; for (const m of c.men) if (m.st === "ok" && !m.gun && m.food < 0.62 && m.off?.st !== "go" && hypot(m.x - c.cx, m.z - c.cz) < 45 && !this.bearers.some((q) => q !== b && q.w === m)) { const d = hypot(m.x - s.x, m.z - s.z) + m.food * 12; if (d < bd) { bd = d; b.w = m; } } if (!b.w) { b.c = null; b.n = 0; return; } }
+    if (hypot(b.w.x - s.x, b.w.z - s.z) < 1.5) { b.st = "give"; b.t = 0.8; s.face = Math.atan2(b.w.x - s.x, b.w.z - s.z); return; }
     S.via(s, b.w.x, b.w.z); s.pace = 2.7; S.walk(s, dt); s.act = "haul";
   }
 }

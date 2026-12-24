@@ -10,7 +10,7 @@ export const REFLEXO = 4;
 export class Agua {
   mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; private ter: Terrain; private alt: THREE.DataTexture; private H: Uint16Array; private suja = 0; private n = 0; private t = 0; private passo = 0;
   private u = { uH: { value: null as THREE.Texture | null }, uN: { value: null as THREE.Texture | null }, uT: { value: 0 }, uO: { value: Array.from({ length: ANEIS }, () => new THREE.Vector4(0, 0, -99, 0)) }, uR: { value: null as THREE.Texture | null }, uRM: { value: new THREE.Matrix4() }, uRon: { value: 0 } };
-  private rt: THREE.WebGLRenderTarget | null = null; private vc = new THREE.PerspectiveCamera(); private rio: THREE.Vector3[] = [];
+  private rt: THREE.WebGLRenderTarget | null = null; private vc = new THREE.PerspectiveCamera(); private rio: THREE.Vector3[] = []; private antes = new Float64Array(20); private pulou = 0;
   constructor(ter: Terrain, noise: THREE.Texture) {
     this.ter = ter; this.H = new Uint16Array(GW * GD); this.alt = new THREE.DataTexture(this.H, GW, GD, THREE.RedFormat, THREE.HalfFloatType); this.alt.minFilter = this.alt.magFilter = THREE.LinearFilter; for (let i = 0; i < this.H.length; i++) this.H[i] = THREE.DataUtils.toHalfFloat(ter.H[i]); this.alt.needsUpdate = true; this.u.uH.value = this.alt; this.u.uN.value = noise;
     for (let x = -160; x <= W + 160; x += 14) this.rio.push(new THREE.Vector3(x, NIVEL, esteroZ(x)));
@@ -46,9 +46,13 @@ export class Agua {
   passos(dt: number, L: { x: number; z: number; px: number; pz: number; st: string }[], fx: number, fz: number) { if ((this.passo -= dt) > 0) return; this.passo = 0.16; const P = L.filter((s) => s.st === "ok" && Math.abs(s.x - fx) < 45 && Math.abs(s.z - fz) < 45 && (s.x !== s.px || s.z !== s.pz) && this.ter.at(s.x, s.z) < -0.08); if (P.length) { const s = P[(Math.random() * P.length) | 0]; this.anel(s.x, s.z, 0.35); } }
   /** Desenha o que a água reflete, em meia resolução. Só no alto, e só com o rio à vista. */
   reflete(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), S = new THREE.Sphere(undefined, 16), on = LOD.top && p.y > 0.05 && this.rio.some((v) => v.distanceTo(p) < 260 && fr.intersectsSphere((S.center.copy(v), S)));
-    this.u.uRon.value = on ? 1 : 0; if (!on) return; const z = r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(2, z.x >> 1), h = Math.max(2, z.y >> 1);
+    if (!LOD.top) { this.u.uRon.value = 0; if (this.rt) { this.rt.dispose(); this.rt = null; this.u.uR.value = null; } return; }
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), S = new THREE.Sphere(undefined, 16), on = p.y > 0.05 && this.rio.some((v) => v.distanceTo(p) < 260 && fr.intersectsSphere((S.center.copy(v), S)));
+    const ia = this.u.uRon.value === 1; this.u.uRon.value = on ? 1 : 0; if (!on) return; const z = r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(2, z.x >> 1), h = Math.max(2, z.y >> 1);
     if (!this.rt) this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }); if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h); this.u.uR.value = this.rt.texture;
+    // câmera quase parada: o reflexo do quadro anterior serve, junto com a matriz dele; refeito em quadros alternados, ou a cada três com ela imóvel
+    const A = this.antes, C = cam.matrixWorld.elements, J = cam.projectionMatrix.elements; let g = 0; for (let i = 0; i < 12; i++) g = Math.max(g, Math.abs(A[i] - C[i])); const a = Math.hypot(A[12] - C[12], A[13] - C[13], A[14] - C[14]), igual = ia && A[16] === w && A[17] === h && A[18] === J[0] && A[19] === J[5];
+    if (igual && g < 0.004 && a < 0.004 * Math.max(4, p.y) && ++this.pulou < (g < 1e-5 && a < 1e-3 ? 3 : 2)) return; this.pulou = 0; A.set(C); A[16] = w; A[17] = h; A[18] = J[0]; A[19] = J[5];
     const v = this.vc, dir = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion); cam.getWorldDirection(dir); v.position.set(p.x, 2 * NIVEL - p.y, p.z); v.up.set(up.x, -up.y, up.z); v.lookAt(v.position.x + dir.x, v.position.y - dir.y, v.position.z + dir.z); v.updateMatrixWorld(); v.projectionMatrix.copy(cam.projectionMatrix); v.projectionMatrix.elements[9] *= -1; v.near = cam.near; v.far = cam.far;
     this.u.uRM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
     // corta o que está debaixo d'água: o plano de perto da câmera virtual vira a superfície

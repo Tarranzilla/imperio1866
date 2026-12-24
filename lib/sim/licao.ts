@@ -2,7 +2,7 @@
 // Só leva até soldado feito: veterano, só no fogo. Como o resto da mente, não gasta o sorteio do jogo.
 import { sorte } from "./gente.ts";
 import type { Mente } from "./mente.ts";
-import { angDiff, clamp } from "./rng.ts";
+import { angDiff, clamp, hypot } from "./rng.ts";
 import { D, W } from "./terrain.ts";
 import type { Company, Soldier } from "./types.ts";
 import { nivelDe, TREINADO } from "./vida.ts";
@@ -35,7 +35,7 @@ export class Licao {
       if (sorte(c.id + this.M.sal, t | 0, 101) > 0.07 || !this.calma(c) || this.aulas.filter((a) => a.m.c === c).length >= (this.obra(c) ? 1 : Math.ceil(c.active / POR))) continue;
       const V = c.men.filter((m) => nivelDe(this.xp(m)) === "veterano" && this.pode(m)), R = V.length ? c.men.filter((m) => nivelDe(this.xp(m)) === "recruta" && this.pode(m)) : []; if (!R.length) continue;
       // volta ao mestre de antes, se ele está livre; senão, o mais perto e mais camarada
-      let par: { m: Soldier; r: Soldier; p: [number, number] } | null = null, bv = 0; for (const m of V) for (const r of R) { const d = Math.hypot(m.x - r.x, m.z - r.z); if (d > LONGE) continue; const v = (0.5 + this.M.gente.de(m).jeito.camarada + (this.M.gente.de(r).mestre?.name === m.name ? 1.5 : 0)) / (6 + d); if (v <= bv) continue; const p = this.lugar(m, r); if (p) { bv = v; par = { m, r, p }; } }
+      let par: { m: Soldier; r: Soldier; p: [number, number] } | null = null, bv = 0; for (const m of V) for (const r of R) { const d = hypot(m.x - r.x, m.z - r.z); if (d > LONGE) continue; const v = (0.5 + this.M.gente.de(m).jeito.camarada + (this.M.gente.de(r).mestre?.name === m.name ? 1.5 : 0)) / (6 + d); if (v <= bv) continue; const p = this.lugar(m, r); if (p) { bv = v; par = { m, r, p }; } }
       if (par) this.abre(par.m, par.r, par.p);
     }
   }
@@ -53,7 +53,7 @@ export class Licao {
   }
   private vale(a: Aula) {
     const { m, r } = a, c = m.c; if (!this.on || m.st !== "ok" || r.st !== "ok" || m.gun || r.gun || r.c !== c || m.off?.k !== "licao" || c.cd < 150 || c.sup > 0.05 || c.moving || c.watch === "vigilia") return false;
-    return a.t < 0 ? Math.hypot(r.x - a.x, r.z - a.z) < 0.6 && this.pode(r) : r.off?.k === "licao";
+    return a.t < 0 ? hypot(r.x - a.x, r.z - a.z) < 0.6 && this.pode(r) : r.off?.k === "licao";
   }
   private acaba(a: Aula) {
     const i = this.aulas.indexOf(a), S = this.M.sim, t = S.t, G = this.M.gente; if (i < 0) return; this.aulas.splice(i, 1);
