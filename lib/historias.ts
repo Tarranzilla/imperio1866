@@ -2,6 +2,7 @@
 // Só entra o que aconteceu, com a hora; a escolha procura casos diferentes, dos dois lados.
 import { clock, nameOf } from "./names";
 import type { Caso, Fato, Pessoa, Quem } from "./sim/gente";
+import { famaDe, type Feito } from "./sim/vida";
 import type { Sim } from "./sim/sim";
 import type { Side, Soldier } from "./sim/types";
 
@@ -15,6 +16,8 @@ const lista = (L: string[]) => (L.length < 2 ? L[0] ?? "" : `${L.slice(0, -1).jo
 const chave = (q: Quem) => `${q.side}:${q.name}`;
 const vezes = (n: number) => (n === 2 ? "duas vezes" : n === 3 ? "três vezes" : `${n} vezes`);
 
+/** Passagens que contariam de novo o feito que deu o apelido. */
+const MESMO: Record<Feito, string[]> = { mira: ["tiro"], ferro: ["tiro", "baioneta"], salvou: ["socorro"], vista: ["recado"], firme: ["boato"], vidas: ["ferida"] };
 /** As passagens que dão para contar da vida de um homem. */
 function cenas(p: Pessoa, fim: (q: Quem) => string, capitao: boolean): Cena[] {
   const F = [...p.diario].sort((a, b) => a.t - b.t), dos = (k: Caso) => F.filter((f) => f.k === k), L: Cena[] = [], poe = (k: string, peso: number, f: Fato, a: string, b = "", com: (Quem | undefined)[] = [], hora = true) => L.push({ k, peso, t: f.t, h: hora ? f.h : null, a, b, com: com.filter((q): q is Quem => !!q).map(chave) });
@@ -31,6 +34,7 @@ function cenas(p: Pessoa, fim: (q: Quem) => string, capitao: boolean): Cena[] {
   const ab = dos("abateu")[0]; const artilheiro = p.de === "Artilharia"; if (ab) poe("tiro", (ab.n > 1 ? Math.min(6, 1 + ab.n) : 0.8) * (artilheiro ? 0.5 : 1), ab, ab.n > 1 ? `${artilheiro ? "com o seu canhão, " : ""}pôs ${ab.n} adversários fora de combate` : "pôs um adversário fora de combate", "", [], false);
   const deu = unicos(dos("partilhou")); if (deu.length) poe("cartucho", 2 + 0.5 * Math.min(3, deu.length - 1), deu[0], `dividiu os cartuchos com ${lista(deu.slice(0, 2).map(quem))}`, "", deu.map((f) => f.o)); const veio = dos("recebeu")[0]; if (veio) poe("cartucho", 1.2, veio, `ficou quase sem munição, e ${quem(veio)} lhe passou cartuchos`, "", [veio.o]);
   const viu = dos("vingar").find((f) => ![...perdas, ...soc].some((q) => q.o && f.o && chave(q.o) === chave(f.o))); if (viu) poe("raiva", 2.2, viu, `viu cair ${quem(viu)}`, viu.o && fim(viu.o) ? `, que ${fim(viu.o)}` : "", [viu.o]);
+  const fama = dos("apelido")[0]; if (fama && p.apelido) poe("fama", 5, fama, `ganhou o apelido de “${p.apelido}”`, `, porque ${famaDe(p)}`); const vet = dos("veterano")[0]; if (vet) poe("veterano", 2, vet, "já era tido por veterano"); const aco = dos("baioneta"); if (aco.length) poe("baioneta", 2.2, aco[0], "saiu vivo da luta corpo a corpo");
   const rec = dos("recado")[0]; if (rec) poe("recado", 2.5, rec, `levou um recado do capitão a outra companhia`); const avi = dos("avisou")[0]; if (avi) poe("recado", 2, avi, "viu o inimigo antes dos outros e deu o alarme"); const vul = dos("vulto")[0]; if (vul) poe("boato", 3, vul, "jurou ter visto um vulto na noite"); const cor = dos("cortou")[0]; if (cor) poe("boato", 2.8, cor, "desmentiu um boato e acalmou os companheiros");
   const esp = dos("espiou")[0]; if (esp) poe("passeio", 0.9, esp, "saiu sozinho para olhar os arredores"); const rasp = dos("raspao")[0]; if (rasp) poe("ferida", 1.2, rasp, "foi atingido de raspão");
   return L;
@@ -48,7 +52,7 @@ export function historias(sim: Sim, n = 5): Historia[] {
     if (r) return `Rendeu-se ${as(r.h)} e terminou prisioneiro.`; if (st === "sur") return "Terminou prisioneiro."; return ult("hospital") ? "Foi para o hospital e não voltou a combater." : ult("fugiu") ? "Fugiu do campo e não voltou." : "Não estava mais em campo no fim do combate.";
   };
   const T = [...G.todos.map((p) => ({ p, s: sim.men[p.id] as Soldier | null })), ...G.passados.map((p) => ({ p, s: null }))].filter((q) => q.p.diario.length && (q.s ? q.s.name === q.p.name : true)).map(({ p, s }) => {
-    const L = cenas(p, fim, sim.men[p.id].c.men[0]?.id === p.id).sort((a, b) => b.peso - a.peso), top: Cena[] = []; for (const c of L) if (top.length < 2 && !top.some((q) => q.k === c.k)) top.push(c); // duas passagens de assuntos diferentes
+    const Q = cenas(p, fim, sim.men[p.id].c.men[0]?.id === p.id), L = (p.por && Q.some((c) => c.k === "fama") ? Q.filter((c) => !MESMO[p.por!].includes(c.k)) : Q).sort((a, b) => b.peso - a.peso), top: Cena[] = []; for (const c of L) if (top.length < 2 && !top.some((q) => q.k === c.k)) top.push(c); // duas passagens de assuntos diferentes
     return { p, s, top, v: top.reduce((a, c, i) => a + c.peso * (i ? 0.8 : 1), 0) + (morto(p) ? 1 : 0) + (p.name % 97) * 0.002 };
   }).filter((q) => q.v > 2.5);
   const usados = new Map<string, number>(), citados = new Set<string>(), lado = [0, 0], out: Historia[] = [], teto = Math.ceil(n / 2);

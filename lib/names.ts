@@ -1,6 +1,7 @@
 import { playsOf } from "./sim/band";
 import { arm, type Sim } from "./sim/sim";
 import type { Fato, Pessoa, Quem } from "./sim/gente";
+import { nivelDe } from "./sim/vida";
 import { sorte } from "./sim/gente";
 import type { Aviso, Marca } from "./sim/noticia";
 import { art, chefe } from "./sim/planos";
@@ -28,6 +29,8 @@ export const stateOf = (s: Soldier, vigia = false) => (s.st === "down" ? volta(s
 
 /** Hora do dia por extenso curto: 14h20. */
 export const clock = (h: number) => { const m = Math.floor(h * 60 + 1e-6) % 1440; return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; };
+/** Quanto já viu de guerra; vazio com a experiência desligada. */
+export const pracaDe = (s: Soldier, p: Pessoa, sim: Sim) => (!sim.mente.on.vida || s.medic ? "" : { recruta: "recruta", feito: "soldado feito", veterano: "veterano" }[nivelDe(p.xp)]);
 /** O jeito dele em até duas palavras: só o que foge muito do comum, começando pelo mais marcado. */
 export function jeitoDe(s: Soldier, p: Pessoa): string[] {
   const j = p.jeito, L: [number, string, string][] = [[j.paciente, "paciente", "afobado"], [j.curioso, "curioso", ""], [j.camarada, "camarada", ""], [j.falador, "falador", "calado"]];
@@ -61,6 +64,10 @@ export function fatoEm(f: Fato): string {
     case "cortou": return "Desmentiu um boato e acalmou os outros";
     case "espiou": return "Saiu para olhar os arredores";
     case "vingar": return o ? `Viu ${o} cair e ficou com raiva` : "Viu um amigo cair e ficou com raiva";
+    case "baioneta": return n > 1 ? `Saiu vivo da luta corpo a corpo${vezes}` : "Saiu vivo da luta corpo a corpo";
+    case "feito": return "Deixou de ser recruta";
+    case "veterano": return "Já é dos veteranos";
+    case "apelido": return "Ganhou um apelido na companhia";
     case "rendeu": return "Rendeu-se";
     case "morreu": return "Morreu";
     default: return "";

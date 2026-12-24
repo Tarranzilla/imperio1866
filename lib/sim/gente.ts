@@ -1,6 +1,7 @@
 // Gente com nome: o jeito de cada soldado, os três camaradas dele, o diário do que viveu e a conversa nas horas calmas.
 // Nada aqui gasta o sorteio do jogo: tudo sai de `sorte`, tirada do nome do homem, para a mesma semente dar sempre a mesma batalha.
 import type { Mente } from "./mente.ts";
+import { praca, type Feito } from "./vida.ts";
 import { clamp } from "./rng.ts";
 import { W, D } from "./terrain.ts";
 import type { Company, Side, Soldier, State } from "./types.ts";
@@ -13,10 +14,10 @@ export const feitio = (name: number, side: Side) => ({ brave: clamp(0.2 + 0.75 *
 export type Traco = "paciente" | "curioso" | "camarada" | "falador";
 /** Quem é, mesmo depois que a vaga dele passou a outro. */
 export interface Quem { side: Side; name: number }
-export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou";
+export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido";
 /** Um fato do diário: hora do dia, o que houve, com quem e quantas vezes. */
 export interface Fato { h: number; t: number; k: Caso; o?: Quem; n: number }
-export interface Pessoa extends Quem { id: number; de: string; diario: Fato[]; jeito: Record<Traco, number>; amigos: number[]; laco: number[]; perdas: number; brave: number }
+export interface Pessoa extends Quem { id: number; de: string; diario: Fato[]; jeito: Record<Traco, number>; amigos: number[]; laco: number[]; perdas: number; brave: number; /** Experiência, de 0 a 1. */ xp: number; feitos: Partial<Record<Feito, number>>; /** Nome dos que já socorreu. */ salvos: number[]; apelido: string; /** O feito que lhe deu o apelido. */ por?: Feito }
 /** Conversa de dois, só de se ver e ouvir. `falas`: quem fala, que frase do repertório e quando. */
 export interface Conversa { a: Soldier; b: Soldier; t: number; fim: number; falas: { a: boolean; n: number; t: number }[] }
 /** Gesto de um homem para outro, ou para um ponto do campo. */
@@ -47,7 +48,7 @@ export class Gente {
     for (const c of M.sim.cos) this.enturma(c);
   }
   de(s: Soldier) { return this.todos[s.id]; }
-  private novo(s: Soldier): Pessoa { const n = s.name, c = s.c; return { side: s.side, name: n, id: s.id, de: s.gunner ? "Artilharia" : c.id < 0 ? c.name : c.b.short + (c.band ? "" : `, ${c.name}`), diario: [], jeito: { paciente: sorte(n, 37), curioso: sorte(n, 23), camarada: sorte(n, 51), falador: sorte(n, 11) }, amigos: [], laco: [], perdas: 0, brave: s.brave }; }
+  private novo(s: Soldier, chega = false): Pessoa { const n = s.name, c = s.c; return { side: s.side, name: n, id: s.id, de: s.gunner ? "Artilharia" : c.id < 0 ? c.name : c.b.short + (c.band ? "" : `, ${c.name}`), diario: [], jeito: { paciente: sorte(n, 37), curioso: sorte(n, 23), camarada: sorte(n, 51), falador: sorte(n, 11) }, amigos: [], laco: [], perdas: 0, brave: s.brave, xp: s.rank === 1 ? 0.6 + 0.3 * sorte(n, 42) : praca(n, chega), feitos: {}, salvos: [], apelido: "" }; }
   /** Camaradas de rancho: grupos de seis vizinhos, numa roda sorteada. Cada um é amigo dos dois ao lado e do que está em frente, e a amizade vale para os dois. */
   private enturma(c: Company) {
     for (let g = 0; g < c.men.length; g += 6) {
@@ -61,15 +62,17 @@ export class Gente {
   aproxima(a: Soldier, b: Soldier, v: number) { const p = this.todos[a.id], q = this.todos[b.id], i = p.amigos.indexOf(b.id), j = q.amigos.indexOf(a.id); if (i >= 0 && j >= 0) p.laco[i] = q.laco[j] = Math.min(1, p.laco[i] + v); }
 
   // ---------- diário ----------
-  /** Anota um fato. Repetido logo depois, só aumenta a conta. */
-  anota(s: Soldier, k: Caso, o?: Quem | Soldier | null, n = 1) {
-    if (!this.M.on.gente) return; const p = this.todos[s.id], u = p.diario[p.diario.length - 1], q = o ? { side: o.side, name: o.name } : undefined; if (k === "abateu") { const a = p.diario.find((f) => f.k === k); if (a) { a.n += n; a.t = this.M.sim.t; a.h = this.M.sim.hour; return; } }
+  /** Anota um fato, e a experiência e a fama tomam conhecimento. */
+  anota(s: Soldier, k: Caso, o?: Quem | Soldier | null, n = 1) { if (this.M.on.gente) this.escreve(s, k, o, n); this.M.vida.fato(s, k, o); }
+  /** Repetido logo depois, só aumenta a conta. */
+  private escreve(s: Soldier, k: Caso, o: Quem | Soldier | null | undefined, n: number) {
+    const p = this.todos[s.id], u = p.diario[p.diario.length - 1], q = o ? { side: o.side, name: o.name } : undefined; if (k === "abateu") { const a = p.diario.find((f) => f.k === k); if (a) { a.n += n; a.t = this.M.sim.t; a.h = this.M.sim.hour; return; } }
     if (u && u.k === k && u.o?.name === q?.name && this.M.sim.t - u.t < 60) { u.n += n; u.t = this.M.sim.t; return; }
     p.diario.push({ h: this.M.sim.hour, t: this.M.sim.t, k, o: q, n }); if (p.diario.length > 24) p.diario.splice(1, 1);
   }
   /** Outro homem ocupou a vaga: começa sem amigos firmes e sem passado. */
   private troca(s: Soldier) {
-    const v = this.todos[s.id], p = this.novo(s); p.amigos = v.amigos; p.laco = v.amigos.map(() => 0.12); for (const i of v.amigos) { const q = this.todos[i], k = q.amigos.indexOf(s.id); if (k >= 0) q.laco[k] = 0.12; }
+    const v = this.todos[s.id], p = this.novo(s, true); this.M.vida.tira(s); p.amigos = v.amigos; p.laco = v.amigos.map(() => 0.12); for (const i of v.amigos) { const q = this.todos[i], k = q.amigos.indexOf(s.id); if (k >= 0) q.laco[k] = 0.12; }
     if (v.diario.length) { this.passados.push(v); if (this.passados.length > 400) this.passados.splice(0, 100); } this.todos[s.id] = p; this.st[s.id] = s.st; this.kills[s.id] = s.kills; this.rank[s.id] = s.rank; this.anota(s, "chegou"); this.gestos.delete(s.id);
   }
   /** Confere um homem: o que mudou desde a última vez vira fato no diário. */
@@ -77,7 +80,7 @@ export class Gente {
     const i = s.id; if (this.todos[i].name !== s.name) return this.troca(s); const a = this.st[i], b = s.st;
     if (s.kills > this.kills[i]) this.anota(s, "abateu", null, s.kills - this.kills[i]); this.kills[i] = s.kills;
     if (s.rank === 1 && this.rank[i] !== 1 && s.c.id >= 0) this.anota(s, "comando"); this.rank[i] = s.rank; const g = !!s.gun; if (g && !this.peca[i] && !s.gunner) this.anota(s, "canhao"); this.peca[i] = g;
-    if (a === b) return; this.st[i] = b; if (b === "evac" && this.M.on.noticia) this.M.noticia.relata(s);
+    if (a === b) return; this.st[i] = b; this.M.vida.muda(s); if (b === "evac" && this.M.on.noticia) this.M.noticia.relata(s);
     if (b === "rout") this.anota(s, "fugiu"); else if (b === "ok" && a === "rout") this.anota(s, "firmou"); else if (b === "evac") this.anota(s, "hospital"); else if (b === "ok" && a === "evac") this.anota(s, "voltou"); else if (b === "sur") this.anota(s, "rendeu");
     else if (b === "dead") { this.anota(s, "morreu"); for (const k of this.todos[i].amigos) { const o = this.M.sim.men[k]; if (vivo(o) || o.st === "down" || o.st === "evac") { this.todos[k].perdas++; this.anota(o, "perdeu", s); } } }
   }

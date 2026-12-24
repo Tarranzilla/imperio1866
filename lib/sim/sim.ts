@@ -542,7 +542,7 @@ export class Sim {
       const b = this.bullets[i]; if (b.t > this.t) continue; this.bullets[i] = this.bullets[this.bullets.length - 1]; this.bullets.pop();
       this.near(b.nx, b.nz, 3.2, (o, q) => {
         if (o.side === b.by.side || o.porter) return;
-        const cover = o.c.trench && !o.c.moving ? 0.45 - 0.2 * o.c.trench.up : 1; o.sup = Math.min(1, o.sup + 0.22 * (1 - q / 4.5) * (1.2 - o.brave * 0.5) * cover);
+        const cover = o.c.trench && !o.c.moving ? 0.45 - 0.2 * o.c.trench.up : 1; o.sup = Math.min(1, o.sup + 0.22 * (1 - q / 4.5) * (1.2 - o.brave * 0.5) * cover * this.mente.vida.susto(o));
       });
       const h = b.hit; if (h) { b.x = h.x; b.z = h.z; b.y = this.ter.at(h.x, h.z) + tall(h) * 0.62; }
       this.events.push({ k: "impact", x: b.x, y: b.y, z: b.z, dx: b.dx, dz: b.dz, on: b.on });
@@ -1001,7 +1001,7 @@ export class Sim {
 
     if (s.act === "take") { s.workT -= dt; return; }
     if (s.act === "load") {
-      s.load += (dt / A.reload) * (s.pose === 2 ? 0.6 : 1) * (0.75 + 0.25 * s.skill) * (1 - s.sup * 0.45) * (c.eng ? 0.65 : 1) * (this.mente.on.planos ? this.mente.planos.ritmo(c) : 1);
+      s.load += (dt / A.reload) * (s.pose === 2 ? 0.6 : 1) * (0.75 + 0.25 * s.skill) * (1 - s.sup * 0.45) * (c.eng ? 0.65 : 1) * (this.mente.on.planos ? this.mente.planos.ritmo(c) : 1) * this.mente.vida.mao(s);
       if (s.load >= 1) { s.load = 1; s.act = "idle"; s.thinkT = 0; }
     } else if (s.act === "aim") {
       const t = s.target; if (!t || !aimable(t)) { s.act = "idle"; s.target = null; return; }
@@ -1073,7 +1073,7 @@ export class Sim {
     }
     if (foe) {
       const f = foe as Soldier, d = Math.hypot(f.x - s.x, f.z - s.z);
-      if (charge && d < (s.up ? 38 : 22)) f.mor -= (1 - f.brave) * 1.6 * (1 - this.band.fx.steel * f.c.music) * (f.c.trench ? 0.6 : 1) * (s.up ? (f.c.cur === "linha" ? 0.6 : 1.3) : 1); // o choque pesa antes do contato
+      if (charge && d < (s.up ? 38 : 22)) f.mor -= (1 - f.brave) * 1.6 * this.mente.vida.susto(f) * (1 - this.band.fx.steel * f.c.music) * (f.c.trench ? 0.6 : 1) * (s.up ? (f.c.cur === "linha" ? 0.6 : 1.3) : 1); // o choque pesa antes do contato
       if (charge || s.mor > 30 || d < 2.4) {
         this.dropHelp(s);
         if (!s.up && s.load >= 1 && d < 9 && d > 2 && r.next() < 0.35) this.shoot(s, f);
@@ -1356,8 +1356,8 @@ export class Sim {
     if (t.gun && !t.gunner) t.gun = null;
     if (gun && (t.st === "dead" || r.next() < 0.45)) this.tear(t, force, gun);
     if ((t.st as string) === "dead") this.topple(t, gun ?? by, gun ? Math.max(0.05, force) : 0); else this.retirada.caiu(t, steel, force, head);
-    this.near(t.x, t.z, 9, (o, d) => { if (o.side === t.side && o !== t) o.mor -= (1.25 - o.brave) * (1 - this.band.fx.nerve * o.c.music) * (t.rank ? 12 : steel ? 8 : 6) * (1 - d / 12); });
-    this.mente.queda(t, by);
+    this.near(t.x, t.z, 9, (o, d) => { if (o.side === t.side && o !== t) o.mor -= (1.25 - o.brave) * (1 - this.band.fx.nerve * o.c.music) * (t.rank ? 12 : steel ? 8 : 6) * (1 - d / 12) * this.mente.vida.susto(o); });
+    this.mente.queda(t, by, steel);
     if (t.rank === 1) this.msg(t.side, `Cai o ${t === t.c.men[0] ? "capitão" : "sargento no comando"} d${art(t.c)} ${t.c.name} do ${t.c.b.short}`, t.x, t.z);
     for (const o of this.men) if (o.target === t) o.target = null;
   }

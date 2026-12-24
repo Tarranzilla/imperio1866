@@ -335,7 +335,7 @@ export class Artillery {
   boom(x: number, y: number, z: number, s: { by: Soldier; gun: Gun | null }) {
     const S = this.sim, T = S.ter, r = this.rng, gr = T.at(x, z), up = y - Math.max(0, gr), wet = gr < 0.05, hit: { o: Soldier; d: number; p: number }[] = []; this.booms++;
     S.near(x, z, 18, (o, d) => {
-      const c = Math.max(0, 1 - d / 18); o.sup = Math.min(1, o.sup + 0.6 * c * c + 0.05 * c); if (!o.medic) o.mor -= (o.side === s.by.side ? 2 : 4) * c * c * (1.3 - o.brave); if (d > 15 || o.st === "dead") return;
+      const c = Math.max(0, 1 - d / 18), w = S.mente.vida.susto(o); o.sup = Math.min(1, o.sup + (0.6 * c * c + 0.05 * c) * w); if (!o.medic) o.mor -= (o.side === s.by.side ? 2 : 4) * c * c * (1.3 - o.brave) * w; if (d > 15 || o.st === "dead") return;
       const tall = o.pose === 2 ? 0.45 : o.pose ? 1.15 : 1.7, v = d < 1.2 ? 1 : T.vis(x, z, Math.max(y, gr + 0.45), o.x, o.z, T.at(o.x, o.z), tall, true); hit.push({ o, d, p: clamp(1.05 / (1 + (d / 2.1) ** 2.3), 0, 1) * Math.min(1, v * 1.15) * (wet ? 0.6 : 1) }); // a cobertura vale antes de a cratera abrir
     });
     if (up < 1.3) { const R = r.range(1.7, 2.3) * (T.mud[T.idx(x, z)] > 0.5 ? 1.15 : 1); S.homes.blast(x, z, R + 0.6); T.crater(x, z, R, r.range(0.6, 0.95) * (wet ? 0.6 : 1)); } else if (up < 6) S.homes.blast(x, z, 0.4); // no ar, só estilhaços

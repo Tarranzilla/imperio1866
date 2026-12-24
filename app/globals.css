@@ -191,6 +191,8 @@ kbd { font:700 11px/1 var(--sans); padding:2px 4px; border:1px solid currentColo
 .homem .amigos button { display:flex; justify-content:space-between; gap:8px; width:100%; padding:1px 0; background:none; color:inherit; font-weight:500; text-align:left; } .homem .amigos span { text-decoration:underline; text-decoration-color:var(--rule); text-underline-offset:2px; } .homem .amigos button:hover:not(:disabled) { background:var(--paper2); } .homem .amigos em { font-style:normal; color:#4d402e; } .homem .amigos [data-mal=true] { color:var(--py); font-weight:700; }
 .homem .diario li { display:grid; grid-template-columns:40px 1fr; gap:4px; } .homem time { font-variant-numeric:tabular-nums; color:#4d402e; }
 .drill .homem { left:374px; } .drill .troop + .homem { left:672px; } .drill .homem ~ .groups { left:986px; }
+.homem .fama { margin-top:3px; } .troop .nomes button { margin-left:6px; padding:0; background:none; color:inherit; font:700 inherit; font-weight:700; text-decoration:underline; text-decoration-color:var(--rule); text-underline-offset:2px; } .troop .nomes button:hover { background:var(--paper2); }
+.apelido { position:absolute; left:0; top:0; pointer-events:none; font:italic 700 14px/1.1 var(--serif); white-space:nowrap; color:#ffedc2; text-shadow:0 0 3px #000,0 1px 2px #000,0 0 6px #0009; }
 /* balões de fala */
 .balao { position:absolute; left:0; top:0; z-index:1; pointer-events:none; padding:2px 8px 3px; font-size:14px; line-height:1.25; white-space:nowrap; color:#201a12; background:#f6ecd0f2; border:1px solid #0008; } .balao::after { content:""; position:absolute; left:50%; bottom:-5px; margin-left:-5px; border:5px solid transparent; border-top-color:#f6ecd0; border-bottom:0; }
 /* cabeça própria, nas opções */

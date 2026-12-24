@@ -22,6 +22,7 @@ export const MENTES = [
   ["planos", "Planos combinados entre companhias", "Dois capitães combinam carregar juntos, ao toque da corneta, ou atirar no mesmo alvo. Um mensageiro leva o recado. O inimigo também ouve a corneta e se firma. A vizinha cobre a companhia desfalcada que recua, e quem precisa pede reforço, padioleiros ou cartuchos. Nas suas companhias, plano e reforço esperam a sua resposta, num cartão com botões."],
   ["boato", "Boatos e pânico", "À noite, um vulto pode virar alarme falso, e quem foge exagera o que viu. Quem ouve perde um pouco de moral, até um oficial ou um homem corajoso desmentir."],
   ["retirada", "Feridos que voltam de pé", "Quem ainda se aguenta volta curvado, de muleta ou apoiado noutro ferido. Um grande amigo pode largar a linha para levá-lo ao hospital."],
+  ["vida", "Experiência e fama", "O recruta se assusta mais; quem passa pelo fogo aprende, e o veterano se abala menos e recarrega mais depressa. Quem repete um feito ganha apelido: os companheiros se firmam perto dele e sentem quando ele cai."],
 ] as const;
 export type Cabeca = (typeof MENTES)[number][0];
 /** `falas`: balões com o que os soldados dizem, com a câmera perto. */

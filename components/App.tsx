@@ -6,9 +6,10 @@ import { WORKS, type Kind } from "@/lib/sim/terrain";
 import { SOUND, TUNES, type Tune } from "@/lib/sim/band";
 import { LESSONS, type Tutorial } from "@/lib/tutorial";
 import { LEAD } from "@/lib/sim/sim";
-import { clock, esta, fatoEm, jeitoDe, nameOf, porque, situacao, stateOf, statusOf, story } from "@/lib/names";
+import { clock, esta, fatoEm, jeitoDe, nameOf, porque, pracaDe, situacao, stateOf, statusOf, story } from "@/lib/names";
 import { historias } from "@/lib/historias";
 import { PARTES } from "@/lib/sim/mente";
+import { famaDe, nivelDe } from "@/lib/sim/vida";
 import { DEFAULTS, MENTES, TRACKS, load, save, type Options, type Track } from "@/lib/settings";
 import Inicio from "@/components/Inicio";
 import type { Company, FireMode, Form, OrderKind, Side, Soldier } from "@/lib/sim/types";
@@ -222,11 +223,12 @@ function Pedidos({ g, click }: { g: Game; click: (f: () => void) => (e: React.Mo
 
 /** Quem é o soldado escolhido: o jeito, os amigos, por que faz o que faz e o que já passou. */
 function Man({ g, click }: { g: Game; click: (f: () => void) => (e: React.MouseEvent<HTMLElement>) => void }) {
-  const s = g.man?.s; if (!s) return null; const S = g.sim, p = S.mente.gente.de(s), jeito = jeitoDe(s, p), agora = porque(s, S), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).slice(0, 5);
+  const s = g.man?.s; if (!s) return null; const S = g.sim, p = S.mente.gente.de(s), jeito = [pracaDe(s, p, S), ...jeitoDe(s, p)].filter(Boolean), fama = famaDe(p), agora = porque(s, S), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).slice(0, 5);
   return (
     <aside className="troop homem" aria-label="Soldado">
       <h3>{nameOf(s)}<button className="x" aria-label="Fechar a ficha" onClick={click(() => { g.man = null; })}>×</button></h3>
-      <p>{p.de.replace(/\.$/, "")}. {stateOf(s, S.mente.on.noticia && S.mente.noticia.vigias.has(s.id))}.{jeito.length > 0 && ` ${jeito[0].charAt(0).toUpperCase()}${jeito.join(" e ").slice(1)}.`}</p>
+      <p>{p.de.replace(/\.$/, "")}. {stateOf(s, S.mente.on.noticia && S.mente.noticia.vigias.has(s.id))}.{jeito.length > 0 && ` ${jeito[0].charAt(0).toUpperCase()}${jeito.join(", ").replace(/, ([^,]*)$/, " e $1").slice(1)}.`}</p>
+      {p.apelido && <p className="fama"><b>“{p.apelido}”</b> para a companhia: {fama}.</p>}
       {agora && <p className="agora"><b>Agora:</b> {agora}{/[.!?]$/.test(agora) ? "" : "."}</p>}
       <p className="why">{vivo && `Sono ${Math.round(s.sleep * 100)}%, comida ${Math.round(s.food * 100)}%. `}{story(s)}</p>
       {p.amigos.length > 0 && <ul className="amigos" aria-label="Amigos">{p.amigos.slice(0, 3).map((i) => { const o = S.men[i], q = situacao(o, s); return <li key={i}><button disabled={o.st === "gone"} onClick={click(() => g.vai(o))}><span>{nameOf(o)}</span><em data-mal={o.st !== "ok"}>{q}</em></button></li>; })}</ul>}
@@ -289,7 +291,7 @@ function Troop({ g, sel }: { g: Game; sel: Company[] }) {
   const worst = [...L].sort((a, b) => a.mor - b.mor)[0], mor = avg((c) => c.mor), out = L.reduce((a, c) => a + c.routing, 0), none = L.filter((c) => !c.cap).length, wait = Math.max(0, ...L.map((c) => c.queue.length + c.works.length)), why = S.mood(worst).slice(0, 3), steel = worst.cd < 20, call = L.some((c) => c.rallyT > S.t), near = Math.max(...L.map((c) => S.strays(c)));
   const bar = (name: string, v: number, text: string, bad: boolean) => <div className="gauge" data-bad={bad}><span>{name}</span><i><b style={{ width: `${Math.min(100, Math.max(0, v * 100))}%` }} /></i><em>{text}</em></div>;
   const pl = one && S.mente.on.planos ? S.mente.planos.de(one) : null, par = pl && (pl.a === one ? pl.b : pl.est === "recado" ? null : pl.a); // quem ainda não recebeu o recado não sabe do plano
-  const riders = L.filter((c) => c.cav), vets = L.reduce((a, c) => a + c.men.filter((m) => m.tours && m.st === "ok").length, 0), up = riders.some((c) => c.up);
+  const riders = L.filter((c) => c.cav), voltou = L.reduce((a, c) => a + c.men.filter((m) => m.tours && m.st === "ok").length, 0), G = S.mente.gente, niveis = S.mente.on.vida && !L.every((c) => c.band) ? L.reduce((a, c) => { for (const m of c.men) if (m.st === "ok") a[nivelDe(G.de(m).xp)]++; return a; }, { recruta: 0, feito: 0, veterano: 0 }) : null, nomes = one ? S.mente.vida.nomes[one.side].filter((m) => m.c === one && m.st !== "gone") : [], up = riders.some((c) => c.up);
   const sup = avg((c) => c.sup), fat = avg((c) => c.fat), zz = avg((c) => c.sleep), food = avg((c) => c.food), en = (zz + food) / 2, bed = L.reduce((a, c) => a + c.asleep, 0), eat = L.reduce((a, c) => a + c.eating, 0);
   return (
     <aside className="troop" aria-label="Quadro da tropa">
@@ -299,7 +301,8 @@ function Troop({ g, sel }: { g: Game; sel: Company[] }) {
       <div className="half" title="A energia é metade sono, metade comida">{bar("Sono", zz, `${Math.round(zz * 100)}%`, zz < 0.3)}{bar("Comida", food, `${Math.round(food * 100)}%`, food < 0.3)}</div>
       {bar("Cansaço", fat, fat < 0.2 ? "Descansada" : fat < 0.5 ? "Cansada" : "Exausta", fat >= 0.5)}
       {bar("Sob fogo", sup, sup < 0.08 ? "Não" : sup < 0.3 ? "Pouco" : sup < 0.55 ? "Muito" : "Pregada ao chão", sup >= 0.45)}
-      <p>{one ? (one.cap ? (one.cap === one.men[0] ? "Capitão no comando." : "Um sargento comanda no lugar do capitão.") : one.active > 3 ? `Sem comando. Um sargento assume em ${Math.max(1, Math.ceil(LEAD.wait - one.leadT))} s.` : "Sem comando.") : none ? `${none} sem comando.` : "Todas com comando."}{out > 0 ? ` ${out} ${out === 1 ? "homem em fuga" : "homens em fuga"}.` : ""}{one?.shaky ? " Corre risco de debandar." : ""}{vets ? ` ${vets} ${vets === 1 ? "voltou" : "voltaram"} do hospital.` : ""}{riders.length ? ` ${riders.reduce((a, c) => a + S.cav.mounted(c), 0)} a cavalo.` : ""}</p>
+      <p>{one ? (one.cap ? (one.cap === one.men[0] ? "Capitão no comando." : "Um sargento comanda no lugar do capitão.") : one.active > 3 ? `Sem comando. Um sargento assume em ${Math.max(1, Math.ceil(LEAD.wait - one.leadT))} s.` : "Sem comando.") : none ? `${none} sem comando.` : "Todas com comando."}{out > 0 ? ` ${out} ${out === 1 ? "homem em fuga" : "homens em fuga"}.` : ""}{one?.shaky ? " Corre risco de debandar." : ""}{niveis ? ` ${niveis.veterano} ${niveis.veterano === 1 ? "veterano" : "veteranos"}, ${niveis.recruta} ${niveis.recruta === 1 ? "recruta" : "recrutas"}.` : ""}{voltou ? ` ${voltou} ${voltou === 1 ? "voltou" : "voltaram"} do hospital.` : ""}{riders.length ? ` ${riders.reduce((a, c) => a + S.cav.mounted(c), 0)} a cavalo.` : ""}</p>
+      {nomes.length > 0 && <p className="nomes">Homens de nome: {nomes.map((m) => <button key={m.id} title={`${nameOf(m)}: ${famaDe(G.de(m))}`} onClick={(e) => { g.vai(m); e.currentTarget.blur(); }}>“{G.de(m).apelido}”{m.st === "ok" ? "" : ` (${stateOf(m).split(",")[0].toLowerCase()})`}</button>)}</p>}
       {pl && par && <p className="combinado"><b>Combinado:</b> {pl.k === "fogo" ? <>atirar com {esta(par)} no mesmo alvo.</> : <>carregar com {esta(par)} ao toque.</>}{pl.est === "recado" ? " O mensageiro está a caminho." : ""}</p>}
       {(bed > 0 || eat > 0) && <p>{[bed ? `${bed} dormindo ou a caminho da barraca` : "", eat ? `${eat} comendo` : ""].filter(Boolean).join(", ")}.</p>}
       <div className="do" role="group" aria-label="Descanso">{([["turnos", "Por turnos", "Uma parte dorme e come enquanto o resto vigia; à noite, até metade. Com inimigo perto, dormem na própria trincheira."], ["todos", "Todos", "Todos vão dormir e comer, se não houver inimigo perto. Deixa a posição quase vazia."], ["vigilia", "Vigília", "Ninguém sai do posto. Quem passar do limite cai de sono."]] as const).map(([k, n, tip]) => <button key={k} title={tip} data-on={L.every((c) => c.watch === k)} onClick={(e) => { g.setWatch(k); e.currentTarget.blur(); }}>{n}</button>)}</div>
