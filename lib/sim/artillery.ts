@@ -129,7 +129,7 @@ export class Artillery {
   }
   /** A haste cai no chão, onde está quem a levava. */
   private larga(g: Gun) { const v = g.vara, s = v.de; if (s) Object.assign(v, { x: s.x, z: s.z, f: s.face + 1.2, de: null, quem: null, t: 0, chao: true, caida: 0 }); }
-  private seat(g: Gun, s: Soldier) { const k = g.crew.findIndex((q) => q.st !== "ok" || q.gun !== g); if (k < 0) return false; const old = g.crew[k]; if (old.gun === g) old.gun = null; g.crew[k] = s; s.gun = g; s.foe = s.fin = s.target = null; s.box = null; s.act = "idle"; s.pose = 0; s.station = -1; s.rest = 0; s.crawl = false; return true; }
+  private seat(g: Gun, s: Soldier) { const k = g.crew.findIndex((q) => q.st !== "ok" || q.gun !== g); if (k < 0) return false; if (s.off?.k === "licao" || s.off?.k === "rancho") this.sim.camp[s.side].back(s); /* a peça chama: larga a lição ou a panela */ const old = g.crew[k]; if (old.gun === g) old.gun = null; g.crew[k] = s; s.gun = g; s.foe = s.fin = s.target = null; s.box = null; s.act = "idle"; s.pose = 0; s.station = -1; s.rest = 0; s.crawl = false; return true; }
   /** Chama serventes de ofício: vêm a pé da retaguarda. Devolve quantos partiram. */
   recruit(g: Gun): number {
     if (g.wreck) return 0; const S = this.sim, d = DEPOT[g.side]; let n = 0;

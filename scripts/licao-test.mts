@@ -1,0 +1,28 @@
+// Teste da lição: na calma o veterano ensina o recruta, que chega a soldado feito e não passa disso; o perigo e as ordens acabam com ela.
+import { DT, Sim } from "../lib/sim/sim.ts";
+import { nivelDe, TREINADO } from "../lib/sim/vida.ts";
+let falhas = 0; const diz = (ok: boolean, q: string) => { console.log(`${ok ? "ok    " : "FALHOU"} ${q}`); if (!ok) falhas++; };
+const nova = (seed = 5) => { const s = new Sim(0, seed); s.commanders.length = 0; s.mode = "treino"; for (const c of s.cos) if (c.side) { for (const m of c.men) m.st = "gone"; c.active = 0; } return s; }, anda = (s: Sim, seg: number, cada?: () => void) => { for (let i = 0; i < seg / DT; i++) { s.step(); cada?.(); } };
+const ate = (s: Sim, max: number, f: () => boolean) => { for (let i = 0; i < max / DT && !f(); i++) s.step(); return f(); };
+{ // na calma
+  const s = nova(), G = s.mente.gente, A = s.mente.licao, x0 = s.men.map((m) => G.de(m).xp), n0 = s.men.map((m) => G.de(m).amigos.length); let most = 0, longe = 0, junto = 0, soma = 0, preso = 0; const act = new Set<string>(), pares = new Set<string>();
+  anda(s, 420, () => { for (const a of A.aulas) { pares.add(`${a.m.name}-${a.r.name}`); if (a.t >= 0) { const d = Math.hypot(a.m.x - a.r.x, a.m.z - a.r.z); longe = Math.max(longe, d); act.add(a.r.act); s.near(a.m.x, a.m.z, 0.35, (o) => { if (o !== a.m && o.st === "ok") junto++; }); soma++; } if (s.t - a.ini > 100) preso++; } for (const c of s.cos) most = Math.max(most, A.aulas.filter((a) => a.m.c === c).length); });
+  const R = s.men.filter((m) => m.side === 0 && x0[m.id] < 0.3 && G.de(m).diario.some((f) => f.k === "aprendeu")), F = R.filter((m) => nivelDe(G.de(m).xp) === "feito"); console.log(`       ${s.mente.conta.licoes} lições, ${pares.size} pares, ${R.length} aprenderam, ${F.length} viraram soldados feitos; até ${most} por companhia`);
+  diz(s.mente.conta.licoes > 10 && F.length > 2, "há lições, e recrutas viram soldados feitos"); diz(R.every((m) => G.de(m).xp <= TREINADO + 0.01 || G.de(m).diario.some((f) => f.k === "voltou")), "a lição não leva além de soldado feito"); diz(R.every((m) => { const q = G.de(m).mestre; return !!q && s.men.some((o) => o.name === q.name && nivelDe(G.de(o).xp) === "veterano"); }), "o mestre é sempre um veterano");
+  diz(act.has("load") && act.has("aim") && act.has("idle"), `o recruta ${[...act].join(", ")}`); diz(longe < 1.3 && junto / Math.max(1, soma) < 0.05, `ficam a até ${longe.toFixed(2)} m um do outro; em ${((100 * junto) / Math.max(1, soma)).toFixed(1)}% do tempo alguém encostado`); diz(!preso, "nenhuma lição presa"); diz(R.some((m) => G.de(m).amigos.length > n0[m.id]), "nasce amizade nova"); diz(s.men.every((m) => m.off?.k !== "licao" || !!A.de(m)), "ninguém fica para trás em lição sem par");
+}
+{ // o que acaba com a lição
+  for (const [q, f] of [["ordem de marcha", (s, c) => s.order(c, "move", c.cx + 40, c.cz)], ["ordem de firmar", (s, c) => s.order(c, "hold", c.cx, c.cz)], ["vigília", (_s, c) => { c.watch = "vigilia"; }], ["fogo por perto", (_s, _c, a) => { a.r.sup = 0.6; }], ["o recruta cai", (_s, _c, a) => { a.r.st = "down"; }], ["o mestre morre", (_s, _c, a) => { a.m.st = "dead"; }], ["a chave desligada", (s) => { s.mente.on.licao = false; }]] as [string, (s: Sim, c: any, a: any) => void][]) {
+    const s = nova(), A = s.mente.licao; if (!ate(s, 200, () => A.aulas.some((a) => a.t > 6))) { diz(false, `${q}: não houve lição`); continue; } const a = A.aulas.find((o) => o.t > 6)!; f(s, a.m.c, a); anda(s, 1.6); diz(!A.aulas.includes(a) && a.m.off?.k !== "licao" && a.r.off?.k !== "licao" && !s.mente.gente.conversas.some((o) => o.aula && o.a === a.m), `${q} acaba com a lição dos dois`);
+  }
+}
+{ // dentro da trincheira
+  const s = nova(3), A = s.mente.licao, G = s.mente.gente, c = s.cos.find((q) => q.side === 0 && !q.eng && !q.cav && !q.band)!; for (const m of s.men) if (m.c !== c && !m.medic) m.st = "gone"; const t = s.ter.addTrench(0, 200, 285, Math.PI, 24, 1); for (const q of t.st) s.ter.digStation(q, 1); s.order(c, "hold", 200, 285, { face: Math.PI }); anda(s, 60);
+  for (const [i, m] of c.men.filter((m) => !m.rank).entries()) G.de(m).xp = i % 4 === 0 ? 0.9 : i % 4 === 1 ? 0.1 : 0.5; let n = 0, alto = 0, junto = 0; anda(s, 300, () => { for (const a of A.aulas) if (a.t >= 0) { n++; alto = Math.max(alto, Math.abs(s.ter.at(a.m.x, a.m.z) - s.ter.at(a.r.x, a.r.z))); s.near(a.m.x, a.m.z, 0.3, (o) => { if (o !== a.m && o.st === "ok") junto++; }); } }); diz(n * DT > 40 && alto < 0.35 && junto / n < 0.05, `na trincheira, ${(n * DT).toFixed(0)} s de lição, no mesmo chão (desnível até ${alto.toFixed(2)} m), encostados ${((100 * junto) / n).toFixed(1)}%`);
+}
+for (const quem of ["m", "r"] as const) { // o canhão chama um dos dois no meio da lição
+  const s = nova(), A = s.mente.licao; const a = ate(s, 200, () => A.aulas.some((o) => o.t > 6 && !o.m.c.eng && !o.m.c.cav && !o.m.c.band)) ? A.aulas.find((o) => o.t > 6 && !o.m.c.eng && !o.m.c.cav && !o.m.c.band)! : null; if (!a) { diz(false, "canhão: não houve lição"); continue; }
+  const p = a[quem], g = s.art.guns.find((q) => q.side === 0 && !q.wreck)!; for (const q of g.crew) { if (q.gun === g) q.gun = null; q.st = "gone"; } g.x = p.x + (p.x - a[quem === "m" ? "r" : "m"].x) * 2; g.z = p.z + (p.z - a[quem === "m" ? "r" : "m"].z) * 2; p.c.gunT = g; const foi = ate(s, 20, () => !!p.gun); anda(s, 2);
+  diz(foi && !A.aulas.includes(a) && [a.m, a.r].every((m) => m.off?.k !== "licao"), `${quem === "m" ? "mestre" : "recruta"} chamado ao canhão: a lição acaba e os dois ficam livres`);
+}
+console.log(falhas ? `${falhas} falha(s)` : "tudo certo"); process.exit(falhas ? 1 : 0);

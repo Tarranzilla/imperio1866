@@ -1,5 +1,6 @@
 // Acampamento: cozinhas, rancheiros, barracas e o sono de cada soldado.
 // Energia = metade sono + metade comida. Comer não substitui dormir: sem sono, o homem cai onde estiver.
+import { comPa } from "./oficios.ts";
 import { angDiff, clamp, smooth } from "./rng.ts";
 import { Supply } from "./supply.ts";
 import { D, KITCHEN, W } from "./terrain.ts";
@@ -67,7 +68,7 @@ export class Camp {
     const S = this.sim, L = c.men.filter((s) => s.st === "ok" && !s.gun); c.sleep = c.food = 0; c.asleep = c.eating = 0; if (!L.length) return;
     for (const s of L) { c.sleep += s.sleep / L.length; c.food += s.food / L.length; if (s.off) { if (s.off.k === "dormir") c.asleep++; else if (s.off.k === "comer") c.eating++; } }
     const calm = this.calm(c), dug = !!c.trench && !c.moving && c.cd > 45, night = S.light < 0.35, n = L.length;
-    if (c.watch === "vigilia" && S.mente.on.amigos) for (const s of L) if (s.off?.k === "espia") this.back(s); // em vigília ninguém passeia
+    if (c.watch === "vigilia") for (const s of L) if (s.off?.k === "licao" || s.off?.k === "rancho" || (S.mente.on.amigos && s.off?.k === "espia")) this.back(s); // em vigília ninguém passeia
     if (c.watch === "vigilia" && c.asleep) for (const s of L) if (s.off?.k === "dormir" && s.sleep > 0.15) this.back(s);
     if (c.cd < 90 || c.sup > 0.25) for (const s of L) if (s.off && s.off.k !== "recado" && (s.off.k !== "dormir" || s.off.bed >= 0) && s.sleep > 0.12) { if (S.mente.on.noticia && s.off.k === "dormir" && s.off.st === "on") S.mente.noticia.chama(s, 5); else this.back(s); } // inimigo perto da companhia: quem está na base volta
     // o esquadrão apeia para dormir e monta quando a maioria descansou
@@ -94,18 +95,20 @@ export class Camp {
     const o = s.off!, S = this.sim, c = s.c; if (s.st !== "ok" || s.foe || s.up) { s.off = null; return false; }
     if ((s.thinkT -= dt) <= 0) { s.thinkT = 0.5; let hot = s.sup > 0.3 || S.t - s.hitT < 4 || S.wild.warmth(s.x, s.z) > 0.15 || (c.order.k === "charge" && s.sleep > 0.1); const N = S.mente.on.noticia ? S.mente.noticia : null, dorme = !!N && o.k === "dormir" && o.st === "on"; if (dorme && (S.t > N!.acorda[s.id] || (N!.barulho(s.x, s.z) > 2.5 && s.sleep > 0.06))) { N!.acorda[s.id] = 1e9; if (s.sleep > 0.06) hot = true; } if (!hot) for (const e of S.known[s.side]) if (Math.hypot(e.x - s.x, e.z - s.z) < (dorme ? 9 : 42)) { hot = true; break; } if (hot && !(N && o.k === "dormir" && o.st !== "go" && S.t - s.hitT >= 4 && s.sleep > 0.06)) { this.back(s); return false; } if (hot && o.st === "on") { o.st = "up"; o.t = 0; } }
     if (o.st === "up") { s.v = 0; s.act = "idle"; s.pose = 1; s.low = true; if ((o.t += dt) < DESPERTA) return true; this.back(s); return false; } // acordado: senta, olha em volta e só então se levanta
-    if (o.st === "go") { const d = this.go(s, o.x, o.z); s.pose = 0; s.low = false; s.pace = 2.1; s.act = "idle"; const near = o.bed < 0, com = !!o.item?.com, R = com ? 0.3 : near ? 0.6 : 1.7; if (d > R && (o.t += dt) < (o.k === "espia" || com ? 45 : near ? 14 : 240)) { if (near && d < 9) { s.gx = o.x; s.gz = o.z; s.low = S.ter.dig[S.ter.idx(s.x, s.z)] < -0.4 && c.cd < 200; s.pose = s.low ? 1 : 0; s.pace = 1.4; } S.walk(s, dt); return true; }
-      o.st = "on"; o.t = 0; if (o.k === "dormir") S.mente.noticia.acorda[s.id] = 1e9; if (d <= R) { s.x = o.x; s.z = o.z; } else if (o.k === "dormir") { o.item = undefined; const b = S.homes.level(s); o.bed = -2; o.f = b.f; o.h = b.h; } else if (o.k === "roda" || o.k === "obra" || o.k === "espia") { this.back(s); return false; } } // caminho fechado: deita onde está
+    if (o.st === "go") { const d = this.go(s, o.x, o.z); s.pose = 0; s.low = false; s.pace = 2.1; s.act = "idle"; const near = o.bed < 0, com = !!o.item?.com, R = com ? 0.3 : near ? 0.6 : 1.7; if (d > R && (o.t += dt) < (o.k === "espia" || o.k === "licao" || com ? 45 : near ? 14 : 240)) { if (near && d < 9) { s.gx = o.x; s.gz = o.z; s.low = S.ter.dig[S.ter.idx(s.x, s.z)] < -0.4 && c.cd < 200; s.pose = s.low ? 1 : 0; s.pace = 1.4; } S.walk(s, dt); return true; }
+      o.st = "on"; o.t = 0; if (o.k === "dormir") S.mente.noticia.acorda[s.id] = 1e9; if (d <= R) { s.x = o.x; s.z = o.z; } else if (o.k === "dormir") { o.item = undefined; const b = S.homes.level(s); o.bed = -2; o.f = b.f; o.h = b.h; } else if (o.k === "roda" || o.k === "obra" || o.k === "espia" || o.k === "licao" || o.k === "rancho") { this.back(s); return false; } } // caminho fechado: deita onde está
     s.v = 0; o.t += dt;
     if (o.k === "dormir") {
       const sit = o.h !== undefined && o.h >= 0; s.act = "sleep"; s.pose = sit ? 1 : 2; s.low = true; if (o.bed >= 0) s.face = this.spot(o.bed).f; else if (o.f !== undefined) s.face = o.f; const h = dt / S.hourLen; s.sleep = Math.min(1, s.sleep + h * (o.item?.k === "tarimba" ? LIFE.tent : o.bed < 0 ? LIFE.trench : o.bed < this.tents.length * 4 ? LIFE.tent : LIFE.ground) + h * LIFE.awake);
       if (s.sleep >= 0.98 || (s.sleep > 0.85 && S.light > 0.6 && c.watch !== "todos")) { this.slept++; this.back(s); return false; } return true;
     }
     if (o.k === "obra") { // ajeitando a vala: cava, finca, amarra
-      const it = o.item!, sound = S.homes.good(it); if (!sound) { this.back(s); return false; } s.pose = 0; s.act = it.k === "alcova" || it.k === "ramal" || it.k === "cova" || ((it.k === "poste" || it.k === "barraca" || it.k === "toldo" || it.k === "varal" || it.k === "fogueira") && it.p < 0.45) ? "dig" : "build"; s.face = Math.atan2(it.x - s.x, it.z - s.z);
-      if (S.homes.labor(it, dt * (it.com && c.eng ? 3 : 1))) { it.by = null; s.mor = Math.min(100, s.mor + 3); this.back(s); return false; } return true;
+      const it = o.item!, sound = S.homes.good(it); if (!sound) { this.back(s); return false; } s.pose = 0; s.act = comPa(it) ? "dig" : "build"; s.face = Math.atan2(it.x - s.x, it.z - s.z);
+      if (S.homes.labor(it, dt * (it.com && c.eng ? 3 : 1) * S.mente.oficios.obra(s, it))) { it.by = null; s.mor = Math.min(100, s.mor + 3); this.back(s); return false; } return true;
     }
-    if (o.k === "roda") { const bom = o.item?.com?.tipo === "descanso" ? 2 : 1; s.act = "sit"; s.pose = 1; s.face = o.f ?? s.face; s.mor = Math.min(Math.max(s.mor, 90), s.mor + dt * 0.12 * bom); s.fat = Math.max(0, s.fat - dt * 0.012 * bom); if (o.t < (o.end ?? 30) && S.homes.good(o.item!)) return true; this.back(s); return false; }
+    if (o.k === "roda") { const bom = (o.item?.com?.tipo === "descanso" ? 2 : 1) * S.mente.oficios.ouve(s); s.act = "sit"; s.pose = 1; s.face = o.f ?? s.face; s.mor = Math.min(Math.max(s.mor, 90), s.mor + dt * 0.12 * bom); s.fat = Math.max(0, s.fat - dt * 0.012 * bom); if (o.t < (o.end ?? 30) && S.homes.good(o.item!)) return true; this.back(s); return false; }
+    if (o.k === "rancho") return S.mente.oficios.rancha(s, dt);
+    if (o.k === "licao") return S.mente.licao.passo(s, dt);
     if (o.k === "espia") { s.act = "idle"; s.pose = 0; s.face += clamp(angDiff(s.face, o.f ?? s.face), -2 * dt, 2 * dt); if (o.t < (o.end ?? 15)) return true; this.back(s); return false; }
     s.act = "eat"; s.pose = 1; if (o.t < 8) return true; const k = this.kitchens[o.bed]; if (o.bed >= 0 && k) { if (k.pot < 1) { this.back(s); return false; } k.pot--; s.food = Math.min(1, s.food + LIFE.meal); this.served++; } this.back(s); return false;
   }

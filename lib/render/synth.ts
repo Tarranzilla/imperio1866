@@ -105,6 +105,15 @@ export function scream(sr = 22050): Float32Array {
 export const grunt = (sr = 22050) => speak(["hAA", "'uuh", "hEE", "'aah", "Ong", "hOO"][(Math.random() * 6) | 0], { f0: rr(105, 160), size: rr(0.88, 0.97), effort: 0.9, breath: 0.2, rough: rr(0.2, 0.6), rate: 0.9, curve: [[0, 0.9], [0.2, 1.15], [1, 0.6]] }, sr);
 export const moan = (sr = 22050) => speak(["'aaaaaaaai", "'uuuuuuum", "'aAAAAAAn", "'aaaai  'aaaaaai", "m'OOOOOOO"][(Math.random() * 5) | 0], { f0: rr(90, 125), size: rr(0.88, 0.97), effort: 0.15, breath: 0.3, rough: rr(0.1, 0.35), vib: 0.02, curve: [[0, 0.95], [0.25, 1.2], [0.6, 1], [1, 0.62]] }, sr);
 /** Tosse: o ar preso solta em pancadas; a última arrasta. */
+/** Uma frase da roda: pandeiro (`flauta` falso) ou flauta, no compasso de `bpm`. */
+export function roda(flauta: boolean, bpm: number, beats: number, sr = 22050): Float32Array {
+  const b = 60 / bpm, o = new Float32Array(Math.floor(b * beats * sr)), nota = (t: number, d: number, f: (u: number, i: number) => number) => { const a = Math.floor(t * sr), n = Math.min(o.length - a, Math.floor(d * sr)); for (let i = 0; i < n; i++) o[a + i] += f(i / sr, i); };
+  if (!flauta) { // couro no tempo, platinelas em cada quarto
+    const F = [1, 0.25, 0.4, 0.75]; for (let k = 0; k < beats * 4; k++) { const v = F[k % 4] * (k % 8 === 4 ? 0.8 : 1), t = (k * b) / 4; let l = 0; nota(t, 0.09, (u) => { const w = Math.random() * 2 - 1, h = w - l; l = w; return h * 0.16 * v * Math.exp(-u * 42) + Math.sin(u * 2 * Math.PI * 6900) * 0.03 * v * Math.exp(-u * 30); }); if (k % 4 === 0 || k % 8 === 6) nota(t, 0.24, (u) => Math.sin(2 * Math.PI * (k % 8 === 0 ? 92 : 168) * u) * 0.5 * v * Math.exp(-u * 17)); }
+  } else { // toada simples, com sopro
+    const N: [number, number][] = [[7, 1], [9, 0.5], [11, 0.5], [12, 1.5], [11, 0.5], [9, 1], [7, 0.5], [4, 0.5], [5, 1], [4, 1]]; let t = 0; for (const [s, d] of N) { const f = 523.25 * 2 ** (s / 12), L = d * b * 0.94; let p = 0, a = 0; nota(t * b, L, (u) => { p += (2 * Math.PI * f * (1 + 0.004 * Math.sin(u * 33) * Math.min(1, u * 4))) / sr; a += (Math.random() * 2 - 1 - a) * 0.3; const e = Math.min(1, u * 22) * Math.min(1, (L - u) * 18); return (Math.sin(p) * 0.3 + Math.sin(2 * p) * 0.05 + a * 0.05) * e; }); t += d; }
+  } return o;
+}
 export function cough(sr = 22050): Float32Array {
   const n = 2 + ((Math.random() * 3) | 0), at: number[] = []; let t = 0.02; for (let k = 0; k < n; k++) { at.push(t); t += rr(0.24, 0.36); } const d = new Float32Array(Math.ceil((t + 0.25) * sr)), R = [new Res(), new Res(), new Res(), new Res()], size = rr(0.94, 1.08), f0 = rr(115, 170); [[640, 130], [1250, 190], [2450, 280], [3600, 420]].forEach(([f, b], k) => R[k].set(f * size, b, sr)); const hi = new Low(sr); let p = 0;
   for (let i = 0; i < d.length; i++) { const t = i / sr; let e = 0, w = 0, u = 1; at.forEach((s, k) => { const q = t - s; if (q < 0) return; u = q; const g = (k === n - 1 ? 0.8 : 1) * (1 - k * 0.1); e += g * Math.min(1, q / 0.004) * (Math.exp(-q * 34) + 0.2 * Math.exp(-q * 11)); w += g * Math.min(1, q / 0.02) * Math.exp(-q * 13) * 0.5; });

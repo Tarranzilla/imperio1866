@@ -109,8 +109,8 @@ export const aparte = (arquivo, ...a) => new Promise((ok, no) => execFile(proces
 const resumo = (R) => ({ marcas: R.marcas, luta: R.luta, mortos: R.mortos, conta: R.conta });
 /** Uma parte: `quedas`, `vitrine` ou o nome de uma batalha. */
 export async function parte(nome, raiz, modo = 1) { const M = await abre(raiz); return nome === "quedas" ? quedas(M.rag) : nome === "vitrine" ? vitrine(M, modo) : nome.startsWith("{") ? vigia(M, { ...JSON.parse(nome), ligado: modo !== 0 }) : resumo(await batalha(M, { ...CASOS[nome], ligado: modo !== 0 })); }
-// node scripts/apoio/desenho.mjs parte <nome> [raiz] [modo]  |  grava <raiz>: grava as somas da versão em `raiz`, que se toma como a de hoje
+// node scripts/apoio/desenho.mjs parte <nome> [raiz] [modo]  |  grava <raiz> [modo]: grava as somas da versão em `raiz`, que se toma como a de hoje
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, eu, faz, a, b, c] = process.argv; if (faz === "parte") console.log("\n@" + JSON.stringify(await parte(a, b, +(c ?? 1))));
-  else if (faz === "grava") { const L = ["quedas", "vitrine", ...Object.keys(CASOS)], R = await Promise.all(L.map((n) => aparte(eu, "parte", n, a))); writeFileSync(SOMAS, JSON.stringify({ node: process.version, maquina: process.platform + " " + process.arch, ...Object.fromEntries(L.map((n, k) => [n, R[k]])) }, null, 1) + "\n"); console.log("gravado em", SOMAS); }
+  else if (faz === "grava") { const L = ["quedas", "vitrine", ...Object.keys(CASOS)], R = await Promise.all(L.map((n) => aparte(eu, "parte", n, a, b ?? "1"))); writeFileSync(SOMAS, JSON.stringify({ node: process.version, maquina: process.platform + " " + process.arch, ...Object.fromEntries(L.map((n, k) => [n, R[k]])) }, null, 1) + "\n"); console.log("gravado em", SOMAS); }
 }

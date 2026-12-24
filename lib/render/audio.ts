@@ -1,6 +1,7 @@
-import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, scream, shellburst, shout, steel, wood, talk } from "./synth";
+import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, roda, scream, shellburst, shout, steel, wood, talk } from "./synth";
 import { BPM, Score } from "./music";
 import type { Tune } from "../sim/band";
+import { RODA } from "../sim/oficios";
 import type { Side } from "../sim/types";
 import { TRACKS, type Mix, type Track } from "../settings";
 
@@ -32,6 +33,7 @@ export class Audio {
     const add = (key: string, f: () => Float32Array) => this.jobs.push(() => { const L = this.bank.get(key) ?? []; L.push(buf(f(), SR)); this.bank.set(key, L); });
     for (let k = 0; k < 7; k++) { this.jobs.push(() => this.shots.push(buf(rifle(c.sampleRate)))); if (k < 5) add("tosse", cough); if (k < 3) this.jobs.push(() => this.hoof.push(buf(hooves(), SR)), () => this.horse.push(buf(neigh(), SR))); if (k < 2) this.jobs.push(() => this.guns.push(buf(cannon(c.sampleRate))), () => this.bursts.push(buf(shellburst(c.sampleRate)))); if (k < 3) this.jobs.push(() => this.steel.push(buf(steel(c.sampleRate))), () => this.timber.push(buf(wood(c.sampleRate)))); }
     const spare = () => { for (let k = 0; k < 6; k++) { add("grito", scream); add("golpe", grunt); if (k < 5) add("gemido", moan); } for (const s of [0, 1]) { for (const p of CHARGE[s]) for (let k = 0; k < 2; k++) add("carga" + s, () => shout(p)); for (const p of SHOUT[s]) add("ordem" + s, () => shout(p)); for (const p of TALK[s]) add("fala" + s, () => talk(p)); } };
+    for (const k of [0, 1]) add("roda" + k, () => roda(k === 1, RODA.bpm, RODA.frase, SR));
     this.load().catch(() => { if (!this.dead) spare(); }); // sem o arquivo, volta à voz sintetizada
     for (const t of ["samba", "tambores", "dobrado"] as const) { this.tunes.set(t, [null, null]); for (const k of [0, 1]) this.writing.push({ t, k, q: new Score(t, k === 1, SR) }); }
     const write = () => { const w = this.writing[0]; if (!w) return; if (w.q.blank) { this.writing.shift(); return; } if (w.q.work(6)) { this.tunes.get(w.t)![w.k] = buf(w.q.d, SR); this.writing.shift(); } };
@@ -71,10 +73,10 @@ export class Audio {
     if (n() === was && tries > 0 && this.level(k) > 0 && !this.dead) window.setTimeout(() => this.sample(k, tries - 1), 200);
   }
   /** Perto: seco e brilhante. Longe: abafado, atrasado e com mais eco. */
-  private play(tr: Track, L: AudioBuffer[], vol: number, pan: number, cut: number, wet: number, o: { delay?: number; big?: boolean; rate?: number; end?: () => void; clip?: { off: number; dur: number } } = {}): boolean {
+  private play(tr: Track, L: AudioBuffer[], vol: number, pan: number, cut: number, wet: number, o: { delay?: number; big?: boolean; rate?: number; end?: () => void; /** Recebe o volume e a fonte, para calar antes do fim. */ solta?: (g: GainNode, s: AudioBufferSourceNode) => void; clip?: { off: number; dur: number } } = {}): boolean {
     const c = this.c!, now = c.currentTime; if (!L.length || vol < 0.004 || this.level(tr) <= 0) return false; const bus = this.bus.get(tr)!; if (tr !== "vozes") { this.recent = this.recent.filter((t) => now - t < 0.1); if (this.recent.length > 8 && !o.big) return false; this.recent.push(now); }
     const s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner(), f = c.createBiquadFilter(), e = c.createGain(); s.buffer = L[(Math.random() * L.length) | 0]; s.playbackRate.value = o.rate ?? 0.93 + Math.random() * 0.14; g.gain.value = vol; p.pan.value = Math.max(-0.9, Math.min(0.9, pan)); f.type = "lowpass"; f.frequency.value = Math.max(180, cut); f.Q.value = 0.3; e.gain.value = wet;
-    s.connect(f); f.connect(g); g.connect(p); p.connect(bus.dry); g.connect(e); e.connect(bus.wet); s.onended = () => { p.disconnect(); e.disconnect(); o.end?.(); }; if (o.clip) s.start(now + (o.delay ?? 0), o.clip.off, o.clip.dur); else s.start(now + (o.delay ?? 0)); return true;
+    s.connect(f); f.connect(g); g.connect(p); p.connect(bus.dry); g.connect(e); e.connect(bus.wet); s.onended = () => { p.disconnect(); e.disconnect(); o.end?.(); }; if (o.clip) s.start(now + (o.delay ?? 0), o.clip.off, o.clip.dur); else s.start(now + (o.delay ?? 0)); o.solta?.(g, s); return true;
   }
   private count(k: string, ok: boolean) { if (ok) this.played[k] = (this.played[k] ?? 0) + 1; }
   shot(d: number, pan: number) { if (this.c) this.count("tiro", this.play("tiros", this.shots, 0.62 / (1 + (d / 42) ** 1.15), pan, 16000 / (1 + (d / 55) ** 1.5), 0.18 + (0.9 * d) / (d + 130), { delay: Math.min(0.9, d / 340) })); }
@@ -94,6 +96,11 @@ export class Audio {
   }
   gallop(d: number, pan: number, n: number) { if (this.c) this.count("galope", this.play("cavalos", this.hoof, (0.5 * Math.min(1, n / 14)) / (1 + (d / 38) ** 1.3), pan, 3200 / (1 + d / 120), 0.1, { big: true })); }
   neigh(d: number, pan: number) { if (this.c) this.count("relincho", this.play("cavalos", this.horse, 0.34 / (1 + (d / 40) ** 1.25), pan, 8000 / (1 + d / 80), 0.2 + d / (d + 160), { delay: Math.min(0.6, d / 340) })); }
+  /** Uma frase da música da roda, baixinha: só de perto. */
+  roda(side: number, d: number, pan: number) { if (this.c) this.count("roda", this.play("musica", this.bank.get("roda" + side) ?? [], (side ? 0.16 : 0.3) * Math.max(0, 1 - d / 45) ** 1.3, pan, 9000 / (1 + d / 30), 0.05 + d / 300, { big: true, rate: 1, solta: (g, s) => { this.frasear = { g, s }; } })); }
+  private frasear: { g: GainNode; s: AudioBufferSourceNode } | null = null;
+  /** O tocador parou, ou o jogo: a frase cala na hora. */
+  calaRoda() { const q = this.frasear, c = this.c; this.frasear = null; if (!q || !c) return; q.g.gain.cancelScheduledValues(c.currentTime); q.g.gain.setTargetAtTime(0, c.currentTime, 0.12); q.s.stop(c.currentTime + 0.8); }
   horn(d: number, side: number) {
     const c = this.c; if (!c) return; const notes = side ? [523, 523, 659, 784, 659, 784] : [392, 523, 659, 523, 659, 784]; let t = c.currentTime;
     const g = c.createGain(), f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1100; f.Q.value = 0.8; g.gain.value = 0.22 / (1 + d / 110); f.connect(g); g.connect(this.bus.get("corneta")!.dry);

@@ -40,6 +40,7 @@ ok("ninguém atravessa a parede", V.r.cruza === 0, V.r);
 { // pela metade: cratera, aterro gradual e desmanche
   const { s, t } = camp(3), ref = new Sim(0, 3); while (s.t < 300 && !(s.homes.comodos()[0]?.etapa === 1 && s.homes.comodos()[0].parte > 0.4)) run(s, 0.5); const q = s.homes.comodos()[0], m = q.com, i = s.ter.idx(m.x - 5.6 * Math.sin(m.f) + 1.9 * Math.cos(m.f), m.z - 5.6 * Math.cos(m.f) - 1.9 * Math.sin(m.f)), d0 = s.ter.dig[i];
   for (const k of t.st) s.ter.undig(t, k, 0.5); const d1 = s.ter.dig[i]; for (const k of t.st) s.ter.digStation(k, 1); const d2 = s.ter.dig[i]; ok("estrago na vala não enche a obra", d0 < -0.2 && Math.abs(d1 - d0) < 1e-6 && Math.abs(d2 - d0) < 0.08, [d0, d1, d2].map((v) => v.toFixed(2))); s.removeTrench(t); run(s, 2); ok("obra pela metade: chão igual ao original", limpo(s, ref) === 0, limpo(s, ref));
+  for (const lim of [0.2, 0.6]) { const { s, t } = camp(3), ref = new Sim(0, 3); while (s.t < 300 && !(s.homes.comodos()[0]?.etapa === 1 && s.homes.comodos()[0].parte > lim)) run(s, 0.5); s.removeTrench(t); run(s, 2); ok(`desfeita com ${lim * 100}% da cova: ninguém cava depois`, limpo(s, ref) === 0, limpo(s, ref)); }
 }
 { const { s, c } = camp(4, 0, 11); run(s, 60); ok("vala curta não ganha dormitório", !s.homes.comodos().length && s.homes.all.get(c.trench!)?.salas[0].com === null); }
 { // Paraguai, com reserva: 36 homens não cabem numa vala de 16 m

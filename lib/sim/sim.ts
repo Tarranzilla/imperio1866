@@ -154,7 +154,7 @@ export class Sim {
     const left = c.trench;
     x = clamp(x, 6, W - 6); z = clamp(z, 6, D - 6);
     if (c.cav && c.up && (k === "move" || k === "retreat")) for (const t of this.ter.trenches) if (t.kind < 3 && this.ter.onTrench(t, x, z, 13)) { const fx = Math.sin(t.face), fz = Math.cos(t.face), m = t.a, q = (x - m.x) * fx + (z - m.z) * fz, w = (q > 1.5 ? 14 : -14) - q; x = clamp(x + fx * w, 6, W - 6); z = clamp(z + fz * w, 6, D - 6); } // forma ao lado da vala, não em cima dela
-    if (k !== "hold" && c.id >= 0) this.camp[c.side].recall(c); else if (c.id >= 0) for (const s of c.men) if (s.off?.k === "espia") this.camp[c.side].back(s); // ordem de firmar também chama o curioso
+    if (k !== "hold" && c.id >= 0) this.camp[c.side].recall(c); else if (c.id >= 0) for (const s of c.men) if (s.off?.k === "espia" || s.off?.k === "licao" || s.off?.k === "rancho") this.camp[c.side].back(s); // ordem de firmar também chama o curioso
     const ord: Order = { k, x, z, face: o.face ?? null, width: o.width ?? 0, tc: o.tc ?? null, via: o.via ?? null };
     c.order = ord; c.role = o.role ?? ""; if (o.form) c.form = o.form;
     c.stage = k === "attack" ? "approach" : ""; c.stageT = 0; c.sec = [0, 0]; c.boundT = 3; c.orderT = this.t; c.trench = null; c.route = null; c.used = []; c.trail = []; c.tail = 0; c.resume = null;
@@ -1008,7 +1008,7 @@ export class Sim {
       s.aimT -= dt;
       if (s.aimT <= 0 && (c.fire !== "salva" || c.volleyT > 0 || c.cd < 12)) this.shoot(s, t);
     } else if (s.act === "dig" && c.trench && s.station >= 0) {
-      const t = c.trench, a = t.st[s.station], b = t.st[s.station ^ 1]; const q = b && todo(t, b) && (!todo(t, a) || (t.raze ? b.p > a.p : b.p < a.p)) ? b : a; if (t.raze && q.p > 0) this.ter.undig(t, q, (dt * 2 * (c.eng ? 3 : 1)) / LABOR[t.kind]); else if (!t.raze && q.p < 1) this.ter.digStation(q, (dt * (c.eng ? 3 : 1)) / LABOR[c.trench.kind], c.trench.kind); else s.act = "idle";
+      const t = c.trench, a = t.st[s.station], b = t.st[s.station ^ 1]; const q = b && todo(t, b) && (!todo(t, a) || (t.raze ? b.p > a.p : b.p < a.p)) ? b : a; if (t.raze && q.p > 0) this.ter.undig(t, q, (dt * 2 * (c.eng ? 3 : 1) * this.mente.oficios.cava(s)) / LABOR[t.kind]); else if (!t.raze && q.p < 1) this.ter.digStation(q, (dt * (c.eng ? 3 : 1) * this.mente.oficios.cava(s)) / LABOR[c.trench.kind], c.trench.kind); else s.act = "idle";
     }
     else if (s.act === "bag" && c.trench) { // companhia completa: 30 s; metade dos homens: 1 min
       const t = c.trench; if (t.want) { this.ter.bag(t, c.eng ? (dt * 3) / (30 * 24) : dt / (30 * c.n0)); if (t.up >= 1) { t.want = false; this.msg(c.side, `${c.name} do ${c.b.short}: sacos de areia prontos`, c.cx, c.cz); } } else s.act = "idle";
@@ -1017,7 +1017,7 @@ export class Sim {
       else if (s.workT <= 0.45 && s.workT + dt > 0.45) { f.st = "dead"; f.hitT = this.t; s.kills++; this.finished++; this.events.push({ k: "hit", x: f.x, y: this.ter.at(f.x, f.z) + 0.3, z: f.z }, { k: "clash", x: f.x, z: f.z }); s.act = "idle"; s.fin = null; s.thinkT = 0.6; }
     }
     else if (s.act === "treat" && s.help) {
-      const h = s.help; s.workT -= dt; h.bleed += dt;
+      const h = s.help; s.workT -= dt * this.mente.oficios.cura(s); h.bleed += dt;
       if (s.workT <= 0) {
         h.helper = null; s.help = null; s.act = "idle";
         h.stab = true; this.mente.tratou(s, h); // estancado; quem o tira dali é o padioleiro

@@ -6,7 +6,7 @@ export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
 export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid" | "ampara";
 /** Fora do posto: dormindo ou comendo. `bed`: cama (as primeiras são nas barracas), cozinha, ou -2 para quem fica onde está. */
 /** `obra`: ajeitando a trincheira; `roda`: convivendo; `espia`: foi ver algo de perto; `recado`: mensageiro entre companhias. `f` e `h`: para onde fica virado e altura do assento, ou -1 se deitado. */
-export interface Off { k: "dormir" | "comer" | "obra" | "roda" | "espia" | "recado"; st: "go" | "on" | "up"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number }
+export interface Off { k: "dormir" | "comer" | "obra" | "roda" | "espia" | "recado" | "licao" | "rancho"; st: "go" | "on" | "up"; x: number; z: number; bed: number; t: number; f?: number; h?: number; item?: Item; end?: number; /** Na lição: é quem aprende. */ aluno?: boolean }
 export type OrderKind = "hold" | "move" | "attack" | "entrench" | "charge" | "retreat";
 export type Form = "linha" | "atiradores" | "coluna" | "fila"; // fila: um atrás do outro, por dentro da trincheira
 export type FireMode = "livre" | "perto" | "salva";

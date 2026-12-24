@@ -89,8 +89,8 @@ export class Homes {
   private index() { this.grid.clear(); this.every.clear(); for (const o of this.items) { const k = ((o.z / 4) | 0) * 200 + ((o.x / 4) | 0), l = this.every.get(k); if (l) l.push(o); else this.every.set(k, [o]); } for (const o of this.items) if (o.solid) { const k = ((o.z / 4) | 0) * 200 + ((o.x / 4) | 0), l = this.grid.get(k); if (l) l.push(o); else this.grid.set(k, [o]); } this.version++;
     this.obras = []; for (const h of this.all.values()) for (const { com: c } of h.salas) if (c && h.L.some((o) => o.com === c)) { const m = mundo(c, (c.a0 + c.a1) / 2, (V0 + V1) / 2); this.obras.push({ h, com: c, ...m, r: Math.hypot((c.a1 - c.a0) / 2, V1 / 2) + 1.6, murado: h.L.some((o) => o.com === c && o.k === "cova" && o.p > 0) }); } }
   private drop(h: Home, o: Item) { if (!h.L.includes(o)) return; h.L = h.L.filter((q) => q !== o); for (const q of o.seats) q.by = null; this.terra.delete(o); this.lost++; this.index(); }
-  /** Peça que ainda serve: de pé e sem fogo. */
-  good(o: Item) { return !o.fire && !o.char && !!this.all.get(o.t)?.L.includes(o); }
+  /** Peça que ainda serve: de pé, sem fogo e com a sua vala no lugar. */
+  good(o: Item) { return !o.fire && !o.char && !!this.all.get(o.t)?.L.includes(o) && this.sim.ter.trenches.includes(o.t); }
   private base(o: Item) { const T = this.sim.ter; return o.k === "toldo" || o.k === "alcova" ? T.base[T.idx(o.x, o.z)] : T.at(o.x, o.z); }
   /** Quem estava sentado, deitado ou trabalhando ali larga tudo. */
   private rouse(o: Item) { for (const q of o.seats) { const s = q.by; if (s?.off && Math.hypot(s.off.x - q.x, s.off.z - q.z) < 0.1) s.sup = Math.max(s.sup, 0.4); q.by = null; } o.by = null; }
@@ -134,7 +134,7 @@ export class Homes {
   }
 
   // ---------- quem usa ----------
-  private open(q: Seat, me: Soldier) { const s = q.by; if (s && s !== me && s.st === "ok" && s.off && Math.hypot(s.off.x - q.x, s.off.z - q.z) < 0.1) return false; return true; }
+  open(q: Seat, me: Soldier) { const s = q.by; if (s && s !== me && s.st === "ok" && s.off && Math.hypot(s.off.x - q.x, s.off.z - q.z) < 0.1) return false; return true; }
   /** Cama feita pela tropa, livre e perto: esteira, alcova ou barraca. */
   bed(s: Soldier, calm: boolean): Seat | null {
     const t = s.c.trench, h = t && this.all.get(t); if (!h) return null; let b: Seat | null = null, bd = 30;
@@ -148,7 +148,8 @@ export class Homes {
   }
   /** A peça a que pertence este lugar. */
   dono(t: Trench | null, q: Seat) { return (t && this.all.get(t)?.L.find((o) => o.seats.includes(q))) || null; }
-  private idle(c: Company) { return c.men.filter((s) => s.st === "ok" && !s.off && !s.foe && !s.up && !s.gun && !s.help && !s.away && s.rank === 0 && s.rest <= 0 && s.station >= 0 && s.act === "idle" && s.sup < 0.05 && s.load >= 1 && s.ammo >= 10); }
+  /** De folga no posto, à disposição para uma obra ou para a roda. */
+  idle(c: Company) { return c.men.filter((s) => s.st === "ok" && !s.off && !s.foe && !s.up && !s.gun && !s.help && !s.away && s.rank === 0 && s.rest <= 0 && s.station >= 0 && s.act === "idle" && s.sup < 0.05 && s.load >= 1 && s.ammo >= 10); }
   tick(dt: number) {
     if ((this.clock -= dt) > 0) return; this.clock = 1; const S = this.sim, T = S.ter; if (!S.living) return;
     for (const h of [...this.all.values()]) {
@@ -167,7 +168,7 @@ export class Homes {
       const open = h.L.filter((q) => q.p < 1 && !q.char && !q.com); let o: Item | null = null;
       if (open.length < (c.active >= 14 ? 2 : 1) && h.n < h.plan.length && h.age >= due(h.n)) { const near = close ? h.plan.findIndex((k, i) => i >= h.n && SPEC[k].v < 4) : h.n; if (near < 0) { if (!open.length) continue; } else { h.plan.splice(h.n, 0, ...h.plan.splice(near, 1)); const k = h.plan[h.n++]; o = this.place(h, k, c.side); if (o) { h.L.push(o); this.index(); open.push(o); } } }
       for (const o of open) for (let k = c.men.filter((s) => s.st === "ok" && s.off?.item === o && s.off.k === "obra").length; k < (SPEC[o.k].work > 12 ? 2 : 1); k++) { // dois homens por peça, um de cada lado
-        let w: Soldier | null = null, bd = 60; for (const s of this.idle(c)) { const d = Math.hypot(s.x - o.x, s.z - o.z); if (d < bd) { bd = d; w = s; } } if (!w) break; { const a = Math.atan2(w.x - o.x, w.z - o.z) + (k ? 1.9 : 0), r = Math.max(0.75, o.solid + 0.45); o.by = w; w.off = { k: "obra", st: "go", x: o.x + Math.sin(a) * r, z: o.z + Math.cos(a) * r, bed: -2, t: 0, item: o }; } }
+        let w: Soldier | null = null, bd = 60; for (const s of this.idle(c)) { const d = Math.hypot(s.x - o.x, s.z - o.z) * S.mente.oficios.longe(s, o); if (d < bd) { bd = d; w = s; } } if (!w) break; { const a = Math.atan2(w.x - o.x, w.z - o.z) + (k ? 1.9 : 0), r = Math.max(0.75, o.solid + 0.45); o.by = w; w.off = { k: "obra", st: "go", x: o.x + Math.sin(a) * r, z: o.z + Math.cos(a) * r, bed: -2, t: 0, item: o }; } }
       if (c.cd > 180 && this.rng.next() < 0.3) this.meet(c, h);
     }
   }
@@ -192,7 +193,7 @@ export class Homes {
     const gente = S.cos.filter((q) => q.trench === t).flatMap((q) => q.men).filter((s) => s.st === "ok" && s.off?.k === "obra" && s.off.item?.com === com), max = Math.min(6, Math.max(1, Math.floor(c.active * 0.35))); let n = gente.length;
     for (let volta = 0; volta < 3 && n < max; volta++) for (const o of h.L) { // um homem em cada peça, depois o segundo, depois o terceiro
       if (o.com !== com || o.e !== e || o.p >= 1 || o.char || n >= max || gente.filter((s) => s.off!.item === o).length !== volta) continue; const l = this.postos(o).find(([a, v]) => { const p = mundo(com, a, v); return !gente.some((s) => Math.hypot(s.off!.x - p.x, s.off!.z - p.z) < 0.7); }); if (!l) continue;
-      const p = mundo(com, l[0], l[1]); let w: Soldier | null = null, bd = 60; for (const s of this.idle(c)) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; w = s; } } if (!w) return true; o.by = w; w.off = { k: "obra", st: "go", x: p.x, z: p.z, bed: -2, t: 0, item: o }; gente.push(w); n++;
+      const p = mundo(com, l[0], l[1]); let w: Soldier | null = null, bd = 60; for (const s of this.idle(c)) { const d = Math.hypot(s.x - p.x, s.z - p.z) * S.mente.oficios.longe(s, o); if (d < bd) { bd = d; w = s; } } if (!w) return true; o.by = w; w.off = { k: "obra", st: "go", x: p.x, z: p.z, bed: -2, t: 0, item: o }; gente.push(w); n++;
     }
     return true;
   }
@@ -245,7 +246,7 @@ export class Homes {
   private meet(c: Company, h: Home) {
     let out = 0; for (const s of c.men) if (s.off?.k === "roda") out++; if (out >= Math.max(2, c.active * (h.salas[1].fez ? 0.34 : 0.25))) return;
     let best: { o: Item; q: Seat } | null = null, bs = -1; for (const o of h.L) { if (o.p < 1 || o.char) continue; const used = o.seats.filter((q) => q.by && !this.open(q, c.men[0]) ).length; for (const q of o.seats) if (q.h >= 0 && this.open(q, c.men[0])) { const v = used * 1.5 + this.rng.next() * 2 + (o.com?.tipo === "descanso" ? 1.5 : 0) + (o.k === "fogueira" ? 1 - this.sim.light : 0); if (v > bs) { bs = v; best = { o, q }; } } } if (!best) return;
-    const { o, q } = best, L = this.idle(c); if (!L.length) return; const s = L[this.rng.int(L.length)]; q.by = s; s.off = { k: "roda", st: "go", x: q.x, z: q.z, bed: -2, t: 0, f: q.f, h: q.h, item: o, end: this.rng.range(25, 70) };
+    const { o, q } = best, L = this.idle(c); if (!L.length) return; const um = L[this.rng.int(L.length)], s = this.sim.mente.oficios.musico(L) ?? um; q.by = s; s.off = { k: "roda", st: "go", x: q.x, z: q.z, bed: -2, t: 0, f: q.f, h: q.h, item: o, end: this.rng.range(25, 70) };
   }
 
   // ---------- dormir sem cama ----------

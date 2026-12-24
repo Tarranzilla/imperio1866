@@ -20,12 +20,12 @@ export function story(s: Soldier): string {
   out.push(s.kills ? `${s.kills} ${s.kills === 1 ? "adversário posto" : "adversários postos"} fora de combate` : "nenhum adversário abatido"); return out.join("; ") + ".";
 }
 /** O que faz quem está fora do posto; `on`: já chegou. */
-const FORA: Record<NonNullable<Soldier["off"]>["k"], (on: boolean) => string> = { dormir: (on) => (on ? "Dormindo" : "Indo dormir"), comer: (on) => (on ? "Comendo" : "Indo buscar comida"), obra: (on) => (on ? "Ajeitando a trincheira" : "Indo ajeitar a trincheira"), roda: (on) => (on ? "De folga com os companheiros" : "Indo sentar com os companheiros"), espia: (on) => (on ? "De folga, olhando os arredores" : "De folga, andando pelos arredores"), recado: () => "Levando um recado" };
+const FORA: Record<NonNullable<Soldier["off"]>["k"], (on: boolean) => string> = { dormir: (on) => (on ? "Dormindo" : "Indo dormir"), comer: (on) => (on ? "Comendo" : "Indo buscar comida"), obra: (on) => (on ? "Ajeitando a trincheira" : "Indo ajeitar a trincheira"), roda: (on) => (on ? "De folga com os companheiros" : "Indo sentar com os companheiros"), rancho: (on) => (on ? "Cozinhando para a companhia" : "Indo cozinhar para a companhia"), licao: (on) => (on ? "Treinando um recruta" : "Indo treinar um recruta"), espia: (on) => (on ? "De folga, olhando os arredores" : "De folga, andando pelos arredores"), recado: () => "Levando um recado" };
 /** Como volta o ferido que se aguenta; `o`: com quem vai. */
 const VOLTAM: Record<Exclude<Forma, "">, (o: string) => string> = { curvado: () => "Ferido, volta curvado ao hospital", muleta: () => "Ferido, manca com o fuzil de muleta", guia: (o) => `Ferido, ampara ${o}, também ferido`, apoiado: (o) => `Ferido, volta apoiado em ${o}`, amparado: (o) => `Ferido, levado por ${o}`, costas: (o) => `Ferido, às costas de ${o}` };
 const volta = (s: Soldier) => { const f = formaDe(s), o = s.anda === 2 ? s.helper : s.par; return !f ? "" : s.pose === 2 && s.anda === 1 ? "Caído, junta forças para se levantar" : VOLTAM[f](o ? nameOf(o) : "um companheiro"); };
 /** `vigia`: está de sentinela pela companhia. */
-export const stateOf = (s: Soldier, vigia = false) => (s.st === "down" ? volta(s) || "Caído, à espera de socorro" : s.st === "evac" ? "No hospital" : s.st === "dead" ? "Morto" : s.st === "gone" ? "Fora do campo" : s.st === "rout" ? "Fugindo" : s.st === "sur" ? (s.v > 0.1 ? "Rendido, levado sem armas ao cercado inimigo" : "Prisioneiro") : s.act === "ampara" ? "Socorrendo um amigo ferido" : s.off ? (s.off.st === "up" ? "Acordando" : FORA[s.off.k](s.off.st === "on")) : s.gun ? "Servindo num canhão" : s.medic ? "Em serviço na retaguarda" : s.up ? "A cavalo" : s.c.band ? `Músico, ${playsOf(s)}` : s.rank === 1 ? (s === s.c.men[0] ? "Capitão" : "Sargento no comando") : s.rank === 2 ? "Porta-bandeira" : vigia ? "De sentinela" : s.c.cd < 230 ? "Em combate" : "No posto");
+export const stateOf = (s: Soldier, vigia = false) => (s.st === "down" ? volta(s) || "Caído, à espera de socorro" : s.st === "evac" ? "No hospital" : s.st === "dead" ? "Morto" : s.st === "gone" ? "Fora do campo" : s.st === "rout" ? "Fugindo" : s.st === "sur" ? (s.v > 0.1 ? "Rendido, levado sem armas ao cercado inimigo" : "Prisioneiro") : s.act === "ampara" ? "Socorrendo um amigo ferido" : s.off ? (s.off.st === "up" ? "Acordando" : (s.off.aluno ? "Aprendendo com um veterano" : FORA[s.off.k](s.off.st === "on"))) : s.gun ? "Servindo num canhão" : s.medic ? "Em serviço na retaguarda" : s.up ? "A cavalo" : s.c.band ? `Músico, ${playsOf(s)}` : s.rank === 1 ? (s === s.c.men[0] ? "Capitão" : "Sargento no comando") : s.rank === 2 ? "Porta-bandeira" : vigia ? "De sentinela" : s.c.cd < 230 ? "Em combate" : "No posto");
 
 /** Hora do dia por extenso curto: 14h20. */
 export const clock = (h: number) => { const m = Math.floor(h * 60 + 1e-6) % 1440; return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; };
@@ -65,9 +65,13 @@ export function fatoEm(f: Fato): string {
     case "espiou": return "Saiu para olhar os arredores";
     case "vingar": return o ? `Viu ${o} cair e ficou com raiva` : "Viu um amigo cair e ficou com raiva";
     case "baioneta": return n > 1 ? `Saiu vivo da luta corpo a corpo${vezes}` : "Saiu vivo da luta corpo a corpo";
-    case "feito": return "Deixou de ser recruta";
+    case "feito": return o ? `Deixou de ser recruta, ensinado por ${o}` : "Deixou de ser recruta";
     case "veterano": return "Já é dos veteranos";
     case "apelido": return "Ganhou um apelido na companhia";
+    case "aprendeu": return `Treinou com o veterano ${o}`;
+    case "ensinou": return `Treinou o recruta ${o}`;
+    case "cozinhou": return `Fez o rancho da companhia${f.n > 1 ? ` ${f.n} vezes` : ""}`;
+    case "tocou": return `Tocou ${f.n > 1 ? `${f.n} vezes ` : ""}para os companheiros`;
     case "rendeu": return "Rendeu-se";
     case "morreu": return "Morreu";
     default: return "";
@@ -118,8 +122,10 @@ export function porque(s: Soldier, sim: Sim): string {
     const on = s.off.st === "on"; switch (s.off.k) {
       case "dormir": return s.off.st === "up" ? "acaba de acordar e se levanta" : on ? "dorme enquanto outros vigiam" : "vai dormir: está cansado";
       case "comer": return on ? "come a sua porção" : "vai à cozinha: está com fome";
-      case "obra": return on ? "ajeita a trincheira na hora calma" : "vai ajeitar a trincheira na hora calma";
-      case "roda": return on ? "descansa: nenhum inimigo perto" : "vai descansar: nenhum inimigo perto";
+      case "rancho": return on ? "mexe a panela e serve quem está na roda" : "vai à fogueira fazer o rancho";
+      case "obra": return on ? M.oficios.obra(s, s.off.item!) > 1 ? "trabalha na trincheira com mão de quem é do ofício" : "ajeita a trincheira na hora calma" : "vai ajeitar a trincheira na hora calma";
+      case "roda": return M.oficios.tocando(s) ? `toca ${s.side ? "flauta" : "pandeiro"} para os companheiros` : on ? "descansa: nenhum inimigo perto" : "vai descansar: nenhum inimigo perto";
+      case "licao": { const A = M.licao.de(s); if (!A) return "volta ao posto"; return s === A.r ? `aprende com o veterano ${nameOf(A.m)}` : `${on ? "ensina" : "vai ensinar"} o recruta ${nameOf(A.r)}`; }
       case "espia": return `${on ? "olha" : "vai olhar"} ${vista(s, sim)} de perto, por curiosidade`;
       case "recado": { const q = M.planos.todos.find((o) => o.correio === s); return q ? `leva um recado do ${chefe(c)} para ${esta(q.b)}` : "leva um recado do capitão"; }
     }

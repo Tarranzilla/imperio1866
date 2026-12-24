@@ -46,7 +46,7 @@ export interface Onde { x: number; y: number; z: number; f: number; v: number }
 /** O que ele faz com as mãos por conta da companhia (`soc`). `acorda`: hora em que acordou, 0 se não; `mao`: peso da mão no ombro, da entrega ou do braço que aponta; `espia`: peso de quem espia sobre o parapeito; `ativo`: 1 convívio, 2 vigia, aviso e despertar. */
 export interface Afazer { acorda: number; mao: number; espia: number; ativo: number }
 /** Campos do soldado trocados só enquanto se calcula uma pose. */
-export type Como = Partial<Pick<Soldier, "st" | "act" | "pose" | "v" | "lift" | "crawl" | "low" | "stab" | "helper">>;
+export type Como = Partial<Pick<Soldier, "st" | "act" | "pose" | "v" | "lift" | "crawl" | "low" | "stab" | "helper" | "carrier" | "anda">>;
 type P3 = [number, number, number];
 
 /** O que `Soldiers` empresta aos módulos: nada mais dele é visto de fora. */

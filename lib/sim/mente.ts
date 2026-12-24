@@ -2,25 +2,27 @@
 // Os sorteios daqui são próprios (`sorte`): com uma parte desligada, a batalha sai como se ela não existisse.
 import { Gente, sorte } from "./gente.ts";
 import { Boato } from "./boato.ts";
+import { Licao } from "./licao.ts";
 import { Noticia } from "./noticia.ts";
+import { Oficios } from "./oficios.ts";
 import { Planos } from "./planos.ts";
 import { Vida } from "./vida.ts";
 import type { Sim } from "./sim.ts";
 import type { Soldier } from "./types.ts";
 
-export type Parte = "gente" | "amigos" | "noticia" | "planos" | "boato" | "retirada" | "vida";
+export type Parte = "gente" | "amigos" | "noticia" | "planos" | "boato" | "retirada" | "vida" | "licao" | "oficios";
 /** Como o jogo sai de fábrica. O jogador pode desligar cada uma nas opções, menos `gente`, que não muda a batalha. */
-export const PARTES: Record<Parte, boolean> = { gente: true, amigos: true, noticia: true, planos: true, boato: true, retirada: true, vida: true };
+export const PARTES: Record<Parte, boolean> = { gente: true, amigos: true, noticia: true, planos: true, boato: true, retirada: true, vida: true, licao: true, oficios: true };
 
 export class Mente {
-  sim: Sim; /** Muda de partida para partida: sem ele, sorteios por companhia cairiam sempre na mesma hora. */ sal: number; on: Record<Parte, boolean> = { ...PARTES }; gente: Gente; noticia: Noticia; planos: Planos; boato: Boato; vida: Vida;
+  sim: Sim; /** Muda de partida para partida: sem ele, sorteios por companhia cairiam sempre na mesma hora. */ sal: number; on: Record<Parte, boolean> = { ...PARTES }; gente: Gente; noticia: Noticia; planos: Planos; boato: Boato; vida: Vida; licao: Licao; oficios: Oficios;
   /** O que as mentes fizeram na partida, para o relatório e para os testes. */
-  conta = { conversas: 0, espias: 0, luto: 0, raiva: 0, cartuchos: 0, socorros: 0, cobertos: 0, avisos: 0, ouvidas: 0, recados: 0, despertos: 0, propostos: 0, recadosPlano: 0, recadosPerdidos: 0, cargasJuntas: 0, cruzados: 0, firmes: 0, pedidos: 0, reservas: 0, coberturas: 0, vultos: 0, exageros: 0, assustados: 0, cortados: 0, veteranos: 0, apelidos: 0 };
+  conta = { conversas: 0, espias: 0, luto: 0, raiva: 0, cartuchos: 0, socorros: 0, cobertos: 0, avisos: 0, ouvidas: 0, recados: 0, despertos: 0, propostos: 0, recadosPlano: 0, recadosPerdidos: 0, cargasJuntas: 0, cruzados: 0, firmes: 0, pedidos: 0, reservas: 0, coberturas: 0, vultos: 0, exageros: 0, assustados: 0, cortados: 0, veteranos: 0, apelidos: 0, licoes: 0, porcoes: 0, musicas: 0 };
   /** Até quando dura a raiva de quem perdeu um amigo. */
   raiva: Float32Array; private sentiu: Float32Array; private passo = 0; private media: [number, number] = [0.9, 0.9];
   /** Coragem média de cada exército: bravo é quem passa dela. E o que o luto e a raiva tiraram ou deram ao lado inteiro, para devolver: muda quem sente, não quanto se sente. */
   private meio: [number, number]; private caixa: [number, number] = [0, 0];
-  constructor(sim: Sim) { this.sim = sim; this.sal = sim.men.reduce((a, m) => (a * 31 + m.name) % 1000003, 7); this.meio = [0, 1].map((d) => { const L = sim.men.filter((m) => m.side === d && !m.medic); return L.reduce((a, m) => a + m.brave, 0) / Math.max(1, L.length); }) as [number, number]; this.gente = new Gente(this); this.vida = new Vida(this); this.noticia = new Noticia(this); this.planos = new Planos(this); this.boato = new Boato(this); this.raiva = new Float32Array(sim.men.length).fill(-99); this.sentiu = new Float32Array(sim.men.length).fill(-99); }
+  constructor(sim: Sim) { this.sim = sim; this.sal = sim.men.reduce((a, m) => (a * 31 + m.name) % 1000003, 7); this.meio = [0, 1].map((d) => { const L = sim.men.filter((m) => m.side === d && !m.medic); return L.reduce((a, m) => a + m.brave, 0) / Math.max(1, L.length); }) as [number, number]; this.gente = new Gente(this); this.vida = new Vida(this); this.licao = new Licao(this); this.oficios = new Oficios(this); this.noticia = new Noticia(this); this.planos = new Planos(this); this.boato = new Boato(this); this.raiva = new Float32Array(sim.men.length).fill(-99); this.sentiu = new Float32Array(sim.men.length).fill(-99); }
   /** Um décimo dos homens por passo: cada um pensa a cada meio segundo. */
   tick() {
     const S = this.sim, L = S.men, on = this.on, G = this.gente; this.passo++;
@@ -28,7 +30,7 @@ export class Mente {
       const m = L[i]; if (on.gente || on.amigos || on.vida) G.confere(m); if (on.noticia) this.noticia.pensa(m, this.passo); if (m.st !== "ok" || m.medic) continue;
       if (on.amigos) this.sente(m); if (on.vida) this.vida.vive(m);
     }
-    if ((on.gente || on.amigos) && this.passo % 20 === 7) G.papos(); if (on.noticia) this.noticia.tick(this.passo); if (on.planos && this.passo % 5 === 3) this.planos.tick(); if (on.boato && on.noticia && this.passo % 20 === 13) this.boato.tick();
+    if ((on.gente || on.amigos) && this.passo % 20 === 7) G.papos(); if (this.passo % 20 === 17) this.licao.tick(); if (this.passo % 20 === 3) this.oficios.tick(); if (on.noticia) this.noticia.tick(this.passo); if (on.planos && this.passo % 5 === 3) this.planos.tick(); if (on.boato && on.noticia && this.passo % 20 === 13) this.boato.tick();
   }
 
   // ---------- amigos ----------

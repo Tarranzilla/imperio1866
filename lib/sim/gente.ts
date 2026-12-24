@@ -14,12 +14,14 @@ export const feitio = (name: number, side: Side) => ({ brave: clamp(0.2 + 0.75 *
 export type Traco = "paciente" | "curioso" | "camarada" | "falador";
 /** Quem é, mesmo depois que a vaga dele passou a outro. */
 export interface Quem { side: Side; name: number }
-export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido";
+export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido" | "aprendeu" | "ensinou" | "cozinhou" | "tocou";
+/** Fatos do dia a dia: contam-se, em vez de encher o diário. */
+export const ROTINA: ReadonlySet<Caso> = new Set<Caso>(["aprendeu", "ensinou", "cozinhou", "tocou"]);
 /** Um fato do diário: hora do dia, o que houve, com quem e quantas vezes. */
 export interface Fato { h: number; t: number; k: Caso; o?: Quem; n: number }
-export interface Pessoa extends Quem { id: number; de: string; diario: Fato[]; jeito: Record<Traco, number>; amigos: number[]; laco: number[]; perdas: number; brave: number; /** Experiência, de 0 a 1. */ xp: number; feitos: Partial<Record<Feito, number>>; /** Nome dos que já socorreu. */ salvos: number[]; apelido: string; /** O feito que lhe deu o apelido. */ por?: Feito }
+export interface Pessoa extends Quem { id: number; de: string; diario: Fato[]; jeito: Record<Traco, number>; amigos: number[]; laco: number[]; perdas: number; brave: number; /** Experiência, de 0 a 1. */ xp: number; feitos: Partial<Record<Feito, number>>; /** Nome dos que já socorreu. */ salvos: number[]; apelido: string; /** O feito que lhe deu o apelido. */ por?: Feito; /** O veterano que o ensina. */ mestre?: Quem }
 /** Conversa de dois, só de se ver e ouvir. `falas`: quem fala, que frase do repertório e quando. */
-export interface Conversa { a: Soldier; b: Soldier; t: number; fim: number; falas: { a: boolean; n: number; t: number }[] }
+export interface Conversa { a: Soldier; b: Soldier; t: number; fim: number; falas: { a: boolean; n: number; t: number }[]; /** É uma lição: quem a encerra é ela. */ aula?: boolean }
 /** Gesto de um homem para outro, ou para um ponto do campo. */
 export interface Gesto { k: "ombro" | "passa" | "aponta"; t: number; fim: number; x: number; z: number; /** O que passa de mão em mão. */ que?: "cartucho" | "fumo" }
 
@@ -61,12 +63,16 @@ export class Gente {
   /** O que passaram juntos aproxima os dois. */
   aproxima(a: Soldier, b: Soldier, v: number) { const p = this.todos[a.id], q = this.todos[b.id], i = p.amigos.indexOf(b.id), j = q.amigos.indexOf(a.id); if (i >= 0 && j >= 0) p.laco[i] = q.laco[j] = Math.min(1, p.laco[i] + v); }
 
+  /** Aproxima os dois, ou faz deles amigos novos; quem já tem muitos fica com os que tem. */
+  amiga(a: Soldier, b: Soldier, novo: number, v: number) { const p = this.todos[a.id], q = this.todos[b.id]; if (p.amigos.includes(b.id)) this.aproxima(a, b, v); else if (p.amigos.length < 6 && q.amigos.length < 6) this.une(p, q, novo); }
+
   // ---------- diário ----------
   /** Anota um fato, e a experiência e a fama tomam conhecimento. */
   anota(s: Soldier, k: Caso, o?: Quem | Soldier | null, n = 1) { if (this.M.on.gente) this.escreve(s, k, o, n); this.M.vida.fato(s, k, o); }
   /** Repetido logo depois, só aumenta a conta. */
   private escreve(s: Soldier, k: Caso, o: Quem | Soldier | null | undefined, n: number) {
     const p = this.todos[s.id], u = p.diario[p.diario.length - 1], q = o ? { side: o.side, name: o.name } : undefined; if (k === "abateu") { const a = p.diario.find((f) => f.k === k); if (a) { a.n += n; a.t = this.M.sim.t; a.h = this.M.sim.hour; return; } }
+    if (ROTINA.has(k)) { const a = p.diario.find((f) => f.k === k && f.o?.name === q?.name && f.o?.side === q?.side); if (a) { a.n += n; a.t = this.M.sim.t; a.h = this.M.sim.hour; return; } } // o que se repete todo dia ocupa uma linha só
     if (u && u.k === k && u.o?.name === q?.name && this.M.sim.t - u.t < 60) { u.n += n; u.t = this.M.sim.t; return; }
     p.diario.push({ h: this.M.sim.hour, t: this.M.sim.t, k, o: q, n }); if (p.diario.length > 24) p.diario.splice(1, 1);
   }
@@ -87,10 +93,10 @@ export class Gente {
 
   // ---------- conversa ----------
   /** De folga e sossegado, com as mãos livres para conversar. */
-  livre(s: Soldier) { const c = s.c; return s.st === "ok" && !s.foe && !s.help && !s.up && !s.gun && !s.medic && s.v < 0.2 && s.sup < 0.05 && s.sleep > 0.08 && c.cd > 150 && c.sup < 0.05 && !c.moving && !c.band && !this.M.noticia.vigias.has(s.id) && (s.act === "idle" || s.act === "sit" || (s.act === "rest" && s.mood === 0)) && (!s.off || (s.off.st === "on" && s.off.k === "roda")); }
+  livre(s: Soldier) { const c = s.c; return s.st === "ok" && !s.foe && !s.help && !s.up && !s.gun && !s.medic && s.v < 0.2 && s.sup < 0.05 && s.sleep > 0.08 && c.cd > 150 && c.sup < 0.05 && !c.moving && !c.band && !this.M.noticia.vigias.has(s.id) && !this.M.oficios.tocando(s) && (s.act === "idle" || s.act === "sit" || (s.act === "rest" && s.mood === 0)) && (!s.off || (s.off.st === "on" && s.off.k === "roda")); }
   /** Uma vez por segundo: começa e termina as conversas. */
   papos() {
-    const S = this.M.sim, t = S.t; this.conversas = this.conversas.filter((q) => { const ok = t < q.fim && this.livre(q.a) && this.livre(q.b) && Math.hypot(q.a.x - q.b.x, q.a.z - q.b.z) < 4.5; if (!ok) { this.volta[q.a.id] = this.volta[q.b.id] = t + 6 + 20 * sorte(q.a.name, t | 0); this.ate[q.a.id] = this.ate[q.b.id] = -99; } return ok; });
+    const S = this.M.sim, t = S.t; this.conversas = this.conversas.filter((q) => { const ok = t < q.fim && (q.aula || (this.livre(q.a) && this.livre(q.b))) && Math.hypot(q.a.x - q.b.x, q.a.z - q.b.z) < 4.5; if (!ok) { this.volta[q.a.id] = this.volta[q.b.id] = t + 6 + 20 * sorte(q.a.name, t | 0); this.ate[q.a.id] = this.ate[q.b.id] = -99; } return ok; });
     for (const [i, g] of this.gestos) if (t > g.fim) this.gestos.delete(i);
     for (const c of S.cos) {
       if (!c.active || c.cd < 150 || c.sup > 0.05 || c.moving || c.band || sorte(c.id + this.M.sal, t | 0, 61) > 0.35) continue; let n = 0; for (const q of this.conversas) if (q.a.c === c) n++; if (n >= Math.ceil(c.active / 9)) continue;

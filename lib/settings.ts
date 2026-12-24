@@ -1,7 +1,7 @@
 /** Faixas de som com volume próprio. */
 export const TRACKS = [
   ["vozes", "Vozes", "Falas, ordens, gritos, gemidos e tosse"],
-  ["musica", "Música", "A banda, ouvida só com a câmera perto dela"],
+  ["musica", "Música", "A banda e o pandeiro ou a flauta das rodas, ouvidos só de perto"],
   ["tiros", "Tiros", "Carabinas e mosquetes"],
   ["canhoes", "Canhões", "Disparos e explosões de granada"],
   ["aco", "Luta de perto", "Baioneta, lança e sabre"],
@@ -22,6 +22,8 @@ export const MENTES = [
   ["planos", "Planos combinados entre companhias", "Dois capitães combinam carregar juntos, ao toque da corneta, ou atirar no mesmo alvo. Um mensageiro leva o recado. O inimigo também ouve a corneta e se firma. A vizinha cobre a companhia desfalcada que recua, e quem precisa pede reforço, padioleiros ou cartuchos. Nas suas companhias, plano e reforço esperam a sua resposta, num cartão com botões."],
   ["boato", "Boatos e pânico", "À noite, um vulto pode virar alarme falso, e quem foge exagera o que viu. Quem ouve perde um pouco de moral, até um oficial ou um homem corajoso desmentir."],
   ["retirada", "Feridos que voltam de pé", "Quem ainda se aguenta volta curvado, de muleta ou apoiado noutro ferido. Um grande amigo pode largar a linha para levá-lo ao hospital."],
+  ["oficios", "Ofícios", "O que o soldado fazia antes da guerra serve à companhia: o carpinteiro e o poceiro adiantam as obras, o cozinheiro faz o rancho na fogueira, o barbeiro estanca feridas mais depressa e o tocador anima a roda."],
+  ["licao", "Veterano ensina o recruta", "Nas horas calmas, o veterano procura um recruta da companhia e treina com ele. O recruta chega a soldado feito sem passar pelo fogo, e os dois ficam amigos. Pede a experiência e fama ligada."],
   ["vida", "Experiência e fama", "O recruta se assusta mais; quem passa pelo fogo aprende, e o veterano se abala menos e recarrega mais depressa. Quem repete um feito ganha apelido: os companheiros se firmam perto dele e sentem quando ele cai."],
 ] as const;
 export type Cabeca = (typeof MENTES)[number][0];

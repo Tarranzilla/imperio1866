@@ -18,6 +18,7 @@ import { BEARERS, COOKS, type Watch } from "../sim/camp";
 import { Tutorial, prepare } from "../tutorial";
 import { Filme } from "../cena";
 import { SOUND, TUNES, type Tune } from "../sim/band";
+import { RODA } from "../sim/oficios";
 import { BPM } from "./music";
 import { DT, Sim } from "../sim/sim"; import { caido } from "../sim/retirada";
 import { D, HOSPITAL, NC, NW, W, LABOR, WORKS, woodDensity, type Kind, type Trench } from "../sim/terrain";
@@ -563,8 +564,12 @@ export class Game {
     this.hoofT -= dt; if (this.hoofT > 0) return; this.hoofT = 0.62; const S = this.sim, C = this.cam.position; for (const c of S.cos) { if (!c.cav) continue; let n = 0, x = 0, z = 0; for (const s of c.men) if (s.st === "ok" && s.up) { if (s.v > 2.2) { n++; x += s.x; z += s.z; } } const q = n ? { x: x / n, z: z / n } : { x: c.cx, z: c.cz }, d = Math.hypot(q.x - C.x, q.z - C.z, C.y), pan = this.pan(q.x, q.z); if (n > 1) this.audio.gallop(d, pan, n); if (c.active && d < 160 && Math.random() < 0.02) this.audio.neigh(d, pan); }
   }
   /** A banda: o som vem de onde ela está, e cada naipe pesa pelos músicos que lhe restam. */
+  private rodaN = -1; private rodaAte = 0; private rodaQ: Soldier | null = null;
   private tune(run: boolean) {
-    const B = this.sim.band, c = B.c, now = performance.now(); if (!c) return; if (now - this.tuneT > 90) { this.tuneT = now; const on = run && B.playing, C = this.cam.position, P = on ? B.players() : []; let dr = 0, wi = 0; for (const s of P) { const i = c.men.indexOf(s); if (i > 7) wi++; else if (i) dr++; }
+    const B = this.sim.band, c = B.c, now = performance.now(), n = Math.floor((this.sim.t * RODA.bpm) / 60 / (RODA.frase * Math.min(1, this.speed))), R = this.sim.mente.oficios.tocam; // a roda: uma frase por vez, começando no compasso do gesto
+    if (this.rodaQ && (!run || !R.has(this.rodaQ))) { if (now < this.rodaAte + 600) this.audio.calaRoda(); this.rodaQ = null; this.rodaAte = 0; }
+    if (run && R.size && n !== this.rodaN) { this.rodaN = n; if (now > this.rodaAte) { const C = this.cam.position; let q: Soldier | null = null, d = 45; for (const s of R.keys()) { const e = Math.hypot(s.x - C.x, s.z - C.z, C.y - this.sim.ter.at(s.x, s.z)); if (e < d && this.men.vis[s.id] > 0.4) { d = e; q = s; } } if (q) { this.rodaQ = q; this.rodaAte = now + (RODA.frase * 54000) / RODA.bpm; this.audio.roda(q.side, d, this.pan(q.x, q.z)); } } }
+    if (!c) return; if (now - this.tuneT > 90) { this.tuneT = now; const on = run && B.playing, C = this.cam.position, P = on ? B.players() : []; let dr = 0, wi = 0; for (const s of P) { const i = c.men.indexOf(s); if (i > 7) wi++; else if (i) dr++; }
       this.audio.band(on ? B.tune : null, Math.hypot(c.cx - C.x, c.cz - C.z, C.y), this.pan(c.cx, c.cz), dr / 7, wi / 6); }
     this.men.beat = B.playing ? this.audio.beat ?? (this.sim.t * BPM[B.tune]) / 60 : null;
   }

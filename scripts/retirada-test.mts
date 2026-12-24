@@ -16,7 +16,7 @@ const pc = (L: number[], q: number) => { const l = [...L].sort((a, b) => a - b);
 
 /** `voltas`: do momento em que o amigo larga o ferido até ter a menos de 10 m um companheiro no posto. */
 function roda(semente: number, liga: boolean) {
-  const s = new Sim(-1, semente), err: Record<string, number> = {}, E = (k: string) => { err[k] = (err[k] ?? 0) + 1; }, dist: number[] = [], fora = [0, 0], junto = [0, 0]; s.mente.on.vida = false; if (!liga) s.mente.on.retirada = false; // os selos são de antes da experiência e da fama
+  const s = new Sim(-1, semente), err: Record<string, number> = {}, E = (k: string) => { err[k] = (err[k] ?? 0) + 1; }, dist: number[] = [], fora = [0, 0], junto = [0, 0]; s.mente.on.vida = s.mente.on.licao = s.mente.on.oficios = false; if (!liga) s.mente.on.retirada = false; // os selos são de antes da experiência e da fama
   const leva = new Map<Soldier, Soldier>(), volta = new Map<Soldier, { t: number; d: number; entregou: boolean }>(), voltas: Volta[] = []; const morto = new Set<number>(); let salto = 0, porCia = 0, amparos = 0, ultima = 0, lento = 0; const fecha = (m: Soldier, fim: string) => { const v = volta.get(m)!; volta.delete(m); voltas.push({ t: s.t - v.t, d: v.d, fim, entregou: v.entregou, df: Math.hypot(m.x - m.c.cx, m.z - m.c.cz), cia: m.c.active, marcha: m.c.moving }); };
   while (s.winner < 0 && s.t < 1500) {
     const p0 = performance.now(); s.step(); lento = Math.max(lento, performance.now() - p0); s.events.length = 0; const n = [0, 0], f = [0, 0], cia = new Map<unknown, number>();

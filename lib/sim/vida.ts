@@ -17,7 +17,7 @@ export const FEITOS: Record<Feito, { n: number; nomes: [string[], string[]] }> =
   firme: { n: 2, nomes: [["Cabeça Fria", "Pé no Chão", "Aroeira"], ["Cabeza Fría", "Quebracho", "Roble"]] },
 };
 export type Nivel = "recruta" | "feito" | "veterano";
-const RECRUTA = 0.3, VETERANO = 0.72;
+const RECRUTA = 0.3, VETERANO = 0.72; /** Até onde a lição leva: soldado feito, e mais nada. */ export const TREINADO = 0.34;
 export const nivelDe = (xp: number): Nivel => (xp < RECRUTA ? "recruta" : xp < VETERANO ? "feito" : "veterano");
 /** De quem já veio à guerra com o batalhão: uns recrutas, uns poucos veteranos. `novo`: chegou agora de reforço, quase sempre cru. */
 export const praca = (name: number, novo = false) => { const a = sorte(name, 41), b = sorte(name, 42); return novo ? (a < 0.8 ? 0.02 + 0.2 * b : 0.35 + 0.2 * b) : a < 0.24 ? 0.04 + 0.2 * b : a < 0.86 ? 0.34 + 0.26 * b : 0.74 + 0.18 * b; };
@@ -44,7 +44,10 @@ export class Vida {
     this.media[d] += (w - this.media[d]) * 0.002; const q = this.caixa[d] * 0.004; this.caixa[d] -= q; s.mor += (w - this.media[d]) * 0.12 - q;
   }
   /** Quanto mais sabe, menos falta aprender. */
-  private aprende(s: Soldier, v: number) { const p = this.M.gente.de(s), a = nivelDe(p.xp); p.xp += (1 - p.xp) * v; const b = nivelDe(p.xp); if (a !== b) { this.M.gente.anota(s, b === "veterano" ? "veterano" : "feito"); if (b === "veterano") this.M.conta.veteranos++; } }
+  private aprende(s: Soldier, v: number, com?: Soldier) { const p = this.M.gente.de(s), a = nivelDe(p.xp); p.xp += (1 - p.xp) * v; const b = nivelDe(p.xp); if (a !== b) { this.M.gente.anota(s, b === "veterano" ? "veterano" : "feito", com); if (b === "veterano") this.M.conta.veteranos++; } }
+
+  /** Aprendeu `v` com o mestre, sem passar pelo fogo. */
+  treina(s: Soldier, v: number, m: Soldier) { this.aprende(s, v / Math.max(0.1, 1 - this.M.gente.de(s).xp), m); }
 
   /** O diário avisa: alguns fatos ensinam, outros fazem nome. */
   fato(s: Soldier, k: Caso, o?: Quem | null) { if (!this.on || s.medic) return; if (k === "voltou") { this.aprende(s, 0.12); this.soma(s, "vidas"); } else if (k === "socorreu") { const L = this.M.gente.de(s).salvos; if (o && !L.includes(o.name)) { L.push(o.name); this.soma(s, "salvou"); } } else if (k === "avisou") this.soma(s, "vista"); else if (k === "cortou") this.soma(s, "firme"); }

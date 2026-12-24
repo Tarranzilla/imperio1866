@@ -8,6 +8,7 @@ import type { Chest, Side, Soldier } from "../sim/types";
 import { sorte, type Gesto } from "../sim/gente";
 import { angDiff, clamp } from "../sim/rng"; import { caido, vez } from "../sim/retirada";
 import { INSTR, PLAYS } from "../sim/band";
+import { RODA } from "../sim/oficios";
 import { mergeGeometries, paint } from "./ground";
 import { Corpos, type Fonte, type NomeArma, type Cara } from "./corpos";
 import { Fallen, MUL, OFF } from "./fallen";
@@ -143,6 +144,13 @@ const instrGeo = (): THREE.BufferGeometry[] => [
   join([paint(new THREE.CylinderGeometry(0.014, 0.011, 0.56, 7).rotateX(1.5708).translate(0, 0, 0.28), 0x1a1512), paint(new THREE.CylinderGeometry(0.035, 0.015, 0.09, 10).rotateX(1.5708).translate(0, 0, 0.59), 0x1a1512), ...[0.18, 0.28, 0.38].map((z) => box(0.012, 0.02, 0.03, 0, 0.018, z, 0xcfd0cc))]),
   join([paint(new THREE.CylinderGeometry(0.011, 0.011, 0.6, 7).rotateX(1.5708).translate(0, 0, 0.2), 0x6b3f22), ...[0.24, 0.32, 0.4].map((z) => box(0.012, 0.014, 0.02, 0, 0.012, z, 0xcfd0cc))]),
 ];
+/** O que o homem de ofício tem na mão: martelo, concha, pandeiro e flauta. O cabo corre ao longo de Z, a partir da mão. */
+const toolGeo = (): THREE.BufferGeometry[] => { const I = instrGeo(); return [
+  join([paint(new THREE.CylinderGeometry(0.013, 0.015, 0.34, 6).rotateX(1.5708).translate(0, 0, 0.12), 0x8a6238), box(0.036, 0.13, 0.04, 0, 0, 0.28, 0x3b3d40)]),
+  join([paint(new THREE.CylinderGeometry(0.009, 0.011, 0.6, 5).rotateX(1.5708).translate(0, 0, 0.24), 0x6e4a2a), paint(new THREE.SphereGeometry(0.045, 8, 5).scale(1, 0.7, 1).translate(0, 0, 0.55), 0x4a4642)]), I[3], I[8],
+]; };
+/** Quantos objetos de ofício cabem na tela; os que passam disso ficam por desenhar. */
+const TOOLS = 40;
 const stickGeo = () => join([paint(new THREE.CylinderGeometry(0.009, 0.012, 0.34, 5).rotateX(1.5708).translate(0, 0, 0.14), 0xd2b27c), paint(new THREE.SphereGeometry(0.018, 6, 5).translate(0, 0, 0.31), 0xe8dcc0)]);
 /** Bainha da espada, no mesmo espaço da lâmina: acompanha a curva dela, com boca, braçadeiras e ponteira de latão. */
 const bainhaGeo = () => {
@@ -410,7 +418,7 @@ export class Soldiers {
   private head: Pool; private hand: Pool; private rifle: Pool; private shovel: Pool; private sabre: Pool; private stain: Pool; private sack: Pool; private crate: Pool; private cig: Pool; private cart: Pool; private gone: Uint8Array; private li: number[] = [];
   private c = 1; private s = 0; private wx = 0; private wy = 0; private wz = 0; private k = 1; private sf = 0; private ss = 0;
   private hair: Pool[] = []; private hairOn = false;
-  private tgt = new Float32Array(NP); private stump: Pool; private tone: Float32Array; private skin: THREE.Color[] = []; private cut = new Uint8Array(0); private wrapH: Pool; private wrapL: Pool; private had: Uint8Array; private lance: Pool; horses: Horses; private instr: Pool[] = []; private stick!: Pool;
+  private tgt = new Float32Array(NP); private stump: Pool; private tone: Float32Array; private skin: THREE.Color[] = []; private cut = new Uint8Array(0); private tools: Pool[] = []; private nTool = [0, 0, 0, 0]; private wrapH: Pool; private wrapL: Pool; private had: Uint8Array; private lance: Pool; horses: Horses; private instr: Pool[] = []; private stick!: Pool;
   /** Batida em que a música está; nulo quando a banda não toca. */
   beat: number | null = null;
   /** Fuligem e carvão: escurece a farda e a pele de quem se queimou. */
@@ -428,7 +436,7 @@ export class Soldiers {
     for (const sd of cnt.keys()) { const g = parts(sd), N = Math.max(1, cnt[sd]), G = this.group; this.pool.push({ torso: new Pool(g.torso, mat, N, G), skirt: new Pool(g.skirt, mat, N, G), hat: new Pool(g.hat, mat, N, G), thigh: new Pool(g.thigh, mat, N * 2, G), shin: new Pool(g.shin, mat, N * 2, G), uarm: new Pool(g.uarm, mat, N * 2, G), farm: new Pool(g.farm, mat, N * 2, G) }); }
     const white = new THREE.Color(1, 1, 1); for (const p of this.pool) for (const k of Object.values(p)) (k as Pool).im.setColorAt(0, white);
     this.stump = new Pool(stumpGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }), n * 5, this.group); this.stump.a.fill(0); this.stump.im.castShadow = false; this.tone = new Float32Array(n).fill(1); this.cut = new Uint8Array(n);
-    this.wrapH = new Pool(headWrap(), mat, n, this.group); this.wrapL = new Pool(limbWrap(), mat, n * 4, this.group); this.wrapH.a.fill(0); this.wrapL.a.fill(0); this.wrapL.im.castShadow = false; this.had = new Uint8Array(n); this.lance = new Pool(lanceGeo(), metal, Math.max(1, cnt[12], cnt[13]), this.group); this.lance.a.fill(0); for (const q of instrGeo()) { const p = new Pool(q, metal, Math.max(1, cnt[14]), this.group); p.a.fill(0); this.instr.push(p); } this.stick = new Pool(stickGeo(), mat, Math.max(2, cnt[14] * 2), this.group); this.stick.a.fill(0); this.stick.im.castShadow = false; this.horses = new Horses(sim, this.pile); this.group.add(this.horses.group);
+    this.wrapH = new Pool(headWrap(), mat, n, this.group); this.wrapL = new Pool(limbWrap(), mat, n * 4, this.group); this.wrapH.a.fill(0); this.wrapL.a.fill(0); this.wrapL.im.castShadow = false; this.had = new Uint8Array(n); this.lance = new Pool(lanceGeo(), metal, Math.max(1, cnt[12], cnt[13]), this.group); this.lance.a.fill(0); for (const q of instrGeo()) { const p = new Pool(q, metal, Math.max(1, cnt[14]), this.group); p.a.fill(0); this.instr.push(p); } this.stick = new Pool(stickGeo(), mat, Math.max(2, cnt[14] * 2), this.group); this.stick.a.fill(0); this.stick.im.castShadow = false; for (const q of toolGeo()) { const p = new Pool(q, metal, TOOLS, this.group); p.im.count = 0; this.tools.push(p); } this.horses = new Horses(sim, this.pile); this.group.add(this.horses.group);
     this.sack = new Pool(sackGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), n, this.group);
     this.crate = new Pool(crateGeo(), mat, n, this.group); this.cig = new Pool(cigGeo(), mat, n, this.group); this.cart = new Pool(cartGeo(), mat, n, this.group); this.cig.im.castShadow = this.cart.im.castShadow = false;
     for (const f of HAIR) { const p = new Pool(f(), mat, n, this.group); p.a.fill(0); p.im.castShadow = false; p.im.visible = false; this.hair.push(p); }
@@ -643,8 +651,12 @@ export class Soldiers {
       else { set(0.13, -0.1, -0.05 + b, 0.55, 0.4, 0, 0.74, 0); lh(-0.2, 0.42, 0.2); rh(0.24, 0.06, 0.12); } // tombado de lado, um joelho em pé
       return;
     }
+    if (this.sim.mente.oficios.tocando(s)) { // na roda, com o instrumento; o fuzil fica encostado ao lado
+      const h = s.off?.h ?? 0, B = this.toque(T, s) * Math.PI, w = Math.sin(B); gun(h > 0.2 ? 0.4 : 0.45, 0.4, h > 0.2 ? 0.3 : -0.05, 1.42, 0.2, false, false); if (h > 0.2) set(h + 0.1, -0.04, 0.1 + Math.abs(w) * 0.02, w * 0.06, 0.42, 0, 0.34, 0); else set(0.13, -0.1, 0.12 + Math.abs(w) * 0.02, w * 0.06, 0.4, 0, 0.5, 0);
+      const y = t[0]; if (s.side) { lh(0.17, y + 0.645, 0.21); rh(0.33, y + 0.645, 0.22); } else { const q = Math.sin(B * 4) * 0.012; lh(-0.18 + q, y + 0.28, 0.3); rh(0.0, y + 0.345 + Math.abs(w) * 0.12, 0.36); } return;
+    }
     if (s.act === "sit" && s.st === "ok") { // convívio: conversa, joga, bebe, esquenta as mãos
-      const h = s.off?.h ?? 0, k = s.off?.item?.k, b = Math.sin(T * 1.3) * 0.008, g = Math.sin(T * 0.7) * Math.sin(T * 0.23 + s.seed * 9), talk = Math.max(0, g) * (0.5 + 0.5 * Math.sin(T * 4.3)) * (1 - this.soc[s.id * NS + 6]); gun(0.45, 0.4, -0.05, 1.42, 0.2, false, false);
+      const h = s.off?.h ?? 0, k = s.off?.item?.k, b = Math.sin(T * 1.3) * 0.008, g = Math.sin(T * 0.7) * Math.sin(T * 0.23 + s.seed * 9), talk = Math.max(0, g) * (0.5 + 0.5 * Math.sin(T * 4.3)) * (1 - this.soc[s.id * NS + 6]); gun(h > 0.2 ? 0.4 : 0.45, 0.4, h > 0.2 ? 0.3 : -0.05, 1.42, 0.2, false, false);
       if (h > 0.2) set(h + 0.1 + b, -0.04, 0.12 + Math.sin(T * 0.4) * 0.05, Math.sin(T * 0.31) * 0.12, 0.42, 0, 0.34, 0); else set(0.13 + b, -0.1, 0.14 + Math.sin(T * 0.4) * 0.05, Math.sin(T * 0.31) * 0.14, 0.4, 0, 0.5, 0); const y = t[0];
       if (k === "mesa") { const q = (T * 0.22) % 1, u = q < 0.12 ? q / 0.12 : q < 0.24 ? (0.24 - q) / 0.12 : 0; lh(-0.13, y + 0.34, 0.3); rh(0.1 - u * 0.05, y + 0.34 + u * 0.12, 0.32 + u * 0.24); } // cartas: puxa uma e joga na mesa
       else if ((k === "fogueira" || (k === "banco" && s.off?.item?.com?.tipo === "descanso")) && s.seed < 0.5) { lh(-0.12, y + 0.36 + talk * 0.1, 0.5); rh(0.12, y + 0.36 + b, 0.5); } // mãos para o fogo
@@ -759,6 +771,24 @@ export class Soldiers {
     else if (s.c.cd < 200) { gun(0.14, base + 0.2, 0.18, 0.6, -0.5); }
     else if (kneel) { gun(0.3, 0.415, 0.2, 1.5, -0.1, false, false); rh(0.29, 0.68, 0.22); lh(-0.13, 0.57 + b, 0.31); } // coronha no chão; a mão livre descansa no joelho erguido
     else { gun(0.29, 0.415, 0.12, 1.53, 0, false, false); rh(0.28, 0.84, 0.14); lh(-0.25, 0.8, 0.04); } // descansar arma
+  }
+
+  /** Batida da música da roda, no mesmo compasso do som. */
+  private toque(T: number, s: Soldier) { return (T * RODA.bpm) / 60 + (s.side ? 0.5 : 0); }
+  private vPan = new THREE.Vector3();
+  /** Onde a concha mexe, visto pelo cozinheiro: na fogueira da trincheira ou no panelão mais perto da cozinha. */
+  private panela(s: Soldier): V3 {
+    const k = s.off?.k === "rancho" ? undefined : this.sim.camp[s.side].kitchens[s.kit]; if (!k) return [0, 0.56, 0.75];
+    return this.aqui(s, this.vPan.set(k.x + (s.x > k.x ? 0.55 : -0.55), this.sim.ter.at(k.x, k.z) + 0.84, k.z));
+  }
+  /** O que o homem de ofício segura, desenhado a partir das mãos. */
+  private ferramenta(s: Soldier, O: number, X: V3, Y: V3, Z: V3) {
+    const Q = this.q, sd = this.destro(s) ? -1 : 1, d = sd > 0 ? 11 : 8, e = 19 - d, /* a pose foi escrita para a mão direita; em `destro` sai espelhada */ toca = this.sim.mente.oficios.tocando(s), k = s.st !== "ok" || s.lift > 0.05 || s.v > 0.25 ? -1 : s.act === "build" ? 0 : s.act === "cook" ? 1 : toca ? (s.side ? 3 : 2) : -1; if (k < 0 || this.nTool[k] >= TOOLS || this.k <= 0) return;
+    const n = this.nTool[k]++, m = k > 1 ? e : d, o: V3 = [Q[O + m], Q[O + m + 1], Q[O + m + 2]], eixo = (a: number): [V3, V3] => [[0, Math.cos(a), -Math.sin(a)], [0, Math.sin(a), Math.cos(a)]];
+    if (k === 0) { const [y, z] = eixo(-0.35 + 1.75 * clamp((o[1] - 0.4) / 0.5, 0, 1)); this.put(this.tools[0].a, n, o, X, y, z); } // no alto, a cabeça do martelo vai para trás
+    else if (k === 1) { const P = this.panela(s), v: V3 = [P[0] - o[0], P[1] - o[1], P[2] - o[2]], l = Math.hypot(v[0], v[1], v[2]), z: V3 = [v[0] / l, v[1] / l, v[2] / l], h = Math.hypot(z[0], z[2]) || 1, x: V3 = [z[2] / h, 0, -z[0] / h]; this.put(this.tools[1].a, n, o, x, [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]], z); } // a mão gira, a ponta fica na panela
+    else if (k === 2) { const [y, z] = eixo(0.35); this.put(this.tools[2].a, n, [o[0] + 0.1 * sd, o[1] + 0.03, o[2] + 0.07], X, y, z); }
+    else this.put(this.tools[3].a, n, [o[0] - 0.17 * sd, o[1] + 0.02, o[2] - 0.03], [0, 0, -sd], Y, [sd, 0, 0]);
   }
 
   /** Músico: toca no compasso da trilha, ginga no lugar ou marcha tocando. */
@@ -914,14 +944,14 @@ export class Soldiers {
   private segue(s: Soldier, F: Fica, x: number, z: number, f: number, dt: number) {
     if (F.fixo && caido(s) && s.lift < 0.05 && s.x === s.px && s.z === s.pz) { F.v = 0; return; } // o ferido fica onde caiu
     const T = this.sim.t, R = F.r, d = Math.hypot(x - F.x, z - F.z), calma = s.st === "ok" && s.act === "idle" && !s.foe;
-    if (d > 16 || s.act === "sleep") { this.fica.delete(s.id); F.x = x; F.z = z; F.f = f; F.v = s.v; return; }
+    const longe = F.fixo && !caido(s) && s.st !== "evac" && d < 150; /* a carga o largou longe do lugar dele: volta a pé, à vista */ if ((d > 16 && !longe) || s.act === "sleep") { this.fica.delete(s.id); F.x = x; F.z = z; F.f = f; F.v = s.v; return; }
     if (s.lift > 0.05 || s.st === "evac") { const w = Math.min(1 - Math.exp(-8 * dt), F.fixo && d > 0.01 ? ((s.v + 3) * dt) / d : 1), W = F.fixo ? 2.6 * dt : 9; F.x += (x - F.x) * w; F.z += (z - F.z) * w; F.v = 0; R.length = 0; F.f += clamp(angDiff(F.f, f) * (1 - Math.exp(-7 * dt)), -W, W); if (d < 0.25 && Math.abs(angDiff(F.f, f)) < 0.06) this.fica.delete(s.id); return; } // carregado: vai com quem o leva
     const X1 = x + Math.sin(f) * 0.9, Z1 = z + Math.cos(f) * 0.9, ux = R[R.length - 2] ?? F.x, uz = R[R.length - 1] ?? F.z; if (F.foi || !F.b) { // vai por onde o homem de fato passou, mas dá a volta à barraca em vez de cruzar a lona
       if (F.b) { const [u, v] = this.naLona(F.b, x, z); if ((Math.abs(u) > F.b.w + 0.2 || Math.abs(v) > F.b.d + 0.2) && this.lona(s, X1, Z1) === undefined) { this.volta(F.b, this.naLona(F.b, ux, uz), [u, v], R); F.b = undefined; } } else { const b = this.lona(s, X1, Z1); if (b) { F.b = b; this.desvia(F, b, this.naLona(b, ux, uz), x, z, f); } else if (Math.hypot(x - ux, z - uz) > 0.35) R.push(x, z); }
     } else if (d > 0.6) { const b = F.b, [u] = this.naLona(b, F.x, F.z), k = b.cega ? 0 : clamp(u, -0.5, 0.5), sai = (v: number) => R.push(b.x + k * b.c + v * b.abre * b.s, b.z - k * b.s + v * b.abre * b.c); F.porta = b; sai(b.d - 0.4); sai(b.d + 0.45); this.desvia(F, b, [k, (b.d + 0.45) * b.abre], x, z, f); } // quem dormia lá dentro sai pela porta
     const preso = !!F.b && !R.length; if ((T < F.ate && calma && !F.foi) || (F.b && !F.foi) || preso || (this.caidos.size && this.caidos.has(s.id))) { F.v = 0; return; }
     const ux0 = R.length ? R[0] : x, uz0 = R.length ? R[1] : z, [pu, pv] = F.porta ? this.naLona(F.porta, F.x, F.z) : [9, 9], escuro = !!F.porta?.cega && Math.abs(pu) < F.porta.w && Math.abs(pv) < F.porta.d - 0.3; // lá dentro ninguém o vê: chega logo à porta
-    F.v += clamp((escuro ? 4.5 : s.v + (calma ? Math.min(0.2 + d * 0.8, 0.9 + d * 0.35) : Math.min(0.4 + d * 2, 3 + d))) - F.v, -6 * dt, escuro ? 9 : (calma ? 3.5 + 2 * Math.max(0, s.v - 2) : 12) * dt); F.v = Math.min(F.v, caido(s) ? Math.hypot(s.x - s.px, s.z - s.pz) * 20 + 0.6 : Math.max(5.5, s.v + 1.5) + Math.max(0, d - 8)); if (d > F.max && !F.foi) F.v = Math.max(F.v, Math.min(6, (d - F.max) / Math.max(dt, 1e-3))); if (F.fixo && s.st !== "down" && d < 8 && Math.abs(angDiff(F.f, Math.atan2(ux0 - F.x, uz0 - F.z))) > 0.9) F.v = Math.min(F.v, 0.9); /* de pé outra vez: vira-se, e só então corre */ let p = F.v * dt; const x0 = F.x, z0 = F.z;
+    F.v += clamp((escuro ? 4.5 : s.v + (calma ? Math.min(0.2 + d * 0.8, 0.9 + d * 0.35) : Math.min(0.4 + d * 2, 3 + d))) - F.v, -6 * dt, escuro ? 9 : (calma ? 3.5 + 2 * Math.max(0, s.v - 2) : 12) * dt); F.v = Math.min(F.v, caido(s) ? Math.hypot(s.x - s.px, s.z - s.pz) * 20 + 0.6 : Math.max(5.5, s.v + 1.5) + (longe ? 0 : Math.max(0, d - 8))); if (d > F.max && !F.foi) F.v = Math.max(F.v, Math.min(6, (d - F.max) / Math.max(dt, 1e-3))); if (F.fixo && s.st !== "down" && d < 8 && Math.abs(angDiff(F.f, Math.atan2(ux0 - F.x, uz0 - F.z))) > 0.9) F.v = Math.min(F.v, 0.9); /* de pé outra vez: vira-se, e só então corre */ let p = F.v * dt; const x0 = F.x, z0 = F.z;
     while (p > 0) { const fim = !R.length, X = fim ? x : R[0], Z = fim ? z : R[1], dx = X - F.x, dz = Z - F.z, l = Math.hypot(dx, dz); if (fim && F.b) break; if (l > p) { F.x += (dx / l) * p; F.z += (dz / l) * p; break; } F.x = X; F.z = Z; p -= l; if (fim) { F.v = s.v; break; } R.splice(0, 2); }
     const m = Math.hypot(F.x - x0, F.z - z0), para = m > 0.2 * dt && d > 0.3 ? Math.atan2(F.x - x0, F.z - z0) : f; if (!caido(s) || s.v > 0.05) { const W = F.fixo && !caido(s) ? 3 : 5; F.f += clamp(angDiff(F.f, para) * (1 - Math.exp(-7 * dt)), -W * dt, W * dt); } // o ferido não gira no chão sem se arrastar
     if (F.vive && T > F.vive) F.vive = s.v > 0.3 && this.acampado(s, x, z) ? T + 2 : 0; if (!F.vive && !R.length && !F.b && Math.hypot(x - F.x, z - F.z) < 0.02 && Math.abs(angDiff(F.f, f)) < 0.06) this.fica.delete(s.id);
@@ -1041,7 +1071,7 @@ export class Soldiers {
       { const O = this.onde, e = i * 5; O[e] = x; O[e + 1] = this.wy; O[e + 2] = z; O[e + 3] = this.c; O[e + 4] = this.s; this.veloz[i] = s.v; }
       const fx = this.s, fz = this.c, flat = q[o] < 0.35 && Math.abs(q[o + 2]) > 0.75 ? 1 : 0.35, w = 1 - Math.exp(-dt * 6);
       const reto = (this.sala?.(x, z) ?? 0) > 0, a0 = reto ? 0 : ((ter.at(x + fx * 0.8, z + fz * 0.8) - ter.at(x - fx * 0.8, z - fz * 0.8)) / 1.6) * flat, a1 = reto ? 0 : ((ter.at(x + fz * 0.4, z - fx * 0.4) - ter.at(x - fz * 0.4, z + fx * 0.4)) / 0.8) * flat; // na cama, estrado plano
-      this.sf = this.tilt[i * 2] += (a0 - this.tilt[i * 2]) * w; this.ss = this.tilt[i * 2 + 1] += (a1 - this.tilt[i * 2 + 1]) * w; if (Se) this.senta(i, Se, q[o], frozen ? 0 : dt); else this.quadril[i] = NaN; if (L) { if (L.arfa !== null) this.sf = this.tilt[i * 2] = L.arfa; if (L.lado !== null) this.ss = this.tilt[i * 2 + 1] = L.lado; } if (!C && !L && re.ligado && re.apoio.serve(s)) this.sf = this.ss = 0;
+      this.sf = this.tilt[i * 2] += (a0 - this.tilt[i * 2]) * w; this.ss = this.tilt[i * 2 + 1] += (a1 - this.tilt[i * 2 + 1]) * w; if (Se) this.senta(i, Se, q[o], frozen ? 0 : dt); else this.quadril[i] = NaN; if (L) { if (L.arfa !== null) this.sf = this.tilt[i * 2] = L.arfa; if (L.lado !== null) this.ss = this.tilt[i * 2 + 1] = L.lado; } if (!C && !L && re.ligado && re.apoio.serve(s)) this.sf = this.ss = this.tilt[i * 2] = this.tilt[i * 2 + 1] = 0;
 
       this.kk = 0.94 + s.seed * 0.1; const passo = this.pisa(s, frozen ? 0 : dt); this.vara(s, frozen ? 0 : dt); if (quem & 3 && !frozen && !still) { if (quem & 1) re.pe.depois(s, q, o, this.tgt); if (quem & 2) re.carga.depois(s, q, o, this.tgt); }
       const tone = Math.round((s.st === "dead" && s.char > 0 ? 1 - 0.95 * s.char : 1 - 0.6 * s.burn) * 20) / 20; if (Math.abs(tone - this.tone[i]) > 0.02) this.soot(s, tone);
@@ -1085,10 +1115,12 @@ export class Soldiers {
       const dig = s.act === "dig" && s.st === "ok", sack = s.act === "bag" && s.st === "ok" && (T0 + s.seed * 50) * 0.42 % 1 < 0.82, off = s.rank === 1, flag = s.rank === 2 && s.st === "ok";
       const K = this.k, show = (p: Pool, on: boolean) => { this.k = on ? K : 0; this.put(p.a, i, on ? gO : hide, gX, gY, gZ); this.k = K; };
       show(this.sack, sack); show(this.crate, s.porter && s.act === "haul" && s.st === "ok"); show(this.rifle, !dig && s.act !== "bag" && !off && !flag && !s.medic && !s.up && !(s.c.cav && this.doCavalo(i)) && !s.gun && !s.c.band && s.lift < 0.05 && s.st !== "evac"); show(this.shovel, dig); show(this.sabre, off && !s.c.band && !dig && s.act !== "bag" && !caido(s)); if (s.c.cav) { this.k = (s.up || this.doCavalo(i)) && !off && !flag ? K : 0; this.put(this.lance.a, j, gO, gX, gY, gZ); this.k = K; }
+      this.ferramenta(s, O, X, Y, Z);
       if (s.c.band) { const m = INSTR.indexOf(PLAYS[j % PLAYS.length]); if (s.lift > 0.05 || s.st === "evac" || (s.st === "down" && s.crawl)) this.k = 0; this.put(this.instr[m].a, j, gO, gX, gY, gZ); if ((m !== 1 && m !== 2 && m !== 4) || s.st !== "ok") this.k = 0; for (const h of [0, 1]) { if (h === 0 && m !== 2) { const K0 = this.k; this.k = 0; this.put(this.stick.a, j * 2, hide, X, Y, Z); this.k = K0; continue; } const a = h ? 0.35 : -0.35, c1 = Math.cos(0.45), s1 = Math.sin(0.45); this.put(this.stick.a, j * 2 + h, [Q[O + (h ? 11 : 8)], Q[O + (h ? 12 : 9)], Q[O + (h ? 13 : 10)]], [Math.cos(a), 0, Math.sin(a)], [-Math.sin(a) * s1, c1, Math.cos(a) * s1], [-Math.sin(a) * c1, -s1, Math.cos(a) * c1]); } this.k = K; }
       if (s.st === "dead") this.birth(s); else if (C?.viva) re.chao.volta(s, frozen ? 0 : dt); else if (C?.p) this.ergue(s, C, frozen ? 0 : dt); else if (re.amparo.mexe(i)) re.amparo.veste(s, frozen ? 0 : dt); else if (!(s.st === "down" && quem & 2 && re.carga.puxa(s, frozen ? 0 : dt)) && !L && re.ligado) re.apoio.deita(s, frozen ? 0 : dt); s.v = v0; s.lift = l0;
     }
     for (const s of this.trocados) s.up = !s.up; this.trocados.length = 0;
+    this.tools.forEach((p, k) => { p.im.count = this.nTool[k]; if (this.nTool[k]) p.im.instanceMatrix.needsUpdate = true; this.nTool[k] = 0; });
     for (const p of this.pool) for (const k of Object.values(p)) (k as Pool).im.instanceMatrix.needsUpdate = true;
     if (this.hairOn) for (const p of this.hair) p.im.instanceMatrix.needsUpdate = true;
     for (const p of [this.stain, this.sack, this.crate, this.cig, this.cart, this.head, this.hand, this.rifle, this.shovel, this.sabre, this.wrapH, this.wrapL, this.lance, this.stick, ...this.instr]) p.im.instanceMatrix.needsUpdate = true;
