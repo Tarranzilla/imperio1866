@@ -10,4 +10,14 @@ for (const dt of [1 / 60, 1 / 15]) { // alta, fuga e servente que volta ao paiol
   const a = monta(5), b = monta(5), c0 = a.S.cos[0], c1 = a.S.cos.filter((c: any) => c.side === 1)[2]; for (const q of [a, b]) q.mira(c0.cx, c0.cz); for (let i = 0; i < 400; i++) { semente(i); a.quadro(true); semente(i); b.quadro(false); } a.mira(c1.cx, c1.cz); b.mira(c1.cx, c1.cz); semente(9); a.quadro(true); semente(9); b.quadro(false);
   let m = 0, n = 0; a.S.men.forEach((s: any, i: number) => { if (s.c !== a.S.cos[c1.id ?? a.S.cos.indexOf(c1)] || s.st !== "ok") return; n++; const p = tronco(a.V, s), q = tronco(b.V, b.S.men[i]); for (let k = 0; k < 16; k++) m = Math.max(m, Math.abs(p[k] - q[k])); }); diz(n > 10 && m < 0.12, "ao virar a câmera, a companhia aparece no lugar e na pose", `${n} homens, maior diferença ${m.toFixed(3)}`);
 }
+for (const quem of ["cavaleiros", "serventes"]) { // estes também pulam quadros fora da tela: ao virar a câmera, estão na mesma pose de quem nunca pulou
+  const a = monta(5), b = monta(5), ele = (s: any) => s.st === "ok" && (quem === "cavaleiros" ? s.side === 0 && !!s.up : s.side === 1 && !!s.gun), c0 = a.S.cos.filter((c: any) => c.side === (quem === "cavaleiros" ? 1 : 0))[0]; for (const q of [a, b]) q.mira(c0.cx, c0.cz); for (let i = 0; i < 500; i++) { semente(i); a.quadro(true); semente(i); b.quadro(false); }
+  const L = a.S.men.filter(ele), x = L.reduce((n: number, s: any) => n + s.x, 0) / L.length, z = L.reduce((n: number, s: any) => n + s.z, 0) / L.length; for (const q of [a, b]) q.mira(x, z); semente(9); a.quadro(true); semente(9); b.quadro(false);
+  const E = L.map((s: any) => { const p = tronco(a.V, s), q = tronco(b.V, b.S.men[s.id]); return Math.hypot(p[12] - q[12], p[13] - q[13], p[14] - q[14]); }).sort((p: number, q: number) => p - q); diz(L.length > 5 && E[E.length - 1] < 0.12, `ao virar a câmera, os ${quem} aparecem no lugar`, `${L.length} homens, até ${(E[E.length - 1] * 100).toFixed(1)} cm`);
+}
+for (const alivio of [0, 2]) { // quem atira fora da tela, ou longe com alívio, não pode sair girando: o giro do corpo fica no tamanho de um giro
+  const { S, V, mira, quadro } = monta(5); for (let i = 0; i < 2600; i++) S.step(); S.events.length = 0; M.LOD.alivio = alivio; const c = S.cos[0]; let pior = 0, tiros = 0; const m0 = S.men.map((s: any) => s.ammo);
+  for (let i = 0; i < 1500; i++) { if (alivio) mira(S.cos[1].cx, S.cos[1].cz, 90); else mira(c.side ? 40 : 480, 30); quadro(true); for (const s of S.men) if (s.st === "ok") { const g = Math.abs(V.q[s.id * 21 + 19]); if (!(g <= pior)) pior = Number.isFinite(g) ? g : Infinity; } } S.men.forEach((s: any, i: number) => { tiros += s.ammo < m0[i] ? 1 : 0; });
+  M.LOD.alivio = 0; diz(tiros > 20 && pior < 7, `ninguém gira sem parar, alívio ${alivio}`, `${tiros} atiraram, maior giro ${pior.toFixed(1)} rad`);
+}
 console.log(falhas ? `${falhas} falhas` : "tudo certo"); process.exitCode = falhas ? 1 : 0;

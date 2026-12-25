@@ -59,7 +59,7 @@ export function Placar({ g, click, mapa }: P & { mapa?: ReactNode }) {
 /** Medidor ligado no menu: quadros por segundo, o quadro mais demorado e a memória. */
 export function Desempenho({ g }: { g: Game }) {
   const m = g.medidor, mb = (v: number) => (v >= 1000 ? `${(v / 1024).toFixed(1).replace(".", ",")} GB` : `${v} MB`); if (!m.on) return null;
-  return <dl className="medidor vidro"><div title="Quadros por segundo no último segundo"><dt>FPS</dt><dd data-ruim={m.fps > 0 && m.fps < 30}>{m.fps || "…"}</dd></div><div title={`O quadro mais demorado dos últimos 3 segundos. No processador, em média: batalha ${m.batalha.toFixed(1)} ms, desenho ${m.desenho.toFixed(1)} ms`}><dt>Pior quadro</dt><dd>{m.pior} ms</dd></div><div title={m.memoria === null ? "Este navegador não informa a memória da página. O Chrome e o Edge informam." : "Memória do computador usada pelo jogo"}><dt>Memória</dt><dd>{!m.fps ? "…" : m.memoria === null ? "sem dado" : mb(m.memoria)}</dd></div><div title="Calculada pelas malhas, texturas e telas do jogo"><dt>Vídeo, cerca de</dt><dd>{m.video ? mb(m.video) : "…"}</dd></div></dl>;
+  return <dl className="medidor vidro"><div title="Quadros por segundo no último segundo"><dt>FPS</dt><dd data-ruim={m.fps > 0 && m.fps < 30}>{m.fps || "…"}</dd></div><div title={`O quadro mais demorado dos últimos 3 segundos. No processador, em média: batalha ${m.batalha.toFixed(1)} ms, desenho ${m.desenho.toFixed(1)} ms`}><dt>Pior quadro</dt><dd>{m.pior} ms</dd></div><div title={m.memoria === null ? "Este navegador não informa a memória da página. O Chrome e o Edge informam." : "Memória do computador usada pelo jogo"}><dt>Memória</dt><dd>{!m.fps ? "…" : m.memoria === null ? "sem dado" : mb(m.memoria)}</dd></div><div title="Calculada pelas malhas, texturas e telas do jogo"><dt>Vídeo, cerca de</dt><dd>{m.video ? mb(m.video) : "…"}</dd></div>{g.folga.reduzido && <div title="A qualidade automática reduziu a imagem ou o detalhe dos soldados distantes para o jogo não engasgar. Desligue no menu, se preferir."><dt>Imagem</dt><dd>{g.folga.nivel.placa ? `${Math.round(g.folga.escala * 100)}%` : "leve ao longe"}</dd></div>}</dl>;
 }
 
 const BARREIRA = ["no lado de sempre", "no lado oposto", "dos dois lados"], R_FAZ = ["passa para o lado oposto", "faz dos dois lados", "volta ao lado de sempre"];
@@ -81,8 +81,8 @@ export function Noticias({ g, click }: P) {
 }
 
 /** Tudo o que espera uma resposta do jogador, num lugar só: pedidos dos capitães e problemas com o botão que os resolve. */
-export function Pede({ g, click }: P) {
-  const L = g.pedidos, t = g.sim.t, A = g.avisos.lista(g).slice(0, Math.max(0, 3 - L.length)), chave = [...L, ...A].map((q) => q.id).join(), pilha = useRef({ chave: "", h: 0 });
+export function Pede({ g, click, pesado }: P & { pesado?: { nome: string; troca: () => void; cala: () => void } | null }) {
+  const L = g.pedidos, t = g.sim.t, A = g.avisos.lista(g).slice(0, Math.max(0, 3 - L.length)), chave = [...L, ...A].map((q) => q.id).join() + (pesado ? " pesado" : ""), pilha = useRef({ chave: "", h: 0 });
   if (pilha.current.chave !== chave) pilha.current = { chave, h: performance.now() };
   const firme = (f: () => void) => click(() => { if (performance.now() - pilha.current.h > 400) f(); }); // a pilha acabou de andar: o clique era para o cartão de antes
   return (
@@ -96,6 +96,7 @@ export function Pede({ g, click }: P) {
         <button className="txt" title="Ver no campo" onClick={click(() => { g.abre(null); g.look(q.x, q.z); })}>{q.texto}</button>
         <div><button data-first onClick={firme(() => g.avisos.atende(q, g))}>{q.rotulo}</button><button onClick={firme(() => g.avisos.cala(q.id, 240, t))}>Agora não</button></div>
       </li>)}
+      {pesado && <li className="mal"><p>O jogo está pesado para este computador, mesmo com a qualidade automática. Passar para {pesado.nome}?</p><div><button data-first onClick={firme(pesado.troca)}>Passar</button><button onClick={firme(pesado.cala)}>Agora não</button></div></li>}
     </ol>);
 }
 

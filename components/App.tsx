@@ -5,7 +5,7 @@ import { LESSONS, type Tutorial } from "@/lib/tutorial";
 import { nameOf } from "@/lib/names";
 import { historias } from "@/lib/historias";
 import { PARTES } from "@/lib/sim/mente";
-import { DEFAULTS, MENTES, TRACKS, load, save, type Options, type Track } from "@/lib/settings";
+import { DEFAULTS, MENTES, TRACKS, load, maisLeve, save, type Options, type Track } from "@/lib/settings";
 import Inicio from "@/components/Inicio";
 import { BotaoExercito, Camadas, Carta, Desempenho, Dica, Escolhido, Faixa, Noticias, Pede, Placar, Quadro } from "@/components/Tela";
 import type { Side, Soldier } from "@/lib/sim/types";
@@ -26,6 +26,7 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
   return (
     <div className="opts">
       {pick("Gráficos", [["baixo", "Baixo"], ["medio", "Médio"], ["alto", "Alto"]] as [Options["gfx"], string][], opt.gfx, (gfx) => ({ ...opt, gfx }), opt.gfx === "alto" ? "Tudo do médio, mais barba e cabelo variados, o dobro de capim, brilho no fogo e nos clarões, sombra mais nítida e imagem mais fina. Pede uma boa placa de vídeo." : opt.gfx === "medio" ? "Soldados, canhões e cavalos detalhados, sombra suave e sombreado nos cantos. Pede mais da placa de vídeo." : "Modelos simples e sombra dura. Para computadores mais fracos.")}
+      {pick("Qualidade automática", [[true, "Ligada"], [false, "Desligada"]], opt.auto, (auto) => ({ ...opt, auto }), "Quando o jogo fica abaixo de 50 quadros por segundo, baixa aos poucos a resolução do campo ou o detalhe dos soldados distantes, e devolve quando sobra folga. Os textos e a batalha não mudam.")}
       {pick("Personagens", [["originais", "Originais"], ["novos", "Novos"]] as [Options["men"], string][], opt.men, (men) => ({ ...opt, men }), opt.men === "novos" ? "Em teste. Corpo inteiro, com rosto, mãos e farda modelados. Baixa uns 7 MB na primeira vez; no gráfico Alto, até 18 MB." : "Os bonecos do jogo desde o começo. Nada a baixar.")}
       {pick("Corpos no campo", [[1000, "1000"], [2000, "2000"], [0, "Ilimitado"]], opt.bodies, (bodies) => ({ ...opt, bodies }), opt.bodies ? `Passando de ${opt.bodies}, os mais antigos somem.` : "Nenhum corpo some. Em combates muito longos pode pesar no computador.")}
       {pick("Pegadas", [[true, "Mostrar"], [false, "Esconder"]], opt.prints, (prints) => ({ ...opt, prints }), "As trilhas de chão pisado aparecem sempre.")}
@@ -57,7 +58,7 @@ function Settings({ opt, change, hear, muted }: { opt: Options; change: (o: Opti
 function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; mode: Mode; begin: (s: Side, m: Mode) => void; opt: Options; change: (o: Options) => void; again: () => void; quit: () => void }) {
   const host = useRef<HTMLDivElement>(null), over = useRef<HTMLDivElement>(null), map = useRef<HTMLCanvasElement>(null), game = useRef<Game | null>(null);
   const optNow = useRef(opt); useEffect(() => { optNow.current = opt; }, [opt]);
-  const [, tick] = useState(0), [ready, setReady] = useState(false), [err, setErr] = useState(""), [hidden, setHidden] = useState(false);
+  const [, tick] = useState(0), [ready, setReady] = useState(false), [err, setErr] = useState(""), [hidden, setHidden] = useState(false), [quieto, setQuieto] = useState(false);
   useEffect(() => {
     let g: Game | null = null, dead = false, iv = 0;
     import("@/lib/render/game").then(({ Game }) => {
@@ -77,7 +78,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
   }, [side, mode]);
 
   useEffect(() => { if (ready) game.current?.setOptions(opt); }, [opt, ready]);
-  const g = game.current, S = g?.sim;
+  const g = game.current, S = g?.sim, leve = opt.auto ? maisLeve(opt) : null;
   const click = (f: () => void) => (e: React.MouseEvent<HTMLElement>) => { f(); (e.currentTarget as HTMLElement).blur(); tick((n) => n + 1); };
   return (
     <main className={mode === "treino" ? "battle drill" : "battle"}>
@@ -91,7 +92,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
             {S.wiped >= 0 && S.winner < 0 && <div className="wiped"><strong>{S.wiped === side ? "Sua tropa foi destruída" : "Inimigo destruído"}</strong><span>A partida continua aberta até você decidir.</span><button onClick={click(() => { S.finish(); setHidden(false); })}>Terminar e ver relatório</button><button onClick={again}>Recomeçar</button><button onClick={click(() => S.goOn(true))}>Batalha Infinita</button></div>}
             <Dica g={g} />
           </div>
-          {!g.folha && <><Noticias g={g} click={click} /><Pede g={g} click={click} /></>}
+          {!g.folha && <><Noticias g={g} click={click} /><Pede g={g} click={click} pesado={leve && g.folga.pesado && !quieto ? { nome: leve.nome, troca: () => change({ ...opt, ...leve.set }), cala: () => setQuieto(true) } : null} /></>}
           {g.drill && <Drill t={g.drill} click={click} begin={begin} quit={quit} />}
           <Carta g={g} map={map} /><Camadas g={g} click={click} />
           <div className="baixo">{!g.folha && <Escolhido g={g} click={click} />}<Faixa g={g} /></div>

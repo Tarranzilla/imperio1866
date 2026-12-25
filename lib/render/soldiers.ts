@@ -15,7 +15,7 @@ import { Corpos, type Fonte, type NomeArma, type Cara } from "./corpos";
 import { Fallen, MUL, OFF } from "./fallen";
 import { Horses, type Sela, type Tranco } from "./horses";
 import { arremessa, atrasoSela } from "./tombo";
-import { LOD, lod } from "./detail";
+import { ALIVIO, LOD, lod } from "./detail";
 import { Olho, Peca } from "./niveis";
 import { GUN_A, GUN_B, HEAD, J, Pile, Rag } from "./ragdoll";
 import { LEVANTA } from "./levantar.ts";
@@ -30,7 +30,7 @@ const NP = 21, NS = 52, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, SCALE = 1.12
 type V3 = [number, number, number];
 /** Contas da pose que escrevem em `r`, um vetor fixo, em vez de criar outro: põe, gira em volta do prumo, mistura dois eixos. */
 const bota = (r: V3, x: number, y: number, z: number): V3 => { r[0] = x; r[1] = y; r[2] = z; return r; }, roda = (r: V3, v: V3, c: number, s: number): V3 => bota(r, v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c), tomba = (r: V3, a: V3, b: V3, c: number, d: number): V3 => bota(r, a[0] * c + b[0] * d, a[1] * c + b[1] * d, a[2] * c + b[2] * d), cria = (): V3 => [0, 0, 0];
-const VIRADAS = [3, 8, 11, 14, 18, 19, 20], /** Daqui para lá, em metros, a pose se refaz em quadros alternados; a mais de `MAIS`, 1 a cada 4. */ LONGE = 45, MAIS = 110;
+const VIRADAS = [3, 8, 11, 14, 18, 19, 20];
 /** Um vetor entre dois. */ const une = (a: V3, b: V3, w: number): V3 => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
@@ -498,7 +498,7 @@ export class Soldiers {
   /** Depois de `update`: escolhe quem aparece e em que nível. Nos personagens novos, também converte as peças em ossos. */
   vestir(cam: THREE.Camera) {
     if (this.deixou) { this.deixou = false; this.fallen.update(cam.position, 0, 0); } // o corpo que acaba de ficar no chão aparece já neste quadro, sem piscar
-    const C = this.nova ? this.corpos : null, N = this.niveis(), O = this.olho, u1 = N.um, t0 = LOD.top ? 24 : LOD.hi ? 18 : 0, t1 = LOD.top ? 85 : LOD.hi ? 70 : 42; O.mira(cam); for (const p of N.todas) p.comeca(); this.bainhas.count = 0;
+    const C = this.nova ? this.corpos : null, N = this.niveis(), O = this.olho, u1 = N.um, enc = ALIVIO[LOD.alivio][2], t0 = (LOD.top ? 24 : LOD.hi ? 18 : 0) * enc, t1 = (LOD.top ? 85 : LOD.hi ? 70 : 42) * enc; O.mira(cam); for (const p of N.todas) p.comeca(); this.bainhas.count = 0;
     for (const s of this.sim.men) {
       const i = s.id, j = this.li[i], u = uni(s), T = this.pool[u].torso.a, o = j * 16; if (Math.abs(T[o]) + Math.abs(T[o + 1]) + Math.abs(T[o + 2]) < 0.05) continue; const d = O.ve(T[o + 12], T[o + 13], T[o + 14]); if (d < 0) continue; const k = d < t0 ? 0 : d < t1 ? 1 : 2; if (s.rank === 1 && !s.c.band && !s.medic && !s.gun) this.cintura(s, T, o, this.pool[u].skirt.a);
       if (!C) {
@@ -1087,7 +1087,7 @@ export class Soldiers {
   }
 
   private homem(s: Soldier) {
-      const { alpha, dt, player, frozen, fog, olha, S, T0, re } = T9; const {  } = V9;
+      const { alpha, dt, player, frozen, fog, olha, S, T0, re } = T9, [longe, mais] = ALIVIO[LOD.alivio]; const {  } = V9;
       const i = s.id, j = this.li[i], pl = this.pool[uni(s)], q = this.q, o = i * NP;
       const seen = !fog || player === -1 || s.side === player || s.st === "dead" || s.st === "down" || s.st === "evac" || s.st === "sur" || S.winner >= 0 || S.t - s.spotT < 6;
       this.vis[i] = clamp(this.vis[i] + (seen && s.st !== "gone" ? dt * 3 : -dt * 0.7), 0, 1);
@@ -1112,10 +1112,11 @@ export class Soldiers {
       const sob = s.up && s.st !== "dead" ? ((frozen ? this.sobre[i] : null) ?? s.horse) : null, Se = sob ? this.horses.sela(sob) : null; if (Se) { this.fica.delete(i); x = Se.o[0]; z = Se.o[2]; f = Math.atan2(Se.z[0], Se.z[2]); }
       if (!frozen) { const p0 = this.phase[i], p1 = (this.phase[i] += s.v * dt * ((s.gun ? s.v < 2.2 : s.porter && s.v < 2.6) && s.st === "ok" ? (2 * Math.PI) / this.passada(s) : s.v > 2.5 ? 2.9 : 3.5)), b = s.seed * 6 / Math.PI - 0.5, n0 = Math.floor(p0 / Math.PI + b), n1 = Math.floor(p1 / Math.PI + b);
         if (n1 > n0 && this.step && !s.up && (s.st === "ok" || s.st === "rout" || s.st === "down") && s.pose !== 2 && s.v > 0.25) for (let n = Math.max(n0 + 1, n1 - 2); n <= n1; n++) { const left = (n & 1) === 0, o = left ? -0.12 : 0.12, st = clamp(s.v * 0.17, 0.12, 0.52) * 1.05 - (n1 - n) * 0.9, sn = Math.sin(f), cs = Math.cos(f); this.step(s, x + sn * st + cs * o, z + cs * st - sn * o, f, left); } } // o pé que acaba de pousar
-      let dq = dt; if (olha) { // fora da tela, a pose se refaz 1 a cada 4 quadros; a mais de `LONGE`, 1 a cada 2. No quadro pulado, as peças só andam com ele
+      let dq = dt; if (olha) { // fora da tela, a pose se refaz 1 a cada 4 quadros; a mais de `longe`, 1 a cada 2, e a mais de `mais`, 1 a cada 4 (`ALIVIO`). No quadro pulado, as peças só andam com ele
         const v = this.viu, W = this.onde, P = this.lugar, w = i * 2, p = this.par[i], c = p >= 0 ? S.mente.gente.conversas[p] : null, o = c ? (c.a === s ? c.b.id : c.a.id) : this.da.size ? this.da.get(i) ?? -1 : -1; let d = this.vis[i] < 0.02 ? -1 : this.olho.ve(x, W[i * 5 + 1] + 0.9, z); if (d < 0 && o >= 0) d = this.olho.ve(W[o * 5], W[o * 5 + 1] + 0.9, W[o * 5 + 2]); // quem conversa com alguém à vista conta como à vista
-        const cheio = !v[i] || this.como[i] !== s.st || !!C || !!L || !!F1 || !!Se || s.up || quem !== 0 || !!s.gun || s.gunner || s.gib !== this.cut[i] || T0 - s.hitT < 0.3 || S.mente.gente.gestos.has(i) || re.amparo.mexe(i) || (d >= 0 && (v[i] === 1 || d < LONGE || s.rank === 1 || this.leva[i] === 1));
-        if (!cheio && this.falta[i] + dt < 0.25 && (this.vez + i) & (d < 0 || d > MAIS ? 3 : 1)) {
+        const nota = d >= 0 && (LOD.alivio === 0 || d < mais), // à vista, e não muito longe se há alívio, estes não perdem quadro: assustado, atingido, oficial
+          cheio = !v[i] || this.como[i] !== s.st || !!C || !!L || !!F1 || (quem & 3) !== 0 /* o gesto do coice conta quadro a quadro: pulado, o giro do corpo dispara */ || s.gib !== this.cut[i] || re.amparo.mexe(i) || (nota && (quem !== 0 || T0 - s.hitT < 0.3 || s.rank === 1)) || (d >= 0 && (v[i] === 1 || d < longe || !!Se || s.up || !!s.gun || s.gunner || this.leva[i] === 1 || S.mente.gente.gestos.has(i))); // cavaleiro, servente e quem leva algo na mão acompanham peças que andam sozinhas
+        if (!cheio && this.falta[i] + dt < 0.25 && (this.vez + i) & (d < 0 ? (LOD.alivio ? 7 : 3) : d > mais ? 3 : 1)) {
           const dx = x - P[w], dz = z - P[w + 1]; if (dx || dz) { const g = this.piso(x, z), dy = g - this.base[i]; this.base[i] = g; P[w] = x; P[w + 1] = z; W[i * 5] += dx; W[i * 5 + 1] += dy; W[i * 5 + 2] += dz; this.arrasta(s, dx, dy, dz); }
           this.veloz[i] = s.v; if (!frozen) this.falta[i] += dt; if (d < 0) v[i] = 1; re.apoio.espera(i); return;
         }
