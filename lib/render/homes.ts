@@ -125,6 +125,7 @@ export class HomesView {
   private parts(k: Forma): G[] { let P = this.raw.get(k); if (!P) this.raw.set(k, (P = faz(k))); return P; }
   private cut = new Map<Forma, Part[]>(); private pieces(k: Forma): Part[] { let P = this.cut.get(k); if (!P) this.cut.set(k, (P = this.parts(k).map(partOf))); return P; }
   private aim(o: Item, force: number, dx = 0, dz = 0, y = this.y(o)): Burst { return { x: o.x, y, z: o.z, f: o.f, k: 0.6 + 0.4 * o.p, look: o.look, dx, dz, force, char: o.char, fire: o.fire > 0 }; }
+  /** Os materiais das peças, que só nascem quando a tropa faz a primeira. */ get amostras() { return [this.mat, this.fabric, this.teto]; }
   /** O golpe que a simulação avisou: pedaços da peça inteira, ou só lascas. */
   smash(o: Item, y: number, dx: number, dz: number, f: number, all: boolean) { const b = this.aim(o, f, dx, dz, y); if (all) this.shards.burst(this.pieces(forma(o)), b, this.bare.has(o.id) ? "resto" : undefined); else this.shards.chips(b, STUFF[o.k].hi); }
   /** `chao`: versão do terreno a acompanhar; a batalha a segura um pouco enquanto se cava. */

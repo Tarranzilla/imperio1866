@@ -41,6 +41,8 @@ const todo = (t: Trench, q?: { p: number }) => !!q && (t.raze ? q.p > 0 : q.p < 
 const HC = 4, HW = Math.ceil(W / HC), HD = Math.ceil(D / HC);
 const fwd = (h: number): [number, number] => [Math.sin(h), Math.cos(h)];
 
+/** O motor de JavaScript guarda o tipo de cada campo pelo primeiro valor visto; quando um 0 vira 0,5 no meio da batalha, joga fora o código compilado de tudo o que lê o soldado. Aqui um deles mostra todos os tipos antes de começar. Não muda valor nenhum. */
+const molda = (L: object[]) => { const o = L[0] as Record<string, unknown>; if (!o) return; for (const k in o) { const v = o[k]; if (k === "id" || k === "side" || k === "name") continue; if (typeof v === "number") { o[k] = 0.5; o[k] = v; } else if (v === null) { o[k] = {}; o[k] = []; o[k] = null; } else if (typeof v === "boolean") { o[k] = !v; o[k] = v; } else if (typeof v === "string") { o[k] = "ok"; o[k] = v; } } for (const q of L as { x?: number; cx?: number }[]) if (q.x !== undefined) q.x = q.x; else q.cx = q.cx; };
 export class Sim {
   t = 0; ter: Terrain; rng: Rng; men: Soldier[] = []; cos: Company[] = []; bats: Battalion[] = [];
   objs: Objective[]; score: [number, number] = [0, 0]; winner: Side | -1 = -1; reason = ""; /** Como a partida acaba: por pontos ou debandada; só quando um lado some; nunca, com reforços; ou é treino. */
@@ -102,6 +104,7 @@ export class Sim {
     this.cav = new Cavalry(this); this.band = new Band(this);
     for (const s of this.men) this.lados[s.side].push(s); this.mente = new Mente(this);
     for (const s of [0, 1] as Side[]) if (s !== player) this.commanders.push(new Commander(this, s));
+    molda(this.men); molda(this.cos); molda(this.cav.horses);
   }
 
   /** Nome, coragem, perícia, sono e fome de quem serve na retaguarda: cada um os seus. */
@@ -580,11 +583,11 @@ export class Sim {
 
   /** Casa do caminho para onde a guia mira: a mais distante que se alcança em linha reta sem pisar em chão pior que o do próprio caminho.
    *  Assim ela corta os degraus da grade de 4 m e anda em retas e curvas suaves. Com custos que o chão não mostra (vista do inimigo, valas), olha mais perto. */
-  private ahead(c: Company, flow: Int32Array) {
+  private ahead(c: Company, flow: NonNullable<Company["flow"]>) {
     const T = this.ter, nc = T.navCost, fr = T.front[c.side], cell = (x: number, z: number) => clamp((z / NC) | 0, 0, ND - 1) * NW + clamp((x / NC) | 0, 0, NW - 1);
     let j = cell(c.gx, c.gz), best = j, worst = nc[j] + fr[j]; const look = c.hot ? 5 : 15;
     for (let k = 0; k < look; k++) {
-      const n = flow[j]; if (n < 0) break; j = n; worst = Math.max(worst, nc[j] + fr[j]); if (k < 2) { best = j; continue; }
+      const n = flow.de(j); if (n < 0) break; j = n; worst = Math.max(worst, nc[j] + fr[j]); if (k < 2) { best = j; continue; }
       const x = (j % NW) * NC + 2, z = ((j / NW) | 0) * NC + 2, L = hypot(x - c.gx, z - c.gz), lim = worst * 1.12 + 0.06; let ok = true;
       for (let q = 1.5; q < L && ok; q += 1.5) { const m = cell(c.gx + ((x - c.gx) * q) / L, c.gz + ((z - c.gz) * q) / L); if (nc[m] + fr[m] > lim) ok = false; }
       if (ok) best = j; else break;

@@ -1,5 +1,5 @@
 // Testes gerais das reações físicas: a simulação não muda, os mortos caem como antes, e desligado (ou sem nada acontecendo) o desenho é o de hoje, bit a bit.
-// As somas de hoje estão em `apoio/somas-hoje.json`, tiradas da versão f9d3ee5 antes de qualquer mudança.
+// As somas de hoje estão em `apoio/somas-hoje.json`. Regravadas em 2026-12-25, quando a raiz quadrada tomou o lugar de Math.hypot nos ossos: com hypot de volta, a versão de então batia com a f9d3ee5 até o último dígito.
 //   node scripts/reacoes-geral-test.mts            as provas que valem sempre
 //   node scripts/reacoes-geral-test.mts --vazios   mais: com as reações ligadas, batalha idêntica à de hoje (só enquanto os módulos não fazem nada)
 //   ... --rapido                                    sem as batalhas

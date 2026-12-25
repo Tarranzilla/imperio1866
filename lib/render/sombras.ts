@@ -74,9 +74,12 @@ export class Sombras {
     for (const [l, n] of [[this.sol, a], [this.longe, b]] as const) { l.shadow.mapSize.setScalar(n); l.shadow.map?.dispose(); l.shadow.map = null; l.shadow.needsUpdate = true; }
     this.longe.shadow.normalBias = g === "baixo" ? 0.45 : 0.25; this.sol.shadow.camera.right = 0; this.suja = true; this.desde = 9;
   }
+  /** Um material de sombra para cada tipo de malha: com um só para todas, o three procura o programa de novo a cada troca. */
+  private moldes = [0, 1, 2].map(() => new THREE.MeshDepthMaterial()); private vez = 0;
+  private reparte(cena: THREE.Object3D) { cena.traverse((o) => { const m = o as THREE.InstancedMesh, q = m.material as THREE.Material & { map?: unknown; alphaMap?: unknown }; if (m.isMesh && m.castShadow && !m.customDepthMaterial && !Array.isArray(q) && !(q.alphaTest > 0)) m.customDepthMaterial = this.moldes[m.isInstancedMesh ? (m.instanceColor ? 2 : 1) : 0]; }); }
   /** `x`, `z`: ponto olhado; `yaw`: rumo da câmera; `dir`: de onde vem a luz. */
   update(dt: number, x: number, z: number, dist: number, yaw: number, dir: THREE.Vector3) {
-    const p = this.sol.shadow, sc = p.camera, R = Math.min(270, Math.max(45, dist * 0.95)), ahead = Math.max(0, R - dist) * 0.8, q = ((R * 2) / p.mapSize.x) * 8; // de perto, a caixa avança para o lado que a câmera olha
+    if ((this.vez = (this.vez + 1) % 30) === 1) this.reparte(this.sol.parent!); const p = this.sol.shadow, sc = p.camera, R = Math.min(270, Math.max(45, dist * 0.95)), ahead = Math.max(0, R - dist) * 0.8, q = ((R * 2) / p.mapSize.x) * 8; // de perto, a caixa avança para o lado que a câmera olha
     const fx = Math.round((x - Math.sin(yaw) * ahead) / q) * q, fz = Math.round((z - Math.cos(yaw) * ahead) / q) * q;
     this.sol.target.position.set(fx, 0, fz); this.sol.position.set(fx, 0, fz).addScaledVector(dir, 420); if (Math.abs(sc.right - R) > R * 0.04) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
     const m = (sc.right * 2) / p.mapSize.x; p.radius = this.baixo ? 1 : -1 / m; p.bias = -(0.14 + 2 * m) / (FAR - NEAR);

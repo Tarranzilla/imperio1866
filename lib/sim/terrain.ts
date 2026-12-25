@@ -237,6 +237,7 @@ export class Terrain {
     return Math.max(0.3, (1 - d * 0.62) * (1 - this.mud[i] * 0.3) * (1 - Math.min(0.32, this.veg[i] * 2.2))) * this.obst[i];
   }
 
+  private passo(i: number) { return Math.max(0.3, (1 - Math.max(0, -this.H[i]) * 0.62) * (1 - this.mud[i] * 0.3) * (1 - Math.min(0.32, this.veg[i] * 2.2))) * this.obst[i]; }
   /** Com `piso`, devolve 0 assim que fica certo que não passa dele. */
   /** Fração do corpo do alvo visível do atirador. É daqui que sai a "defilada": cristas, sangas, parapeitos e troncos contam. */
   vis(ax: number, az: number, ay: number, bx: number, bz: number, by: number, height: number, solidOnly = false, piso = 0) {
@@ -260,8 +261,8 @@ export class Terrain {
   buildNav() {
     this.navCost = new Float32Array(NW * ND); this.front = [new Float32Array(NW * ND), new Float32Array(NW * ND)];
     for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
-      const X = x * NC, Z = z * NC, c = 1 / this.speedAt(X + 1, Z + 1) + 1 / this.speedAt(X + 3, Z + 1) + 1 / this.speedAt(X + 1, Z + 3) + 1 / this.speedAt(X + 3, Z + 3);
-      const s = Math.abs(this.at(x * NC, z * NC + 2) - this.at(x * NC + 4, z * NC + 2)) + Math.abs(this.at(x * NC + 2, z * NC) - this.at(x * NC + 2, z * NC + 4));
+      const X = x * NC, Z = z * NC, i = Z * GW + X, H = this.H, c = 1 / this.passo(i + GW + 1) + 1 / this.passo(i + GW + 3) + 1 / this.passo(i + 3 * GW + 1) + 1 / this.passo(i + 3 * GW + 3); // pontos inteiros: lê a malha direto, sem interpolar
+      const s = x < NW - 1 && z < ND - 1 ? Math.abs(H[i + 2 * GW] - H[i + 2 * GW + 4]) + Math.abs(H[i + 2] - H[i + 4 * GW + 2]) : Math.abs(this.at(X, Z + 2) - this.at(X + 4, Z + 2)) + Math.abs(this.at(X + 2, Z) - this.at(X + 2, Z + 4));
       this.navCost[z * NW + x] = c / 4 + s * 0.4 + this.fire[z * NW + x] * 14;
     }
     for (const t of this.trenches) if (t.kind < 2 && !t.raze && this.done(t) > 0.5 && (t.dois || Math.cos(t.face) * (t.side ? 1 : -1) > 0.4)) for (const v of t.dois ? [1, -1] : [1]) {
@@ -285,11 +286,11 @@ export class Terrain {
     }
   }
   /** Campo de fluxo até (tx,tz). Com `batido`, evita o terreno que o inimigo vê. */
-  flow(tx: number, tz: number, batido?: Float32Array, side = -1, shy?: Float32Array): Int32Array {
+  flow(tx: number, tz: number, batido?: Float32Array, side = -1, shy?: Float32Array): Mapa {
     const n = NW * ND, extra = batido ?? new Float32Array(n);
     if (side >= 0) { const f = this.front[side]; for (let i = 0; i < n; i++) extra[i] += f[i]; }
     if (shy) for (let i = 0; i < n; i++) extra[i] += shy[i];
-    return new Mapa(this.navCost, extra, casa(tx, tz)).todo();
+    return new Mapa(this.navCost, extra, casa(tx, tz));
   }
   /** O mesmo mapa, sem batido, para quem só pergunta por algumas casas: calculado aos poucos, com a malha desta hora. */
   mapa(tx: number, tz: number, side = -1) { return new Mapa(this.navCost, this.front[side] ?? new Float32Array(NW * ND), casa(tx, tz)); }

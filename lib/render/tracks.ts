@@ -68,6 +68,7 @@ export class Tracks {
           #include <colorspace_fragment>
         }` });
   }
+  /** O material das marcas, que só nascem com a batalha. */ get amostra() { return this.mat; }
   /** Marca um pé no chão. `kind`: 0 bota, 2 descalço, 4 roda; `blood` de 0 a 1. */
   add(x: number, z: number, face: number, kind: number, left: boolean, blood = 0) {
     const T = this.ter, i = T.idx(x, z), y = this.sala?.(x, z) ?? T.at(x, z); if (y < 0.03 || x < 1 || z < 1 || x > W - 1 || z > D - 1 || T.cov[i] > 0.7) return; this.wear.add(x, z, 0, kind === 4 ? 16 : 5); if (!this.on) return;
@@ -85,6 +86,7 @@ export class Tracks {
 const SL = 40, SX = Math.ceil(W / SL), SN = SX * Math.ceil(D / SL), CHEIO = 24000;
 /** Sangue no chão: fica até o ladrilho encher, seca, e quem pisa espalha e leva na sola. */
 export class Stains {
+  /** O material das manchas, que só nascem com a batalha. */ get amostra() { return this.mat; }
   group = new THREE.Group(); n = 0; private tiles: (Tile | null)[] = new Array(SN).fill(null); private cell = new Map<number, number[]>(); private u: Record<string, THREE.IUniform>; private mat: THREE.ShaderMaterial; private ter: Terrain;
   constructor(ter: Terrain, noise: THREE.Texture) {
     this.ter = ter; this.u = { uT: { value: 0 }, uN: { value: noise } };

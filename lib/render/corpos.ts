@@ -5,6 +5,8 @@ import * as THREE from "three";
 import type { Soldier } from "../sim/types";
 import { LOD } from "./detail";
 
+/** Módulo de um vetor: `Math.hypot` custa oito vezes mais. */
+const mod = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
 /** Camada dos corpos com ossos: o sombreado de cantos os desenha à parte, com um material que conhece os ossos. */
 export const OSSOS = 3;
 const NB = 19, W = NB * 3 + 4, LINHA = W * 4, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, CAN = SH - 0.075;
@@ -147,7 +149,7 @@ export class Corpos {
     const p = g.attributes.position, I = g.index!, N = p.count, pai = Int32Array.from({ length: N }, (_, i) => i), raiz = (i: number) => { while (pai[i] !== i) i = pai[i] = pai[pai[i]]; return i; }, igual = new Map<string, number>(), a = [-0.13, 0.036, -0.019], b = [0.225, -0.6, 0.029], fora = new Uint8Array(N);
     for (let i = 0; i < N; i++) { const k = p.getX(i).toFixed(4) + p.getY(i).toFixed(4) + p.getZ(i).toFixed(4), o = igual.get(k); if (o === undefined) igual.set(k, i); else pai[raiz(i)] = raiz(o); }
     for (let i = 0; i < I.count; i += 3) { pai[raiz(I.getX(i))] = raiz(I.getX(i + 1)); pai[raiz(I.getX(i + 1))] = raiz(I.getX(i + 2)); }
-    const L2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2; for (let i = 0; i < N; i++) { const r = raiz(i), x = p.getX(i) - a[0], y = p.getY(i) - a[1], z = p.getZ(i) - a[2], u = (x * b[0] + y * b[1] + z * b[2]) / L2, d = Math.hypot(x - b[0] * u, y - b[1] * u, z - b[2] * u); if (d > 0.08 || u < -0.05) fora[r] = 1; }
+    const L2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2; for (let i = 0; i < N; i++) { const r = raiz(i), x = p.getX(i) - a[0], y = p.getY(i) - a[1], z = p.getZ(i) - a[2], u = (x * b[0] + y * b[1] + z * b[2]) / L2, d = mod(x - b[0] * u, y - b[1] * u, z - b[2] * u); if (d > 0.08 || u < -0.05) fora[r] = 1; }
     for (let i = 0; i < I.count; i += 3) { if (!fora[raiz(I.getX(i))]) { I.setX(i + 1, I.getX(i)); I.setX(i + 2, I.getX(i)); } } return g;
   }
   private lote(m: Malha, oficial = false) { const g = geometria(m), l = new Lote(oficial ? this.semTubo(g) : g, this.mats); this.group.add(l.m); return l; }
@@ -174,13 +176,13 @@ export class Corpos {
   private some(b: number, x: number, y: number, z: number) { const d = this.base + b * 12, D = this.D; D.fill(0, d, d + 12); D[d + 3] = x; D[d + 7] = y; D[d + 11] = z; }
   /** Eixos a partir de Y e de um X aproximado. */
   private eixos(xx: number, xy: number, xz: number, yx: number, yy: number, yz: number) {
-    const R = this.R; let l = Math.hypot(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l; const d = xx * yx + xy * yy + xz * yz; xx -= yx * d; xy -= yy * d; xz -= yz * d; l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
+    const R = this.R; let l = mod(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l; const d = xx * yx + xy * yy + xz * yz; xx -= yx * d; xy -= yy * d; xz -= yz * d; l = mod(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
     R[0] = xx; R[1] = xy; R[2] = xz; R[3] = yx; R[4] = yy; R[5] = yz; R[6] = xy * yz - xz * yy; R[7] = xz * yx - xx * yz; R[8] = xx * yy - xy * yx;
   }
   private J = new Float64Array(9); // meio, ponta e eixo da dobra
   private ik(ax: number, ay: number, az: number, tx: number, ty: number, tz: number, l1: number, l2: number, px: number, py: number, pz: number) {
-    const J = this.J; let x = tx - ax, y = ty - ay, z = tz - az, L = Math.hypot(x, y, z) || 1e-6; const ux = x / L, uy = y / L, uz = z / L; L = Math.min(L, (l1 + l2) * 0.999); L = Math.max(L, Math.abs(l1 - l2) * 1.05);
-    const d = px * ux + py * uy + pz * uz; px -= ux * d; py -= uy * d; pz -= uz * d; const m = Math.hypot(px, py, pz) || 1; px /= m; py /= m; pz /= m; const c = (l1 * l1 + L * L - l2 * l2) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - c * c));
+    const J = this.J; let x = tx - ax, y = ty - ay, z = tz - az, L = mod(x, y, z) || 1e-6; const ux = x / L, uy = y / L, uz = z / L; L = Math.min(L, (l1 + l2) * 0.999); L = Math.max(L, Math.abs(l1 - l2) * 1.05);
+    const d = px * ux + py * uy + pz * uz; px -= ux * d; py -= uy * d; pz -= uz * d; const m = mod(px, py, pz) || 1; px /= m; py /= m; pz /= m; const c = (l1 * l1 + L * L - l2 * l2) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - c * c));
     J[0] = ax + ux * c + px * h; J[1] = ay + uy * c + py * h; J[2] = az + uz * c + pz * h; x = ax + ux * L; y = ay + uy * L; z = az + uz * L; J[3] = x; J[4] = y; J[5] = z; J[6] = uz * py - uy * pz; J[7] = ux * pz - uz * px; J[8] = uy * px - ux * py;
   }
 
@@ -203,7 +205,7 @@ export class Corpos {
   dt = 0; private rolo = new Map<number, number>();
   /** Leva alguém às costas: desenha-se sem mochila. */ livre = false;
   ossos(lugar: number, S: Fonte, solto: boolean, cai: boolean, G: Float32Array | null, g: number, c: Cara, tom: number) {
-    this.base = lugar * LINHA; const { R, J, D } = this, t = S.a[T], o = S.o[T] * 16, k = Math.hypot(t[o], t[o + 1], t[o + 2]), i = 1 / k;
+    this.base = lugar * LINHA; const { R, J, D } = this, t = S.a[T], o = S.o[T] * 16, k = mod(t[o], t[o + 1], t[o + 2]), i = 1 / k;
     const Xx = t[o] * i, Xy = t[o + 1] * i, Xz = t[o + 2] * i, Yx = t[o + 4] * i, Yy = t[o + 5] * i, Yz = t[o + 6] * i, Zx = t[o + 8] * i, Zy = t[o + 9] * i, Zz = t[o + 10] * i, hx = t[o + 12], hy = t[o + 13], hz = t[o + 14];
     R[0] = Xx; R[1] = Xy; R[2] = Xz; R[3] = Yx; R[4] = Yy; R[5] = Yz; R[6] = Zx; R[7] = Zy; R[8] = Zz; this.grava(1, hx, hy, hz, k);
     // bacia: no corpo que cai, a da física; em quem está de pé, inclina-se só em parte com o tronco, para a cintura dobrar
@@ -211,55 +213,55 @@ export class Corpos {
     if (!cai) { const w = 0.35 + 0.65 * ss(0.62, 1.05, Math.acos(Math.min(1, Math.max(-1, Yy)))), v = 1 - w; bx = bx * v * 0.7 + Xx * (1 - v * 0.7); by = by * v * 0.7 + Xy * (1 - v * 0.7); bz = bz * v * 0.7 + Xz * (1 - v * 0.7); ux = Yx * w; uy = Yy * w + v; uz = Yz * w; }
     this.eixos(bx, by, bz, ux, uy, uz); bx = R[0]; by = R[1]; bz = R[2]; ux = R[3]; uy = R[4]; uz = R[5]; const fx = R[6], fy = R[7], fz = R[8]; this.grava(0, hx, hy, hz, k);
     // cabeça e chapéu
-    const nx = hx + (Yx * 0.56 - Zx * 0.012) * k, ny = hy + (Yy * 0.56 - Zy * 0.012) * k, nz = hz + (Yz * 0.56 - Zz * 0.012) * k, h = S.a[HEAD], ho = S.o[HEAD] * 16, cab = Math.hypot(h[ho], h[ho + 1], h[ho + 2]) > 0.1, ch = S.a[HAT], co = S.o[HAT] * 16, tem = Math.hypot(ch[co], ch[co + 1], ch[co + 2]) > 0.1;
+    const nx = hx + (Yx * 0.56 - Zx * 0.012) * k, ny = hy + (Yy * 0.56 - Zy * 0.012) * k, nz = hz + (Yz * 0.56 - Zz * 0.012) * k, h = S.a[HEAD], ho = S.o[HEAD] * 16, cab = mod(h[ho], h[ho + 1], h[ho + 2]) > 0.1, ch = S.a[HAT], co = S.o[HAT] * 16, tem = mod(ch[co], ch[co + 1], ch[co + 2]) > 0.1;
     if (cab) for (let e = 0; e < 3; e++) for (let r = 0; r < 3; r++) R[e * 3 + r] = h[ho + e * 4 + r] * i;
-    { const q = this.base + NB * 12 + 8, O = this.olho; let gx = O.x, gy = O.y; if (O.alvo && cab) { const x = O.alvo.x - nx, y = O.alvo.y - ny, z = O.alvo.z - nz, f = x * R[6] + y * R[7] + z * R[8], l = Math.hypot(x, y, z) || 1; if (f > 0.2 * l) { gx = Math.max(-1, Math.min(1, ((x * R[0] + y * R[1] + z * R[2]) / f) * 1.6)); gy = Math.max(-1, Math.min(1, ((x * R[3] + y * R[4] + z * R[5]) / f) * 1.6)); } }
+    { const q = this.base + NB * 12 + 8, O = this.olho; let gx = O.x, gy = O.y; if (O.alvo && cab) { const x = O.alvo.x - nx, y = O.alvo.y - ny, z = O.alvo.z - nz, f = x * R[6] + y * R[7] + z * R[8], l = mod(x, y, z) || 1; if (f > 0.2 * l) { gx = Math.max(-1, Math.min(1, ((x * R[0] + y * R[1] + z * R[2]) / f) * 1.6)); gy = Math.max(-1, Math.min(1, ((x * R[3] + y * R[4] + z * R[5]) / f) * 1.6)); } }
       D[q] = O.e; D[q + 1] = O.d; D[q + 2] = gx; D[q + 3] = gy; D[q + 4] = c.tracos[0]; D[q + 5] = c.tracos[1]; D[q + 6] = c.tracos[2]; D[q + 7] = c.tracos[5] + c.tracos[4]; }
     if (cab) this.grava(2, nx, ny, nz, k, c.lx, c.ly, 1); else this.some(2, nx, ny, nz);
-    if (!tem) this.some(15, nx, ny, nz); else if (cab && Math.hypot(ch[co + 12] - h[ho + 12], ch[co + 13] - h[ho + 13], ch[co + 14] - h[ho + 14]) < 0.03) this.grava(15, nx, ny, nz, k, c.lx, c.ly, 1);
+    if (!tem) this.some(15, nx, ny, nz); else if (cab && mod(ch[co + 12] - h[ho + 12], ch[co + 13] - h[ho + 13], ch[co + 14] - h[ho + 14]) < 0.03) this.grava(15, nx, ny, nz, k, c.lx, c.ly, 1);
     else { for (let e = 0; e < 3; e++) for (let r = 0; r < 3; r++) R[e * 3 + r] = ch[co + e * 4 + r] * i; this.grava(15, ch[co + 12], ch[co + 13], ch[co + 14], k); }
     // arma: origem e eixos
-    let gx = 0, gy = 0, gz = 0, ax = 0, ay = 0, az = 0, vx = 0, vy = 0, vz = 0; const arm = G !== null && g >= 0 && Math.hypot(G[g], G[g + 1], G[g + 2]) > 0.1; if (arm) { gx = G![g + 12]; gy = G![g + 13]; gz = G![g + 14]; vx = G![g + 4] * i; vy = G![g + 5] * i; vz = G![g + 6] * i; ax = G![g + 8] * i; ay = G![g + 9] * i; az = G![g + 10] * i; }
+    let gx = 0, gy = 0, gz = 0, ax = 0, ay = 0, az = 0, vx = 0, vy = 0, vz = 0; const arm = G !== null && g >= 0 && mod(G[g], G[g + 1], G[g + 2]) > 0.1; if (arm) { gx = G![g + 12]; gy = G![g + 13]; gz = G![g + 14]; vx = G![g + 4] * i; vy = G![g + 5] * i; vz = G![g + 6] * i; ax = G![g + 8] * i; ay = G![g + 9] * i; az = G![g + 10] * i; }
     for (let e = 0; e < 2; e++) {
       const d = e ? 1 : -1, q = 3 + e * 3, sx = hx + (Xx * 0.185 * d + Yx * 0.47 - Zx * 0.005) * k, sy = hy + (Xy * 0.185 * d + Yy * 0.47 - Zy * 0.005) * k, sz = hz + (Xz * 0.185 * d + Yz * 0.47 - Zz * 0.005) * k;
-      const ua = S.a[UAR], uo = (S.o[UAR] + e) * 16, fa = S.a[FAR], fo = (S.o[FAR] + e) * 16, temB = Math.hypot(ua[uo], ua[uo + 1], ua[uo + 2]) > 0.1, temF = Math.hypot(fa[fo], fa[fo + 1], fa[fo + 2]) > 0.1, solta = 17 + e;
+      const ua = S.a[UAR], uo = (S.o[UAR] + e) * 16, fa = S.a[FAR], fo = (S.o[FAR] + e) * 16, temB = mod(ua[uo], ua[uo + 1], ua[uo + 2]) > 0.1, temF = mod(fa[fo], fa[fo + 1], fa[fo + 2]) > 0.1, solta = 17 + e;
       if (!temB) { for (const b of [q, q + 1, q + 2, solta]) this.some(b, sx, sy, sz); }
       else if (!temF) { const ex = sx - ua[uo + 4] * UA, ey = sy - ua[uo + 5] * UA, ez = sz - ua[uo + 6] * UA; this.eixos(-Xx, -Xy, -Xz, sx - ex, sy - ey, sz - ez); this.grava(q, sx, sy, sz, k); for (const b of [q + 1, q + 2, solta]) this.some(b, ex, ey, ez); }
       else {
         const ex = fa[fo + 12], ey = fa[fo + 13], ez = fa[fo + 14], mx = ex - fa[fo + 4] * FA, my = ey - fa[fo + 5] * FA, mz = ez - fa[fo + 6] * FA; // cotovelo e mão do original
         const px = ex - (sx + mx) / 2 - (Zx * 0.02) * k, py = ey - (sy + my) / 2 - (Zy * 0.02) * k, pz = ez - (sz + mz) / 2 - (Zz * 0.02) * k; let tx = mx, ty = my, tz = mz, punho = false, atras = false, wx = 0, wy = 0, wz = 0, dx = 0, dy = 0, dz = 0;
-        if (arm) { const w = (mx - gx) * ax + (my - gy) * ay + (mz - gz) * az, r = Math.hypot(mx - gx - ax * w, my - gy - ay * w, mz - gz - az * w); if (r < 0.075 * k && w > -0.4 * k && w < 1.1 * k) { punho = true; atras = w < 0.08 * k; const u = Math.max(w, -0.1 * k); tx = gx + ax * u - vx * 0.016 * k; ty = gy + ay * u - vy * 0.016 * k; tz = gz + az * u - vz * 0.016 * k; } else if (this.soca && !e) punho = true; }
+        if (arm) { const w = (mx - gx) * ax + (my - gy) * ay + (mz - gz) * az, r = mod(mx - gx - ax * w, my - gy - ay * w, mz - gz - az * w); if (r < 0.075 * k && w > -0.4 * k && w < 1.1 * k) { punho = true; atras = w < 0.08 * k; const u = Math.max(w, -0.1 * k); tx = gx + ax * u - vx * 0.016 * k; ty = gy + ay * u - vy * 0.016 * k; tz = gz + az * u - vz * 0.016 * k; } else if (this.soca && !e) punho = true; }
         const cb = this.cabo && this.cabo.w[e] > 0.8 ? this.cabo : null; if (cb) { punho = true; const u = (cb.w[e] - 0.8) * 5, m = cb.m[e]; tx = mx + (m.x - mx) * u; ty = my + (m.y - my) * u; tz = mz + (m.z - mz) * u; }
-        this.ik(sx, sy, sz, tx, ty, tz, UA * k, FA * k, px, py, pz); let yx = J[0] - J[3], yy = J[1] - J[4], yz = J[2] - J[5], l = Math.hypot(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l;
+        this.ik(sx, sy, sz, tx, ty, tz, UA * k, FA * k, px, py, pz); let yx = J[0] - J[3], yy = J[1] - J[4], yz = J[2] - J[5], l = mod(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l;
         // giro natural da mão: com o antebraço no meio do curso, o polegar aponta para o ombro, no plano do cotovelo; dali ela só vira até o limite do antebraço
         let nx = yy * J[8] - yz * J[7], ny = yz * J[6] - yx * J[8], nz = yx * J[7] - yy * J[6], px2 = J[6] * d, py2 = J[7] * d, pz2 = J[8] * d; const giro = (x: number, y: number, z: number) => Math.atan2(x * px2 + y * py2 + z * pz2, x * nx + y * ny + z * nz), vira = (a: number) => { const c = Math.cos(a), s = Math.sin(a); wx = nx * c + px2 * s; wy = ny * c + py2 * s; wz = nz * c + pz2 * s; };
-        const refaz = () => { yx = J[0] - J[3]; yy = J[1] - J[4]; yz = J[2] - J[5]; l = Math.hypot(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l; nx = yy * J[8] - yz * J[7]; ny = yz * J[6] - yx * J[8]; nz = yx * J[7] - yy * J[6]; px2 = J[6] * d; py2 = J[7] * d; pz2 = J[8] * d; };
+        const refaz = () => { yx = J[0] - J[3]; yy = J[1] - J[4]; yz = J[2] - J[5]; l = mod(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l; nx = yy * J[8] - yz * J[7]; ny = yz * J[6] - yx * J[8]; nz = yx * J[7] - yy * J[6]; px2 = J[6] * d; py2 = J[7] * d; pz2 = J[8] * d; };
         const manso = (r: number) => { const c = lugar * 2 + e, a = this.rolo.get(c) ?? r; const f = a + Math.min(9 * this.dt, Math.max(-9 * this.dt, r - a)); this.rolo.set(c, f); return f; };
         if (cb) { // o cabo passa pela palma; o antebraço mira no pulso, que fica atrás dela
-          const q = cb.pol[e]; wx = cb.d.x * q; wy = cb.d.y * q; wz = cb.d.z * q; const a = wx * yx + wy * yy + wz * yz; let cx = wx - yx * a, cy = wy - yy * a, cz = wz - yz * a; { const u = ss(0, 1, cb.w[e]); vira(manso(0.2 + (giro(cx, cy, cz) - 0.2) * u)); cx = wx; cy = wy; cz = wz; } l = Math.hypot(cx, cy, cz) || 1; cx /= l; cy /= l; cz /= l; // a mão gira enquanto chega ao cabo
+          const q = cb.pol[e]; wx = cb.d.x * q; wy = cb.d.y * q; wz = cb.d.z * q; const a = wx * yx + wy * yy + wz * yz; let cx = wx - yx * a, cy = wy - yy * a, cz = wz - yz * a; { const u = ss(0, 1, cb.w[e]); vira(manso(0.2 + (giro(cx, cy, cz) - 0.2) * u)); cx = wx; cy = wy; cz = wz; } l = mod(cx, cy, cz) || 1; cx /= l; cy /= l; cz /= l; // a mão gira enquanto chega ao cabo
           dx = (yy * cz - yz * cy) * d * 0.015 * k; dy = (yz * cx - yx * cz) * d * 0.015 * k; dz = (yx * cy - yy * cx) * d * 0.015 * k; this.ik(sx, sy, sz, tx + dx, ty + dy, tz + dz, UA * k, FA * k, px, py, pz); refaz();
         } else if (punho) { // arma: atrás, a mão abraça o punho por fora; adiante, a arma deitada descansa na palma e, em pé, o punho se fecha nela
           const pega = (): [number, number, number, number, number, number] => {
             const n = 1 - ss(0.45, 0.8, Math.abs(ay)); if (atras) { const p = 0.9 * n, q = 1 - 0.45 * n; vira(Math.min(1.45, Math.max(-1.45, giro(ax * q + vx * p, ay * q + vy * p, az * q + vz * p)))); return [yx, yy, yz, wx, wy, wz]; }
             const g0 = giro(ax, ay, az), r = Math.abs(g0) > 1.75 ? giro(-ax, -ay, -az) : g0; vira(Math.min(1.45, Math.max(-1.45, r))); if (n < 0.01) return [yx, yy, yz, wx, wy, wz];
-            const ox = (vy * az - vz * ay) * d, oy = (vz * ax - vx * az) * d, oz = (vx * ay - vy * ax) * d; let Yx = yx * 0.6 + (ox * 0.85 - ax * 0.5) * 0.6, Yy = yy * 0.6 + (oy * 0.85 - ay * 0.5) * 0.6, Yz = yz * 0.6 + (oz * 0.85 - az * 0.5) * 0.6; const q = Yx * vx + Yy * vy + Yz * vz; Yx -= vx * q * 0.7; Yy -= vy * q * 0.7; Yz -= vz * q * 0.7; const m = Math.hypot(Yx, Yy, Yz) || 1; Yx /= m; Yy /= m; Yz /= m;
+            const ox = (vy * az - vz * ay) * d, oy = (vz * ax - vx * az) * d, oz = (vx * ay - vy * ax) * d; let Yx = yx * 0.6 + (ox * 0.85 - ax * 0.5) * 0.6, Yy = yy * 0.6 + (oy * 0.85 - ay * 0.5) * 0.6, Yz = yz * 0.6 + (oz * 0.85 - az * 0.5) * 0.6; const q = Yx * vx + Yy * vy + Yz * vz; Yx -= vx * q * 0.7; Yy -= vy * q * 0.7; Yz -= vz * q * 0.7; const m = mod(Yx, Yy, Yz) || 1; Yx /= m; Yy /= m; Yz /= m;
             const Wx = -d * (vy * Yz - vz * Yy), Wy = -d * (vz * Yx - vx * Yz), Wz = -d * (vx * Yy - vy * Yx); return [yx + (Yx - yx) * n, yy + (Yy - yy) * n, yz + (Yz - yz) * n, wx + (Wx - wx) * n, wy + (Wy - wy) * n, wz + (Wz - wz) * n];
           };
-          for (let v = 0; v < 2; v++) { const [ux, uy, uz] = pega(), m = Math.hypot(ux, uy, uz) || 1; dx = (ux / m - yx) * 0.07 * k; dy = (uy / m - yy) * 0.07 * k; dz = (uz / m - yz) * 0.07 * k; this.ik(sx, sy, sz, tx + dx, ty + dy, tz + dz, UA * k, FA * k, px, py, pz); refaz(); }
+          for (let v = 0; v < 2; v++) { const [ux, uy, uz] = pega(), m = mod(ux, uy, uz) || 1; dx = (ux / m - yx) * 0.07 * k; dy = (uy / m - yy) * 0.07 * k; dz = (uz / m - yz) * 0.07 * k; this.ik(sx, sy, sz, tx + dx, ty + dy, tz + dz, UA * k, FA * k, px, py, pz); refaz(); }
           [yx, yy, yz, wx, wy, wz] = pega();
         } else {
           let r = 0.2; const w = this.orelha[e]; if (w > 0.02 && cab) { const cx = h[ho] * i, cy = h[ho + 1] * i, cz = h[ho + 2] * i; r += (Math.min(1.45, Math.max(-1.45, giro(cy * yz - cz * yy, cz * yx - cx * yz, cx * yy - cy * yx))) - r) * w; } { const q = this.cabo, u = q ? ss(0, 1, q.w[e]) : 0; if (q && u > 0.01) r += (giro(q.d.x * q.pol[e], q.d.y * q.pol[e], q.d.z * q.pol[e]) - r) * u; if (q) r = manso(r); else if (this.rolo.size) this.rolo.delete(lugar * 2 + e); } vira(r); // sobre a orelha, só o resto do giro que falta
           const m = e ? this.aceno : 0; if (m > 0.02) { wx += (-Xx * d - wx) * m; wy += (-Xy * d - wy) * m; wz += (-Xz * d - wz) * m; }
-          const po = e ? this.pousa : 0; if (po > 0.02) { yy += (0.3 - yy) * po; const q = Math.hypot(yx, yy, yz) || 1; yx /= q; yy /= q; yz /= q; }
+          const po = e ? this.pousa : 0; if (po > 0.02) { yy += (0.3 - yy) * po; const q = mod(yx, yy, yz) || 1; yx /= q; yy /= q; yz /= q; }
         }
         const Hx = J[6], Hy = J[7], Hz = J[8], ox = J[3] - dx, oy = J[4] - dy, oz = J[5] - dz, jx = J[0], jy = J[1], jz = J[2]; this.eixos(Hx, Hy, Hz, sx - jx, sy - jy, sz - jz); this.grava(q, sx, sy, sz, k); this.eixos(Hx, Hy, Hz, jx - J[3], jy - J[4], jz - J[5]); this.grava(q + 1, jx, jy, jz, k);
-        l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l; const a = (wx * yx + wy * yy + wz * yz) * (punho ? 0.93 : 1); wx -= yx * a; wy -= yy * a; wz -= yz * a; l = Math.hypot(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l; const b = yx * wx + yy * wy + yz * wz; yx -= wx * b; yy -= wy * b; yz -= wz * b; l = Math.hypot(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l;
+        l = mod(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l; const a = (wx * yx + wy * yy + wz * yz) * (punho ? 0.93 : 1); wx -= yx * a; wy -= yy * a; wz -= yz * a; l = mod(wx, wy, wz) || 1; wx /= l; wy /= l; wz /= l; const b = yx * wx + yy * wy + yz * wz; yx -= wx * b; yy -= wy * b; yz -= wz * b; l = mod(yx, yy, yz) || 1; yx /= l; yy /= l; yz /= l;
         R[0] = yy * wz - yz * wy; R[1] = yz * wx - yx * wz; R[2] = yx * wy - yy * wx; R[3] = yx; R[4] = yy; R[5] = yz; R[6] = wx; R[7] = wy; R[8] = wz; this.grava(punho ? q + 2 : solta, ox, oy, oz, k); this.some(punho ? solta : q + 2, ox, oy, oz);
       }
       // perna
       const l0 = 9 + e * 3, Hx = hx + (bx * 0.095 * d - ux * 0.02) * k, Hy = hy + (by * 0.095 * d - uy * 0.02) * k, Hz = hz + (bz * 0.095 * d - uz * 0.02) * k, th = S.a[THI], to = (S.o[THI] + e) * 16, sh = S.a[SHI], ho2 = (S.o[SHI] + e) * 16;
-      if (Math.hypot(th[to], th[to + 1], th[to + 2]) < 0.1) { for (let b = 0; b < 3; b++) this.some(l0 + b, Hx, Hy, Hz); continue; }
-      if (Math.hypot(sh[ho2], sh[ho2 + 1], sh[ho2 + 2]) < 0.1) { const x = Hx - th[to + 4] * TH, y = Hy - th[to + 5] * TH, z = Hz - th[to + 6] * TH; this.eixos(bx, by, bz, Hx - x, Hy - y, Hz - z); this.grava(l0, Hx, Hy, Hz, k); this.some(l0 + 1, x, y, z); this.some(l0 + 2, x, y, z); continue; }
+      if (mod(th[to], th[to + 1], th[to + 2]) < 0.1) { for (let b = 0; b < 3; b++) this.some(l0 + b, Hx, Hy, Hz); continue; }
+      if (mod(sh[ho2], sh[ho2 + 1], sh[ho2 + 2]) < 0.1) { const x = Hx - th[to + 4] * TH, y = Hy - th[to + 5] * TH, z = Hz - th[to + 6] * TH; this.eixos(bx, by, bz, Hx - x, Hy - y, Hz - z); this.grava(l0, Hx, Hy, Hz, k); this.some(l0 + 1, x, y, z); this.some(l0 + 2, x, y, z); continue; }
       const kx = sh[ho2 + 12], ky = sh[ho2 + 13], kz = sh[ho2 + 14], sx2 = sh[ho2 + 4] * i, sy2 = sh[ho2 + 5] * i, sz2 = sh[ho2 + 6] * i; let tx: number, ty: number, tz: number, p = 0;
       if (solto) { tx = kx - sx2 * CAN * k; ty = ky - sy2 * CAN * k; tz = kz - sz2 * CAN * k; }
       else { // pé chato no chão até onde o tornozelo deixa; passando disso, o calcanhar sobe
@@ -269,7 +271,7 @@ export class Corpos {
       const cx = (Hx + tx) / 2, cy = (Hy + ty) / 2, cz = (Hz + tz) / 2; this.ik(Hx, Hy, Hz, tx, ty, tz, TH * k, CAN * k, kx - cx + fx * 0.02 * k, ky - cy + fy * 0.02 * k, kz - cz + fz * 0.02 * k);
       const jx = J[0], jy = J[1], jz = J[2], ex = J[3], ey = J[4], ez = J[5], Qx = J[6], Qy = J[7], Qz = J[8]; this.eixos(Qx, Qy, Qz, Hx - jx, Hy - jy, Hz - jz); this.grava(l0, Hx, Hy, Hz, k); this.eixos(Qx, Qy, Qz, jx - ex, jy - ey, jz - ez); this.grava(l0 + 1, jx, jy, jz, k);
       if (solto) { const q2 = R[7] < -0.4 ? 1.15 : 0.5, c2 = Math.cos(q2), s2 = Math.sin(q2); for (let r = 0; r < 3; r++) { const Y = R[3 + r], Z = R[6 + r]; R[6 + r] = Z * c2 - Y * s2; R[3 + r] = Y * c2 + Z * s2; } }
-      else { const w = d * 0.2 + (e ? this.pisa * 0.75 : 0), cw = Math.cos(w), sw = Math.sin(w), fl = Math.hypot(fx, fz) || 1, Fx = (fx / fl) * cw + (fz / fl) * sw, Fz = (-fx / fl) * sw + (fz / fl) * cw, cp = Math.cos(p), sp = Math.sin(p); R[0] = Fz; R[1] = 0; R[2] = -Fx; R[3] = Fx * sp; R[4] = cp; R[5] = Fz * sp; R[6] = Fx * cp; R[7] = -sp; R[8] = Fz * cp; }
+      else { const w = d * 0.2 + (e ? this.pisa * 0.75 : 0), cw = Math.cos(w), sw = Math.sin(w), fl = mod(fx, fz) || 1, Fx = (fx / fl) * cw + (fz / fl) * sw, Fz = (-fx / fl) * sw + (fz / fl) * cw, cp = Math.cos(p), sp = Math.sin(p); R[0] = Fz; R[1] = 0; R[2] = -Fx; R[3] = Fx * sp; R[4] = cp; R[5] = Fz * sp; R[6] = Fx * cp; R[7] = -sp; R[8] = Fz * cp; }
       this.grava(l0 + 2, ex, ey, ez, k);
     }
     const z = this.base + NB * 12; D[z] = c.pele[0]; D[z + 1] = c.pele[1]; D[z + 2] = c.pele[2]; D[z + 3] = this.livre ? tom + 4 : tom; D[z + 4] = c.cabelo[0]; D[z + 5] = c.cabelo[1]; D[z + 6] = c.cabelo[2]; D[z + 7] = c.tracos[3];

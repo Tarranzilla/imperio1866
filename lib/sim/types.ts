@@ -64,7 +64,7 @@ export interface Route { t: Trench; a: { x: number; z: number }; b: { x: number;
 export interface Company {
   id: number; side: Side; b: Battalion; name: string; men: Soldier[]; n0: number; order: Order; role: Role;
   form: Form; cur: Form; fire: FireMode; volleyT: number;
-  gx: number; gz: number; h: number; flow: Int32Array | null; moving: boolean; lag: number;
+  gx: number; gz: number; h: number; flow: Mapa | null; moving: boolean; lag: number;
   stage: "approach" | "fight" | ""; sec: [number, number]; boundT: number; stageT: number;
   trench: Trench | null; layoutN: number; tickT: number;
   cx: number; cz: number; active: number; routing: number; sup: number; loaded: number;

@@ -63,23 +63,25 @@ function fila(S: Esqueleto): Fila {
 export class Pile {
   private cell = new Map<number, { y: number; L: [number, number][] }>(); private own = new Map<number, number[]>();
   private key(i: number, k: number) { return k * 4096 + i; }
+  /** Quantas células ocupadas tocam cada quadrado de 1 m: quase sempre zero, e então nem se procura. */ private bloco = new Uint16Array(1024 * 1024);
+  private conta9(q: number, d: number) { const i = q & 4095, k = (q - i) / 4096; for (let c = k - 1; c <= k; c++) for (let a = i - 1; a <= i; a++) if (a >= 0 && c >= 0) this.bloco[(c >> 2) * 1024 + (a >> 2)] += d; }
   get size() { return this.own.size; }
   has(id: number) { return this.own.has(id); }
   add(id: number, p: Float32Array, k: number, relevo: Esqueleto["relevo"]) {
     this.remove(id); const keys: number[] = [], put = (x: number, y: number, z: number, r: number) => {
       const R = r + 0.08, top = y + r * 0.8; for (let c = Math.floor((z - R) * 4); c <= (z + R) * 4; c++) for (let a = Math.floor((x - R) * 4); a <= (x + R) * 4; a++) {
-        if (a < 0 || c < 0 || hyp((a + 0.5) / 4 - x, (c + 0.5) / 4 - z) > R) continue; const q = this.key(a, c), o = this.cell.get(q); if (!o) this.cell.set(q, { y: top, L: [[id, top]] }); else { o.L.push([id, top]); if (top > o.y) o.y = top; } keys.push(q); }
+        if (a < 0 || c < 0 || hyp((a + 0.5) / 4 - x, (c + 0.5) / 4 - z) > R) continue; const q = this.key(a, c), o = this.cell.get(q); if (!o) { this.cell.set(q, { y: top, L: [[id, top]] }); this.conta9(q, 1); } else { o.L.push([id, top]); if (top > o.y) o.y = top; } keys.push(q); }
     };
     for (const [i, l, u, r] of relevo) { const a = i * 3, b = l * 3; put(p[a] + (p[b] - p[a]) * u, p[a + 1] + (p[b + 1] - p[a + 1]) * u, p[a + 2] + (p[b + 2] - p[a + 2]) * u, r * k); }
     this.own.set(id, keys);
   }
   remove(id: number) {
     const L = this.own.get(id); if (!L) return; this.own.delete(id);
-    for (const q of L) { const o = this.cell.get(q); if (!o) continue; o.L = o.L.filter((e) => e[0] !== id); if (!o.L.length) this.cell.delete(q); else o.y = Math.max(...o.L.map((e) => e[1])); }
+    for (const q of L) { const o = this.cell.get(q); if (!o) continue; o.L = o.L.filter((e) => e[0] !== id); if (!o.L.length) { this.cell.delete(q); this.conta9(q, -1); } else o.y = Math.max(...o.L.map((e) => e[1])); }
   }
   /** Quanto os corpos se erguem acima do chão `g` neste ponto. */
   over(x: number, z: number, g: number) {
-    if (!this.cell.size) return 0; const X = x * 4 - 0.5, Z = z * 4 - 0.5, a = Math.floor(X), c = Math.floor(Z), u = X - a, v = Z - c, q = (i: number, k: number) => { const o = this.cell.get(this.key(i, k)); return o ? Math.max(0, o.y - g) : 0; };
+    if (!this.cell.size) return 0; const X = x * 4 - 0.5, Z = z * 4 - 0.5, a = Math.floor(X), c = Math.floor(Z), u = X - a, v = Z - c; if (a >= 0 && c >= 0 && a < 4095 && c < 4095 && !this.bloco[(c >> 2) * 1024 + (a >> 2)]) return 0; const q = (i: number, k: number) => { const o = this.cell.get(this.key(i, k)); return o ? Math.max(0, o.y - g) : 0; };
     return (q(a, c) * (1 - u) + q(a + 1, c) * u) * (1 - v) + (q(a, c + 1) * (1 - u) + q(a + 1, c + 1) * u) * v;
   }
 }

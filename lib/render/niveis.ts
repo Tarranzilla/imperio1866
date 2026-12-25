@@ -19,7 +19,7 @@ export class Peca {
   comeca() { this.n.fill(0); this.geo[0] = this.src.geometry; const m = this.im[0]; if (m) m.geometry = this.src.geometry; }
   private cria(k: number, cap: number) {
     const v = this.im[k], m = new THREE.InstancedMesh(this.geo[k]!, this.src.material, cap); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.src.instanceColor) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); }
-    m.castShadow = this.src.castShadow; m.receiveShadow = true; m.frustumCulled = false; m.layers.mask = this.src.layers.mask; if (this.src.customDepthMaterial) m.customDepthMaterial = this.src.customDepthMaterial; if (v) { (m.instanceMatrix.array as Float32Array).set(v.instanceMatrix.array as Float32Array); if (v.instanceColor) (m.instanceColor!.array as Float32Array).set(v.instanceColor.array as Float32Array); this.grp.remove(v); v.dispose(); }
+    m.castShadow = this.src.castShadow; m.receiveShadow = true; m.frustumCulled = false; m.layers.mask = (v ?? this.src).layers.mask; if (this.src.customDepthMaterial) m.customDepthMaterial = this.src.customDepthMaterial; if (v) { (m.instanceMatrix.array as Float32Array).set(v.instanceMatrix.array as Float32Array); if (v.instanceColor) (m.instanceColor!.array as Float32Array).set(v.instanceColor.array as Float32Array); this.grp.remove(v); v.dispose(); }
     this.grp.add(m); return (this.im[k] = m);
   }
   /** Copia `q` instâncias a partir de `i`; as escondidas (tamanho zero) ficam de fora. */

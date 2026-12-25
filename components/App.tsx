@@ -65,7 +65,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
       setTimeout(() => {
         if (dead) return;
         try { g = new Game(host.current!, over.current!, side, mode === "treino" ? 1866 : (Date.now() % 100000) | 0, mode); } catch (e) { setErr(String(e)); return; }
-        game.current = g; (window as unknown as { game: Game }).game = g; g.setOptions(optNow.current); setReady(true);
+        game.current = g; (window as unknown as { game: Game }).game = g; g.abertura(optNow.current).catch((e) => console.warn("abertura:", e)).finally(() => { if (!dead) setReady(true); });
         let vez = 0, feito = "", vista = ""; const jogo = g; // a lição e a tela na sua vez, a carta na outra; o que o jogador muda aparece logo, sem esperar a vez
         iv = window.setInterval(() => {
           jogo.drill?.tick(); const mapa = ++vez % 2 === 0, k = `${jogo.version} ${jogo.paused} ${jogo.speed} ${jogo.menu} ${jogo.folha} ${jogo.camadas} ${jogo.sim.winner} ${jogo.sim.wiped}`; if (!mapa || k !== feito || jogo.drill) { feito = k; tick((n) => n + 1); }
@@ -84,7 +84,7 @@ function Battle({ side, mode, begin, opt, change, again, quit }: { side: Side; m
       <div className="view" ref={host} />
       <div className={`overlay${g?.armed || g?.placing || g?.gunMove ? " armed" : ""}`} ref={over} />
       {!ready && <div className="loading"><p>{err ? "Não foi possível abrir o campo de batalha. Este jogo precisa de WebGL 2 ativo no navegador." : "Levantando a carta do terreno…"}</p>{err && <small>{err}</small>}</div>}
-      {g && S && (
+      {ready && g && S && (
         <>
           <Placar g={g} click={click} /><Desempenho g={g} />
           <div className="meio" role="status">

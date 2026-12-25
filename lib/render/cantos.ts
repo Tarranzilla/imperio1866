@@ -93,6 +93,7 @@ export class CantosView {
     let im = this.pools.get(k); if (im && im.instanceMatrix.count >= n) return im; const g = im?.geometry ?? join(this.feitio(k)); if (im) { this.group.remove(im); im.dispose(); }
     im = new THREE.InstancedMesh(g, DOIS.has(k.replace("~", "")) ? this.pano : this.mat, Math.max(8, n * 2)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.pools.set(k, im); this.group.add(im); return im;
   }
+  /** Os materiais dos objetos, que só nascem quando a tropa faz o primeiro. */ get amostras() { return [this.mat, this.pano]; }
   private pano = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   /** O que este homem tem nas mãos, com `m` na mão principal e nos eixos do corpo. Chamado enquanto os soldados se desenham. */
   segura(s: Soldier, f: Forma, m: Float32Array, usa?: Coisa) { if (this.longe >= LONGE || Math.hypot(s.x - this.fx, s.z - this.fz) > LONGE || this.maos.length >= MAOS * 2) return; /* longe da câmera, a coisa fica no chão */ this.maos.push({ f, m: new THREE.Matrix4().fromArray(m) }); if (usa && s.off?.trem) this.tira.add(s.off.trem); }

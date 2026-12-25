@@ -1,5 +1,6 @@
-import { CHARGE, SHOUT, TALK, ui, cannon, cough, field, grunt, hooves, moan, neigh, rifle, roda, scream, shellburst, shout, steel, wood, talk } from "./synth";
+import { CHARGE, SHOUT, TALK } from "./synth";
 import { BPM, Score } from "./music";
+import { fabrica, type Pedido } from "./fabrica";
 import type { Tune } from "../sim/band";
 import { RODA } from "../sim/oficios";
 import type { Side } from "../sim/types";
@@ -16,30 +17,41 @@ const VOZ: Record<Voice, { near: number; vol: number; max: number }> = { grito: 
 export class Audio {
   private c: AudioContext | null = null; private out!: GainNode; private air!: GainNode; private bus = new Map<Track, { dry: GainNode; wet: GainNode }>(); private mix: Partial<Record<Track, number>> = {}; private shots: AudioBuffer[] = []; private steel: AudioBuffer[] = []; private timber: AudioBuffer[] = []; private guns: AudioBuffer[] = []; private bursts: AudioBuffer[] = []; private bank = new Map<string, AudioBuffer[]>(); private jobs: (() => void)[] = []; private live = new Map<Voice, number>(); private vol = 0.5; private recent: number[] = []; muted = false; private timer = 0;
   private clips = new Map<string, { off: number; dur: number }[]>(); private tape: AudioBuffer | null = null; private bags = new Map<string, number[]>(); private hoof: AudioBuffer[] = []; private horse: AudioBuffer[] = []; private dead = false;
-  private tunes = new Map<Tune, (AudioBuffer | null)[]>(); private writing: { t: Tune; k: number; q: Score }[] = []; private set: { t: Tune; at: number; src: AudioBufferSourceNode[]; g: GainNode[]; f: BiquadFilterNode; p: StereoPannerNode; e: GainNode } | null = null;
+  private tunes = new Map<Tune, (AudioBuffer | null)[]>(); private set: { t: Tune; at: number; src: AudioBufferSourceNode[]; g: GainNode[]; f: BiquadFilterNode; p: StereoPannerNode; e: GainNode } | null = null;
   private ui0 = new Map<string, AudioBuffer>(); private uiT = -1;
   /** Som de um clique que fez alguma coisa. Um só por clique: a ordem cobre o estalo. */
   ui(k: "tick" | "order" | "deny") { this.start(); const c = this.c!, b = this.ui0.get(k); if (!b || c.currentTime - this.uiT < 0.09) return; this.uiT = c.currentTime; void c.resume(); this.count(k === "tick" ? "clique" : k === "order" ? "ordem dada" : "recusa", this.play("interface", [b], k === "tick" ? 0.32 : 0.5, 0, 16000, 0.02, { big: true, rate: 1 })); }
   played: Record<string, number> = {}; // quantas vezes cada som tocou
   start() {
-    if (this.c) return; const c = (this.c = new AudioContext()); this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : this.vol;
+    if (this.c) { if (this.c.state === "suspended") void this.c.resume(); return; } const c = (this.c = new AudioContext()); this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : this.vol;
     const cmp = c.createDynamicsCompressor(); cmp.threshold.value = -16; cmp.knee.value = 10; cmp.ratio.value = 5; cmp.attack.value = 0.002; cmp.release.value = 0.22; this.out.connect(cmp); cmp.connect(c.destination);
     const buf = (d: Float32Array, sr = c.sampleRate) => { const b = c.createBuffer(1, d.length, sr); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b; };
-    const ir = c.createBuffer(2, Math.floor(2.6 * c.sampleRate), c.sampleRate); field(c.sampleRate).forEach((d, k) => ir.copyToChannel(d.subarray(0, ir.length) as Float32Array<ArrayBuffer>, k)); const cv = c.createConvolver(); cv.buffer = ir; this.air = c.createGain(); this.air.connect(cv); cv.connect(this.out); // eco do campo
+    const cv = c.createConvolver(); this.air = c.createGain(); this.air.connect(cv); cv.connect(this.out); // eco do campo
     for (const [k] of TRACKS) { const dry = c.createGain(), wet = c.createGain(); dry.gain.value = wet.gain.value = this.level(k); dry.connect(this.out); wet.connect(this.air); this.bus.set(k, { dry, wet }); }
-    for (const k of ["tick", "order", "deny"] as const) this.ui0.set(k, buf(ui(k, c.sampleRate)));
-    this.shots.push(buf(rifle(c.sampleRate))); this.guns.push(buf(cannon(c.sampleRate))); this.bursts.push(buf(shellburst(c.sampleRate))); this.steel.push(buf(steel(c.sampleRate)));
-    // o resto nasce aos poucos, para não travar o jogo
-    const add = (key: string, f: () => Float32Array) => this.jobs.push(() => { const L = this.bank.get(key) ?? []; L.push(buf(f(), SR)); this.bank.set(key, L); });
-    for (let k = 0; k < 7; k++) { this.jobs.push(() => this.shots.push(buf(rifle(c.sampleRate)))); if (k < 5) add("tosse", cough); if (k < 3) this.jobs.push(() => this.hoof.push(buf(hooves(), SR)), () => this.horse.push(buf(neigh(), SR))); if (k < 2) this.jobs.push(() => this.guns.push(buf(cannon(c.sampleRate))), () => this.bursts.push(buf(shellburst(c.sampleRate)))); if (k < 3) this.jobs.push(() => this.steel.push(buf(steel(c.sampleRate))), () => this.timber.push(buf(wood(c.sampleRate)))); }
-    const spare = () => { for (let k = 0; k < 6; k++) { add("grito", scream); add("golpe", grunt); if (k < 5) add("gemido", moan); } for (const s of [0, 1]) { for (const p of CHARGE[s]) for (let k = 0; k < 2; k++) add("carga" + s, () => shout(p)); for (const p of SHOUT[s]) add("ordem" + s, () => shout(p)); for (const p of TALK[s]) add("fala" + s, () => talk(p)); } };
-    for (const k of [0, 1]) add("roda" + k, () => roda(k === 1, RODA.bpm, RODA.frase, SR));
+    const R = c.sampleRate, um = (L: AudioBuffer[], p: Pedido, sr = R) => this.pede(p, ([d]) => L.push(buf(d, sr))), add = (key: string, p: Pedido) => this.pede(p, ([d]) => { const L = this.bank.get(key) ?? []; L.push(buf(d, SR)); this.bank.set(key, L); });
+    for (const k of ["tick", "order", "deny"] as const) this.pede(["ui", k, R], ([d]) => this.ui0.set(k, buf(d)));
+    um(this.shots, ["rifle", R]); um(this.guns, ["cannon", R]); um(this.bursts, ["shellburst", R]); um(this.steel, ["steel", R]);
+    this.pede(["field", R], (L) => { const ir = c.createBuffer(2, Math.floor(2.6 * R), R); L.forEach((d, k) => ir.copyToChannel(d.subarray(0, ir.length) as Float32Array<ArrayBuffer>, k)); cv.buffer = ir; });
+    this.pede(["vento", R], ([d]) => { const w = c.createBufferSource(), wg = c.createGain(); w.buffer = buf(d); w.loop = true; wg.gain.value = 0.11; w.connect(wg); wg.connect(this.bus.get("vento")!.dry); w.start(); });
+    for (let k = 0; k < 7; k++) { um(this.shots, ["rifle", R]); if (k < 5) add("tosse", ["cough"]); if (k < 3) { um(this.hoof, ["hooves"], SR); um(this.horse, ["neigh"], SR); um(this.steel, ["steel", R]); um(this.timber, ["wood", R]); } if (k < 2) { um(this.guns, ["cannon", R]); um(this.bursts, ["shellburst", R]); } }
+    const spare = () => { for (let k = 0; k < 6; k++) { add("grito", ["scream"]); add("golpe", ["grunt"]); if (k < 5) add("gemido", ["moan"]); } for (const s of [0, 1]) { for (const p of CHARGE[s]) for (let k = 0; k < 2; k++) add("carga" + s, ["shout", p]); for (const p of SHOUT[s]) add("ordem" + s, ["shout", p]); for (const p of TALK[s]) add("fala" + s, ["talk", p]); } };
+    for (const k of [0, 1]) add("roda" + k, ["roda", k === 1, RODA.bpm, RODA.frase, SR]);
     this.load().catch(() => { if (!this.dead) spare(); }); // sem o arquivo, volta à voz sintetizada
-    for (const t of ["samba", "tambores", "dobrado"] as const) { this.tunes.set(t, [null, null]); for (const k of [0, 1]) this.writing.push({ t, k, q: new Score(t, k === 1, SR) }); }
-    const write = () => { const w = this.writing[0]; if (!w) return; if (w.q.blank) { this.writing.shift(); return; } if (w.q.work(6)) { this.tunes.get(w.t)![w.k] = buf(w.q.d, SR); this.writing.shift(); } };
-    this.timer = window.setInterval(() => { this.jobs.shift()?.(); write(); }, 40);
-    const n = new Float32Array(c.sampleRate * 7); let a = 0, g = 0; for (let i = 0; i < n.length; i++) { a += (Math.random() * 2 - 1 - a) * 0.04; g += (Math.random() * 2 - 1 - g) * 0.00003; n[i] = a * (0.5 + Math.min(1.5, Math.abs(g) * 260)); } const w = c.createBufferSource(); w.buffer = buf(n); w.loop = true; const wg = c.createGain(); wg.gain.value = 0.11; w.connect(wg); wg.connect(this.bus.get("vento")!.dry); w.start(); // vento em rajadas
+    for (const t of ["samba", "tambores", "dobrado"] as const) { this.tunes.set(t, [null, null]); for (const k of [0, 1]) this.pede(["musica", t, k === 1, SR], ([d]) => { if (d) this.tunes.get(t)![k] = buf(d, SR); }); }
   }
+  private oficina: Worker | null = null; private espera = new Map<number, { p: Pedido; ok: (d: Float32Array[]) => void }>(); private nPed = 0;
+  /** Encomenda um som. Sem Worker neste navegador, ele nasce aqui mesmo, um por vez, para não travar o jogo. */
+  private pede(p: Pedido, ok: (d: Float32Array[]) => void) {
+    const aqui = (q: { p: Pedido; ok: (d: Float32Array[]) => void }) => { const m = q.p[0] === "musica" ? new Score(q.p[1], q.p[2], q.p[3]) : null, passo = () => { if (!m) q.ok(fabrica(q.p)); else if (m.blank) q.ok([]); else if (m.work(6)) q.ok([m.d]); else this.jobs.push(passo); }; this.jobs.push(passo); this.timer ||= window.setInterval(() => this.jobs.shift()?.(), 40); };
+    if (this.semOficina) return aqui({ p, ok });
+    if (!this.oficina) try {
+      const w = (this.oficina = new Worker(new URL("./fabrica.worker.ts", import.meta.url), { type: "module" }));
+      w.onmessage = (e: MessageEvent<{ id: number; r: Float32Array[] }>) => { const q = this.espera.get(e.data.id); this.espera.delete(e.data.id); if (q && !this.dead) q.ok(e.data.r); if (!this.espera.size) { w.terminate(); if (this.oficina === w) this.oficina = null; } };
+      w.onerror = () => { this.semOficina = true; w.terminate(); this.oficina = null; const L = [...this.espera.values()]; this.espera.clear(); if (!this.dead) L.forEach(aqui); };
+    } catch { this.semOficina = true; return aqui({ p, ok }); }
+    this.espera.set(++this.nPed, { p, ok }); this.oficina.postMessage({ id: this.nPed, p });
+  }
+  private semOficina = false;
   /** Uma gravação só, cortada em falas pelo índice. */
   private async load() {
     const [j, b] = await Promise.all([fetch("/vozes/vozes.json").then((r) => { if (!r.ok) throw r.status; return r.json() as Promise<[string, number, number, number][]>; }), fetch("/vozes/vozes.mp3").then((r) => { if (!r.ok) throw r.status; return r.arrayBuffer(); })]);
@@ -106,5 +118,5 @@ export class Audio {
     const g = c.createGain(), f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1100; f.Q.value = 0.8; g.gain.value = 0.22 / (1 + d / 110); f.connect(g); g.connect(this.bus.get("corneta")!.dry);
     notes.forEach((n, i) => { const o = c.createOscillator(), e = c.createGain(), l = i === notes.length - 1 ? 0.5 : 0.13; o.type = "sawtooth"; o.frequency.value = n; e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(1, t + 0.02); e.gain.setValueAtTime(1, t + l * 0.75); e.gain.linearRampToValueAtTime(0, t + l); o.connect(e); e.connect(f); o.start(t); o.stop(t + l); t += l + 0.015; });
   }
-  stop() { this.dead = true; clearInterval(this.timer); this.jobs.length = 0; this.c?.close(); this.c = null; }
+  stop() { this.dead = true; clearInterval(this.timer); this.jobs.length = 0; this.oficina?.terminate(); this.oficina = null; this.espera.clear(); this.c?.close(); this.c = null; }
 }

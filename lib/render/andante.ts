@@ -4,7 +4,9 @@
 import { J } from "./ragdoll.ts";
 
 export type Altura = (x: number, z: number) => number;
-type V = Float64Array; const { sin, cos, sqrt, min, max, abs, exp, atan2, hypot: hyp } = Math, nv = () => new Float64Array(3);
+/** Módulo de um vetor: `Math.hypot` custa oito vezes mais. */
+const hyp = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
+type V = Float64Array; const { sin, cos, sqrt, min, max, abs, exp, atan2, } = Math, nv = () => new Float64Array(3);
 const TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, PE = 0.055, CANO = 1.3;
 const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v), sua = (u: number) => { u = cl(u, 0, 1); return u * u * (3 - 2 * u); }; export const rampa = (u: number, a: number, b: number) => sua((u - a) / (b - a));
 const def = (o: V, x: number, y: number, z: number) => { o[0] = x; o[1] = y; o[2] = z; return o; }, soma = (o: V, a: V, b: V, k: number) => { const x = a[0] + b[0] * k, y = a[1] + b[1] * k, z = a[2] + b[2] * k; o[0] = x; o[1] = y; o[2] = z; return o; };

@@ -9,6 +9,8 @@ export interface Tronco { hip: V; X: V; Y: V; Z: V; nuca: V; topo: V }
 const N = 28, MAO = 0.046, BR = 0.05, PEITO = 0.12, CABECA = 0.1, LADOS = 20;
 const lim = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v), macio = (a: number, b: number, x: number) => { const u = lim((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 
+/** Módulo de um vetor: `Math.hypot` custa oito vezes mais. */
+const mod = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
 export class Bracos {
   /** Por braço: 0 mão, 3 velocidade, 6 partida, 9 velocidade na partida, 12 alvo anterior, 15 cotovelo, 18 tempo, 19 duração, 20 vivo, 21 altura da curva, 22 velocidade do alvo. */
   private a = new Float32Array(0);
@@ -31,9 +33,9 @@ export class Bracos {
   mover(i: number, k: number, dt: number, g: V, novo: boolean, preso: boolean, ritmo: number, S: V, T: Tronco, P: V): [V, V] {
     const a = this.a, o = (i * 2 + k) * N, sd = k ? 1 : -1; let p: V; this.capsulas(T);
     // o alvo que o braço não alcança vira o ponto mais perto que ele alcança
-    { const x = g[0] - S[0], y = g[1] - S[1], z = g[2] - S[2], d = Math.hypot(x, y, z); if (d > 0.566) { const q = 0.566 / d; g = [S[0] + x * q, S[1] + y * q, S[2] + z * q]; } }
+    { const x = g[0] - S[0], y = g[1] - S[1], z = g[2] - S[2], d = mod(x, y, z); if (d > 0.566) { const q = 0.566 / d; g = [S[0] + x * q, S[1] + y * q, S[2] + z * q]; } }
     if (!a[o + 20]) { a.fill(0, o, o + N); a[o + 20] = a[o + 18] = a[o + 19] = 1; for (let e = 0; e < 3; e++) { a[o + e] = a[o + 12 + e] = g[e]; a[o + 15 + e] = P[e]; } }
-    const pulo = preso ? 0 : Math.hypot(g[0] - a[o + 12] - a[o + 22] * dt, g[1] - a[o + 13] - a[o + 23] * dt, g[2] - a[o + 14] - a[o + 24] * dt), falta = Math.hypot(g[0] - a[o], g[1] - a[o + 1], g[2] - a[o + 2]);
+    const pulo = preso ? 0 : mod(g[0] - a[o + 12] - a[o + 22] * dt, g[1] - a[o + 13] - a[o + 23] * dt, g[2] - a[o + 14] - a[o + 24] * dt), falta = mod(g[0] - a[o], g[1] - a[o + 1], g[2] - a[o + 2]);
     if (dt > 0 && ((novo && falta > 0.04) || pulo > 0.035)) { for (let e = 0; e < 3; e++) { a[o + 6 + e] = a[o + e]; a[o + 9 + e] = lim(a[o + 3 + e], e === 2 ? -0.25 : -1.5, 1.5); } /* sem embalo para trás: o braço não passa por trás do ombro */ a[o + 18] = 0; a[o + 19] = lim(0.42 + falta * 0.95, 0.45, 1.3) * ritmo; a[o + 21] = macio(0.1, 0.5, Math.abs(g[1] - a[o + 1])); }
     if (dt > 0) for (let e = 0; e < 3; e++) a[o + 22 + e] = lim((g[e] - a[o + 12 + e]) / dt, -2, 2);
     a[o + 12] = g[0]; a[o + 13] = g[1]; a[o + 14] = g[2]; const D = a[o + 19], t = (a[o + 18] = Math.min(D, a[o + 18] + dt)), u = t / D;
@@ -50,8 +52,8 @@ export class Bracos {
   }
 
   private cotovelo(o: number, dt: number, sd: number, S: V, H: V, T: Tronco, P: V): V {
-    const a = this.a, v: V = [H[0] - S[0], H[1] - S[1], H[2] - S[2]], D = Math.hypot(v[0], v[1], v[2]) || 1e-5, d = lim(D, 0.03, 0.566), x = (0.0057 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, 0.0841 - x * x)); v[0] /= D; v[1] /= D; v[2] /= D;
-    const plano = (q: V): V => { const c = q[0] * v[0] + q[1] * v[1] + q[2] * v[2], r: V = [q[0] - v[0] * c, q[1] - v[1] * c, q[2] - v[2] * c], l = Math.hypot(r[0], r[1], r[2]); return l > 1e-3 ? [r[0] / l, r[1] / l, r[2] / l] : [0, 0, 0]; };
+    const a = this.a, v: V = [H[0] - S[0], H[1] - S[1], H[2] - S[2]], D = mod(v[0], v[1], v[2]) || 1e-5, d = lim(D, 0.03, 0.566), x = (0.0057 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, 0.0841 - x * x)); v[0] /= D; v[1] /= D; v[2] /= D;
+    const plano = (q: V): V => { const c = q[0] * v[0] + q[1] * v[1] + q[2] * v[2], r: V = [q[0] - v[0] * c, q[1] - v[1] * c, q[2] - v[2] * c], l = mod(r[0], r[1], r[2]); return l > 1e-3 ? [r[0] / l, r[1] / l, r[2] / l] : [0, 0, 0]; };
     const A = plano(P), B: V = [v[1] * A[2] - v[2] * A[1], v[2] * A[0] - v[0] * A[2], v[0] * A[1] - v[1] * A[0]], was = plano([a[o + 15], a[o + 16], a[o + 17]]), w0 = Math.atan2(was[0] * B[0] + was[1] * B[1] + was[2] * B[2], was[0] * A[0] + was[1] * A[1] + was[2] * A[2]);
     const m = OMBRO.mid, C: V = [0, 0, 0]; for (let e = 0; e < 3; e++) C[e] = T.X[e] * m[0] * sd + T.Y[e] * m[1] + T.Z[e] * m[2];
     const E: V = [0, 0, 0], custo = (w: number, teto: number) => { // só soma: passou do melhor, para

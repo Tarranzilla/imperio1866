@@ -51,6 +51,7 @@ type P3 = [number, number, number];
 
 /** O que `Soldiers` empresta aos módulos: nada mais dele é visto de fora. */
 export interface Meios {
+  /** Não apareceu no último quadro desenhado? */ fora?(i: number): boolean;
   readonly S: Sim; readonly pile: Pile; /** O quadro de agora; `Reacoes` o preenche antes de tudo. */ readonly quadro: Quadro;
   /** Altura do chão que se vê. Ponto único: um dia pode ler a malha fina de `Relevo`. */ chao(x: number, z: number): number;
   /** Altura em que alguém se deita: o chão e os corpos por baixo, até 0,32 m. */ apoio(x: number, z: number): number;
