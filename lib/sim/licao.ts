@@ -46,7 +46,7 @@ export class Licao {
       let cheio = false; S.near(x, z, 0.62, (o) => { if (o !== m && o !== r && o.st !== "dead") cheio = true; }); if (!cheio) return [x, z];
     } return null;
   }
-  private frente(r: Soldier) { const c = r.c; return c.trench && r.station >= 0 ? c.trench.face : c.h; }
+  private frente(r: Soldier) { const c = r.c; return c.trench && r.station >= 0 ? this.M.sim.frente(r) : c.h; }
   private abre(m: Soldier, r: Soldier, [x, z]: [number, number]) {
     const t = this.M.sim.t, q = (k: number) => sorte(m.name, t | 0, k); m.cvx = NaN; m.target = null; m.off = { k: "licao", st: "go", x, z, bed: -2, t: 0, f: Math.atan2(r.x - x, r.z - z) };
     this.aulas.push({ m, r, ini: t, t: -1, mira: q(103) < 0.4, ritmo: 0.85 + 0.35 * q(104), x: r.x, z: r.z, f: this.frente(r), fez: 0, deu: false });

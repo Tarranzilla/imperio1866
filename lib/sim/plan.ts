@@ -7,7 +7,7 @@ import type { Company, Side } from "./types.ts";
 // Traçado das obras: o mesmo cálculo serve ao desenho azul e à ordem, para que o prometido seja o cavado.
 export interface Pt { x: number; z: number }
 export interface Seg { c: Company; a: Pt; b: Pt; n: number }
-export interface TrenchPlan { segs: Seg[]; face: number; joins: Pt[]; len: number; cut: boolean; kind: Kind }
+export interface TrenchPlan { segs: Seg[]; face: number; joins: Pt[]; len: number; cut: boolean; kind: Kind; dois: boolean }
 export interface BoxPlan { x: number; z: number; face: number; trench: Trench | null; ok: boolean }
 const GAP = 1.9; // metros por homem, no máximo
 
@@ -37,7 +37,7 @@ export function snapEnd(S: Sim, side: Side, x: number, z: number, r = 5, to: Pt 
 
 /** `hand`: traçado à mão, que obedece ao cursor (engate curto, sem deslocar a obra); `free`: sem engate; `prev`: frente de há pouco, para não ficar virando.
  *  `from`/`to`: linha arrastada. Sem `to`, um traçado de tamanho normal em volta do ponto. */
-export function planTrench(S: Sim, side: Side, cos: Company[], from: Pt, to: Pt | null, flip = false, o: { face?: number; len?: number; kind?: Kind; hand?: boolean; snap?: number; free?: boolean; prev?: number } = {}): TrenchPlan | null {
+export function planTrench(S: Sim, side: Side, cos: Company[], from: Pt, to: Pt | null, flip = false, o: { face?: number; len?: number; kind?: Kind; dois?: boolean; hand?: boolean; snap?: number; free?: boolean; prev?: number } = {}): TrenchPlan | null {
   const kind = o.kind ?? 0, live = cos.filter((c) => c.active > 0 && !c.band && (!kind || c.eng)); if (!live.length) return null;
   const men = live.map((c) => clamp(c.active, 8, 28) * (c.eng ? 1.6 : 1)), all = men.reduce((a, n) => a + n, 0), seek = o.face ?? enemyDir(S, side, from.x, from.z);
   let a: Pt, b: Pt, sa: Snap | null, sb: Snap | null; const snap = (S: Sim, side: Side, x: number, z: number, r: number, to: Pt) => (kind > 1 || o.free ? null : o.hand ? snapEnd(S, side, x, z, o.snap ?? 1.8, to, (o.snap ?? 1.8) + 2) : snapEnd(S, side, x, z, r, to)); // estacas e pontes não engatam
@@ -57,13 +57,13 @@ export function planTrench(S: Sim, side: Side, cos: Company[], from: Pt, to: Pt 
   if (sa?.box) { a = { x: a.x + ux * 1.3, z: a.z + uz * 1.3 }; L -= 1.3; } if (sb?.box) { b = { x: b.x - ux * 1.3, z: b.z - uz * 1.3 }; L -= 1.3; }
   const most = all * GAP * (o.hand ? 2.5 : 1), cut = L > most + 0.1; // comprida demais para estes homens: encurta a ponta solta
   if (cut) { L = most; if (sb && !sa) a = { x: b.x - ux * L, z: b.z - uz * L }; else { b = { x: a.x + ux * L, z: a.z + uz * L }; sb = null; } }
-  // frente: a mesma da vizinha a que se une; sem vizinha, para o lado do inimigo. R inverte.
+  // frente: a mesma da vizinha a que se une; sem vizinha, para o lado do inimigo. R inverte (`flip`) ou faz a barreira dos dois lados (`dois`).
   let face = Math.atan2(uz, -ux); const ref = sa?.t ?? sb?.t, want = ref && Math.abs(Math.cos(ref.face - face)) > 0.35 ? ref.face : seek;
   if (o.prev !== undefined && Math.abs(Math.cos(want - face)) < 0.4 ? Math.cos(o.prev - face) < 0 : Math.cos(want - face) < -0.12) face += Math.PI; if (flip) face += Math.PI; face = Math.atan2(Math.sin(face), Math.cos(face));
   const ord = live.map((c, i) => ({ c, n: men[i], k: (c.cx - a.x) * ux + (c.cz - a.z) * uz })).sort((p, q) => p.k - q.k); let at = 0;
   const segs = ord.map(({ c, n }) => { const l = (L * n) / all, p = { x: a.x + ux * at, z: a.z + uz * at }; at += l; return { c, n: clamp(Math.round(c.eng ? l / 1.5 : Math.max(l / 1.9, Math.min(n, l / 0.9))), 4, 80), a: p, b: { x: a.x + ux * at, z: a.z + uz * at } }; });
   const joins: Pt[] = []; if (sa) joins.push(a); if (sb) joins.push(b); for (const s of segs.slice(1)) joins.push(s.a);
-  return { segs, face, joins, len: L, cut, kind };
+  return { segs, face, joins, len: L, cut, kind, dois: !!o.dois && kind < 2 };
 }
 
 /** A caixa encosta atrás da trincheira mais próxima, ou na ponta dela. */
@@ -72,7 +72,7 @@ export function planBox(S: Sim, side: Side, x: number, z: number): BoxPlan {
   for (const t of T.trenches) {
     if (t.kind || !usable(S, t, side)) continue; const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, L = hypot(dx, dz), ux = dx / L, uz = dz / L, fx = Math.sin(t.face), fz = Math.cos(t.face), k = (x - t.a.x) * ux + (z - t.a.z) * uz;
     const tr = (px: number, pz: number) => { const d = hypot(px - x, pz - z); if (d < bd) { bd = d; r = { x: px, z: pz, face: t.face, trench: t, ok: true }; } };
-    const q = clamp(k, 1, L - 1), back = t.off < 1.3 ? 1.5 : 2.6; tr(t.a.x + ux * q - fx * back, t.a.z + uz * q - fz * back);
+    const q = clamp(k, 1, L - 1), back = t.dois ? 4.1 : t.off < 1.3 ? 1.5 : 2.6; tr(t.a.x + ux * q - fx * back, t.a.z + uz * q - fz * back);
     for (const [e, s] of [[t.a, -1], [t.b, 1]] as const) if (!T.trenches.some((o) => o !== t && T.onTrench(o, e.x, e.z, 1.5))) tr(e.x + ux * s * 1.9, e.z + uz * s * 1.9);
   }
   r.x = clamp(r.x, 4, W - 4); r.z = clamp(r.z, 4, D - 4); const i = T.idx(r.x, r.z), dp = S.supply[side].depot;

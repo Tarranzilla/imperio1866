@@ -44,12 +44,13 @@ export class Homes {
     let h = this.all.get(t); if (h) return h; const r = new Rng(t.id * 977 + 13), mix = (L: Piece[]) => { for (let i = L.length - 1; i > 0; i--) { const j = r.int(i + 1); [L[i], L[j]] = [L[j], L[i]]; } return L; };
     const len = hypot(t.b.x - t.a.x, t.b.z - t.a.z), max = clamp(Math.round(len / 2.6), 3, 10); // o tamanho da vala limita: ajeitada, não atulhada
     const plan = [...mix(["fogueira", "esteira", r.next() < 0.5 ? "bau" : "lenha"]), ...mix(["banco", "poste", "toldo", "alcova"]), ...mix(["mesa", "cadeira", "varal", "barraca", "poste", "esteira"])] as Piece[];
+    if (t.dois) plan.splice(0, plan.length, ...(["esteira", "esteira", "esteira"] as Piece[]).slice(0, Math.max(1, Math.round(len / 9)))); // com barreira nas costas, não há terreiro: só o que cabe no fundo da vala
     h = { t, age: 0, plan: plan.slice(0, max), n: 0, L: [], lit: false, wait: 0, salas: (["dormitorio", "descanso"] as Tipo[]).map((tipo) => ({ tipo, vez: 0, quando: 0, fez: false })) }; this.all.set(t, h); return h;
   }
 
   // ---------- lugares ----------
   /** Ponto do fundo da vala, na altura `u`, onde cabe um homem deitado ao comprido sem encostar no barranco. */
-  private flat(t: Trench, u: number) { const F = this.frame(t), f = Math.atan2(F.ux, F.uz); let b: { x: number; z: number } | null = null, br = 0.2; for (const v of [1.3, 1.1, 0.9]) { const p = F.at(u, v), r = this.rough(p.x, p.z, f); if (r < br - 0.02) { br = r; b = p; } } return b; }
+  private flat(t: Trench, u: number) { const F = this.frame(t), f = Math.atan2(F.ux, F.uz); let b: { x: number; z: number } | null = null, br = 0.2; for (const v of t.dois ? [0, 0.2, -0.2] : [1.3, 1.1, 0.9]) { const p = F.at(u, v), r = this.rough(p.x, p.z, f); if (r < br - 0.02) { br = r; b = p; } } return b; }
   private frame(t: Trench) { const L = hypot(t.b.x - t.a.x, t.b.z - t.a.z) || 1, ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L, bx = -Math.sin(t.face), bz = -Math.cos(t.face); return { L, ux, uz, at: (u: number, v: number) => ({ x: t.a.x + ux * u + bx * v, z: t.a.z + uz * u + bz * v }) }; }
   /** Cabe ali, atrás da vala, um recanto da turma? */
   cabe(t: Trench, x: number, z: number, r: number) { return this.free(t, "bau", x, z, r); }
@@ -179,7 +180,7 @@ export class Homes {
   // ---------- os cômodos ----------
   /** Um segundo de obra nos cômodos desta vala, um de cada vez. Verdadeiro enquanto há o que fazer neles: os móveis soltos esperam. */
   private comodo(c: Company, h: Home): boolean {
-    const S = this.sim, t = h.t; if (h.age < 40 || c.active < 10) { if (!h.salas.some((q) => q.com)) return false; } else h.salas.forEach((q, n) => { // os dois são traçados logo, para um deixar lugar ao outro
+    if (h.t.dois) return false; const S = this.sim, t = h.t; if (h.age < 40 || c.active < 10) { if (!h.salas.some((q) => q.com)) return false; } else h.salas.forEach((q, n) => { // os dois são traçados logo, para um deixar lugar ao outro
       if (q.com || q.vez >= 3 || S.t < q.quando) return; const r = new Rng(t.id * 613 + q.vez * 71 + 5 + n * 3001); q.vez++; q.com = planta(S.ter, t, r, (x, z, d) => this.free(t, "cova", x, z, d), q.tipo); if (!q.com) q.quando = S.t + 150;
     }); for (const q of h.salas) if (q.com && this.sala(c, h, q, q.com)) return true; return false;
   }
@@ -261,7 +262,7 @@ export class Homes {
       const w = clamp((Math.floor(u / 2.2) + k + 0.5) * 2.2, 1.1, F.L - 1.1), p = this.flat(t, w), f = Math.atan2(F.ux, F.uz) + (s.seed < 0.5 ? 0 : Math.PI);
       if (p && !bocas.some((u) => Math.abs(w - u) <= 2.4) && !s.c.men.some((o) => { if (o === s || o.st !== "ok") return false; const X = o.off ? o.off.x : o.x, Z = o.off ? o.off.z : o.z, a = Math.abs((X - p.x) * F.ux + (Z - p.z) * F.uz), b = Math.abs((X - p.x) * F.uz - (Z - p.z) * F.ux); return b < 0.55 && a < (o.off?.k === "dormir" && o.off.h === -1 ? 2 : 1.25); })) return { ...p, f, h: -1 };
     }
-    const back = s.back > 0.7, w = back ? 1.45 : -0.72; let p = F.at(u, w); // senta-se no lugar livre mais perto, ombro a ombro mas não por cima
+    const back = t.dois ? !!s.tras : s.back > 0.7, w = t.dois ? (back ? 1.45 : -1.45) : back ? 1.45 : -0.72; let p = F.at(u, w); // senta-se no lugar livre mais perto, ombro a ombro mas não por cima
     for (let k = 0; k < 24; k++) { const v = clamp(u + ((k + 1) >> 1) * (k & 1 ? 0.65 : -0.65), 0.6, F.L - 0.6), q = F.at(v, w); if (!(back && bocas.some((u) => Math.abs(v - u) < 1.6)) && !s.c.men.some((o) => o !== s && o.st === "ok" && o.off?.k === "dormir" && hypot(o.off.x - q.x, o.off.z - q.z) < 0.6)) { p = q; break; } }
     return { ...p, f: back ? t.face : t.face + Math.PI, h: 0 };
   }

@@ -19,7 +19,7 @@ import { LOD, lod } from "./detail";
 import { Olho, Peca } from "./niveis";
 import { GUN_A, GUN_B, HEAD, J, Pile, Rag } from "./ragdoll";
 import { LEVANTA } from "./levantar.ts";
-import { Reacoes } from "./reacoes.ts";
+import { Reacoes } from "./reacoes.ts"; import { SOBE } from "./carga.ts";
 import type { Queda } from "./chao.ts";
 import type { Afazer, Como, Meios, Onde } from "./reacoes-tipos.ts";
 
@@ -407,7 +407,7 @@ export class Soldiers {
       fase: (i) => this.phase[i] + men[i].seed * 6, pose: (i, t) => { for (let k = 0; k < NP; k++) t[k] = this.q[i * NP + k]; return t; },
       mao: (i, e, p) => { const a = this.pool[uni(men[i])].farm.a, n = (this.li[i] * 2 + e) * 16; for (let k = 0; k < 3; k++) p[k] = a[n + 12 + k] - a[n + 4 + k] * FA; return p; }, livre: (s) => (this.destro(s) ? 1 : 0),
       local: (x, y, z, p) => { const v = this.meu(this.vt.set(x, y, z)); p[0] = v[0]; p[1] = v[1]; p[2] = v[2]; return p; }, mundo: (x, y, z, p) => { const k = SCALE * this.kk; p[0] = this.wx + (x * this.c + z * this.s) * k; p[1] = this.wy + (y + z * this.sf + x * this.ss) * k; p[2] = this.wz + (z * this.c - x * this.s) * k; return p; },
-      visto: (i) => this.vis[i], abrigado: (i) => { const F = this.fica.get(i); return !!F && !!(F.b ?? F.porta); }, noCavalo: (i) => !!this.sobre[i] || men[i].up, levado: (i) => this.re.carga.mexe(i), gesto: (i) => { const A = this.soc, e = i * NS; ge.acorda = A[e + 35]; ge.mao = A[e + 8]; ge.espia = A[e + 43]; ge.ativo = this.ativo[i]; return ge; },
+      visto: (i) => this.vis[i], monte: (i) => this.lift[i], piso: (x, z) => this.piso(x, z), abrigado: (i) => { const F = this.fica.get(i); return !!F && !!(F.b ?? F.porta); }, noCavalo: (i) => !!this.sobre[i] || men[i].up, levado: (i) => this.re.carga.mexe(i), gesto: (i) => { const A = this.soc, e = i * NS; ge.acorda = A[e + 35]; ge.mao = A[e + 8]; ge.espia = A[e + 43]; ge.ativo = this.ativo[i]; return ge; },
       juntas: (s, g) => this.juntas(s, g, true), solta: (i, g) => { this.rag[i] = g; },
       veste: (s, g, eixo) => { this.corpse(s, g, s.gib, true, true, eixo); g.drawn = false; if (this.re.amparo.semArma(s.id)) this.rifle.a.fill(0, s.id * 16, s.id * 16 + 12); const O = this.onde, e = s.id * 5; O[e] = g.p[0]; O[e + 1] = chao(g.p[0], g.p[2]); O[e + 2] = g.p[2]; this.veloz[s.id] = 0; },
       poe: (i, q) => { const a = this.rag[i]; if (a && a !== q.g) this.pile.remove(a.tag); this.rag[i] = q.g; this.caidos.set(i, { g: q.g, q: null, t: 0, sai: -1, l: null, v: 0, f: 0, tempo: 0, p: null, u: 0, dur: 1, joelho: false, lado: 0, rumo: 0, viva: q }); },
@@ -1129,7 +1129,7 @@ export class Soldiers {
       if (!frozen && !still) for (let k = 0; k < NP; k++) q[o + k] += (this.tgt[k] - q[o + k]) * (k > 3 && k < 8 ? (serve && s.v < 0.25 ? Math.min(r, 1 - Math.exp(-dq * 7)) : r) : calma);
       if (!frozen) for (let k = 0; k < (serve ? 2 : 4); k++) this.corpo[i * 4 + k] += ((still ? 0 : this.jeito[k]) - this.corpo[i * 4 + k]) * (1 - Math.exp(-dq * (k < 2 ? 9 : 5))); // o morto parte da pose em que estava
       this.k = this.vis[i] < 0.02 ? 0 : SCALE * (0.94 + s.seed * 0.1);
-      this.c = Math.cos(f + q[o + 19]); this.s = Math.sin(f + q[o + 19]); this.wx = this.lugar[i * 2] = x; this.wz = this.lugar[i * 2 + 1] = z; const cama = this.sala?.(x, z) ?? null; { const g = (this.base[i] = cama === null ? ter.at(x, z) : this.visivel!(x, z) - cama), up = s.lift > 0.05 || s.up ? 0 : Math.min(0.32, Math.max(cama ?? 0, this.pile.over(x, z, g))); this.lift[i] += (up - this.lift[i]) * (1 - Math.exp(-dq * 9)); this.wy = g + s.lift + this.lift[i]; } // quem passa por cima dos corpos sobe neles
+      this.c = Math.cos(f + q[o + 19]); this.s = Math.sin(f + q[o + 19]); this.wx = this.lugar[i * 2] = x; this.wz = this.lugar[i * 2 + 1] = z; const cama = this.sala?.(x, z) ?? null; { const g = (this.base[i] = cama === null ? ter.at(x, z) : this.visivel!(x, z) - cama), up = s.lift > 0.05 || s.up ? 0 : Math.min(0.32, Math.max(cama ?? 0, this.pile.over(x, z, g))); { const d = (up - this.lift[i]) * (1 - Math.exp(-dq * 9)), t = L ? SOBE * dq : 1; this.lift[i] += d > t ? t : d < -t ? -t : d; } this.wy = g + s.lift + this.lift[i]; } // quem passa por cima dos corpos sobe neles
       { const O = this.onde, e = i * 5; O[e] = x; O[e + 1] = this.wy; O[e + 2] = z; O[e + 3] = this.c; O[e + 4] = this.s; this.veloz[i] = s.v; }
       const fx = this.s, fz = this.c, flat = q[o] < 0.35 && Math.abs(q[o + 2]) > 0.75 ? 1 : 0.35, w = 1 - Math.exp(-dq * 6);
       const reto = (cama ?? 0) > 0, a0 = reto ? 0 : ((ter.at(x + fx * 0.8, z + fz * 0.8) - ter.at(x - fx * 0.8, z - fz * 0.8)) / 1.6) * flat, a1 = reto ? 0 : ((ter.at(x + fz * 0.4, z - fx * 0.4) - ter.at(x - fz * 0.4, z + fx * 0.4)) / 0.8) * flat; // na cama, estrado plano

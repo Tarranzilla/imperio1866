@@ -23,7 +23,7 @@ import { SOUND, TUNES, type Tune } from "../sim/band";
 import { RODA } from "../sim/oficios";
 import { BPM } from "./music";
 import { DT, Sim } from "../sim/sim"; import { caido } from "../sim/retirada";
-import { D, HOSPITAL, NC, NW, W, LABOR, WORKS, woodDensity, type Kind, type Trench } from "../sim/terrain";
+import { D, HOSPITAL, NC, NW, W, WORKS, trabalho, woodDensity, type Kind, type Trench } from "../sim/terrain";
 import { clamp } from "../sim/rng";
 import type { Box, Company, FireMode, Form, OrderKind, Side, Soldier } from "../sim/types";
 import { Ground, manchas, noiseTexture } from "./ground";
@@ -68,7 +68,7 @@ const esc = (e: Element, t: string) => { if (e.textContent !== t) e.textContent 
 
 export class Game {
   layers = { cover: false, shots: true, fog: false }; trench: Trench | null = null;
-  box: Box | null = null; placing = false; flip = false; private boxes: Boxes; private ghost: Ghost; private boxEl = new Map<Box, HTMLButtonElement>(); private over = false; private smokeT = 0;
+  box: Box | null = null; placing = false; /** Barreira da obra a traçar: 0 no lado de sempre, 1 no oposto, 2 nos dois. */ lado: 0 | 1 | 2 = 0; private boxes: Boxes; private ghost: Ghost; private boxEl = new Map<Box, HTMLButtonElement>(); private over = false; private smokeT = 0;
   /** Soldado em que o jogador clicou: o quadro mostra quem ele é e o que já passou. */
   man: { s: Soldier; name: number } | null = null; private manEl!: HTMLDivElement; private hoofT = 0;
   gunSel = new Set<Gun>(); gunMove = false; opt: Options = { ...DEFAULTS }; private med = false; private guns: Guns; private flames: Particles; private gibs: Gibs; private wear: Wear; private tracks: Tracks; private soles = new Map<number, number>(); private shake = 0; private flameT = 0; private gunEl = new Map<Gun, HTMLButtonElement>();
@@ -208,7 +208,7 @@ export class Game {
   plan(): TrenchPlan | null {
     if (this.armed !== "entrench" || !this.sel.size) return null; const d = this.drag, L = [...this.sel].filter((c) => this.own(c)), m = this.world(this.mouse.x, this.mouse.y);
     if (!d?.w || !d.moved || !m || d.b === 1) { this.faceWas = undefined; return null; } // sem arrastar não há obra: só o círculo no cursor
-    const q = planTrench(this.sim, this.side, L, d.w, m, this.flip, { kind: this.kind, hand: true, snap: this.snapR, free: this.free, prev: this.faceWas }); this.faceWas = q ? q.face + (this.flip ? Math.PI : 0) : undefined; return q;
+    const q = planTrench(this.sim, this.side, L, d.w, m, this.lado === 1, { kind: this.kind, dois: this.lado === 2, hand: true, snap: this.snapR, free: this.free, prev: this.faceWas }); this.faceWas = q ? q.face + (this.lado === 1 ? Math.PI : 0) : undefined; return q;
   }
   /** Alcance do engate: cresce com a distância da câmera, para ser o mesmo na tela. */
   private get snapR() { return clamp(this.dist * 0.06, 2, 7); }
@@ -229,7 +229,7 @@ export class Game {
   /** Andamento da obra: fração pronta, braços trabalhando e segundos que faltam nesse ritmo. */
   work(t: Trench) {
     const c = this.crew(t), T = this.sim.ter, dug = T.done(t), dig = dug < 0.995, w = c ? c.men.filter((s) => s.st === "ok" && (s.act === "dig" || s.act === "bag")).length : 0;
-    const left = !w ? 0 : t.raze ? (t.st.reduce((a, q) => a + q.p, 0) * LABOR[t.kind]) / (w * 2 * (c!.eng ? 3 : 1)) : dig ? (t.st.reduce((a, q) => a + 1 - q.p, 0) * LABOR[t.kind]) / (w * (c!.eng ? 3 : 1)) : ((1 - t.up) * 30 * (c!.eng ? 8 : c!.n0)) / w; return { c, dig, w, left, p: dig ? dug : t.up };
+    const left = !w ? 0 : t.raze ? (t.st.reduce((a, q) => a + q.p, 0) * trabalho(t)) / (w * 2 * (c!.eng ? 3 : 1)) : dig ? (t.st.reduce((a, q) => a + 1 - q.p, 0) * trabalho(t)) / (w * (c!.eng ? 3 : 1)) : ((1 - t.up) * (t.dois ? 60 : 30) * (c!.eng ? 8 : c!.n0)) / w; return { c, dig, w, left, p: dig ? dug : t.up };
   }
   private trenchAt(x: number, z: number) { for (const r of [1.2, 2, 3, 4]) for (const t of this.sim.ter.trenches) if (this.sim.ter.onTrench(t, x, z, r) && (t.side === this.side || this.crew(t)?.side !== 1 - this.side)) return t; return null; }
   selectMed() { this.trench = null; this.box = null; this.placing = false; this.sel.clear(); this.medSel = true; this.armed = null; this.version++; }
@@ -382,7 +382,7 @@ export class Game {
     if (k === "charge" || k === "hold") for (const c of this.sel) { c.queue = []; this.sim.dropWorks(c); }
     if (k === "charge") { for (const c of this.sel) { const f = this.sim.nearestFoe(c); if (f && Math.hypot(f.cx - c.cx, f.cz - c.cz) < (c.up ? 190 : 110)) { this.sim.order(c, "charge", f.cx, f.cz, { tc: f }); this.did(`${c.name} do ${c.b.short}: carregar à baioneta n${esta(f).charAt(0)} ${f.name} do ${f.b.short}`, f.cx, f.cz); } else this.deny(`${c.name} do ${c.b.short}: nenhum inimigo à vista para carregar`, c.cx, c.cz); } this.version++; return; }
     if (k === "hold") { const L = [...this.sel]; for (const c of L) this.sim.order(c, "hold", c.cx, c.cz, { face: c.cd < 250 ? Math.atan2(c.tx - c.cx, c.tz - c.cz) : c.h }); this.did(`${this.who(L)}: parar e firmar`, L[0].cx, L[0].cz); return; }
-    this.armed = this.armed === k ? null : k; this.flip = false; this.kind = 0; this.placing = false; this.version++;
+    this.armed = this.armed === k ? null : k; this.lado = 0; this.kind = 0; this.placing = false; this.version++;
   }
   /** Próxima formação, a partir da que a primeira companhia escolhida tem agora: a mesma conta para a tecla F e para o botão. */
   giraForma() { const f = [...this.sel].find((c) => c.active > 0)?.form ?? this.form; this.setForm(f === "linha" ? "atiradores" : f === "atiradores" ? "coluna" : "linha"); }
@@ -457,7 +457,7 @@ export class Game {
         const w = this.world(x, y); if (!w) return; const p = planBox(this.sim, this.side, w.x, w.z), b = this.supply.place(p);
         if (!b) this.deny("Aqui não dá para pôr a caixa: água, obstáculo ou outra caixa perto", w.x, w.z); else { this.did("Caixa de munição posta", b.x, b.z); if (!this.supply.alive) this.say("Caixa vazia: crie carregadores para abastecê-la", "own", b.x, b.z, true); if (!ev.shiftKey) this.placing = false; } this.version++; return;
       }
-      if (this.armed === "entrench" && this.sel.size) { if (!plan) this.deny(this.kind && !this.sappers ? "Só engenheiros fazem esta obra" : "Clique e arraste pelo menos 6 m para traçar a obra", this.focus.x, this.focus.z); if (plan) { this.sim.dig(plan); { const a = plan.segs[0].a, b = plan.segs[plan.segs.length - 1].b, L = [...this.sel]; this.did(`${this.who(L)}: ${WORKS[this.kind].toLowerCase()} de ${Math.round(plan.segs.reduce((s, q) => s + Math.hypot(q.b.x - q.a.x, q.b.z - q.a.z), 0))} m`, (a.x + b.x) / 2, (a.z + b.z) / 2); } this.flip = false; this.faceWas = undefined; this.version++; } return; }
+      if (this.armed === "entrench" && this.sel.size) { if (!plan) this.deny(this.kind && !this.sappers ? "Só engenheiros fazem esta obra" : "Clique e arraste pelo menos 6 m para traçar a obra", this.focus.x, this.focus.z); if (plan) { this.sim.dig(plan); { const a = plan.segs[0].a, b = plan.segs[plan.segs.length - 1].b, L = [...this.sel]; this.did(`${this.who(L)}: ${WORKS[this.kind].toLowerCase()}${plan.dois ? " de dois lados," : " de"} ${Math.round(plan.segs.reduce((s, q) => s + Math.hypot(q.b.x - q.a.x, q.b.z - q.a.z), 0))} m`, (a.x + b.x) / 2, (a.z + b.z) / 2); } if (this.lado === 1) this.lado = 0; this.faceWas = undefined; this.version++; } return; }
       if (this.gunSel.size && this.gunAim) { if (d.b === 2) { if (!d.moved) { this.gunAim = false; this.version++; } return; } const e = this.world(x, y); if (d.w && e) { const r = this.reach(d.w, e, d.moved); for (const g of this.gunSel) this.sim.art.cover(g, d.w.x, d.w.z, r); this.did(`Artilharia: bater esta área, ${Math.round(r * 2)} m de largura`, d.w.x, d.w.z); this.gunAim = false; this.version++; } return; }
       if (this.gunSel.size && (d.b === 2 || this.gunMove)) { const w = (this.gunMove ? null : this.mira(d.x, d.y)) ?? d.w; if (w) this.gunOrder(w.x, w.z, w); return; }
       if (d.b === 2 && this.medSel) { if (d.w) { this.sim.med[this.side].setPost(d.w.x, d.w.z); this.did("Corpo de Saúde: posto avançado aqui", d.w.x, d.w.z); } return; }
@@ -483,7 +483,7 @@ export class Game {
       if (k === "o") this.pickGuns(); else if (k === "i") { if (this.gunSel.size) this.gunners(); } else if (this.gunSel.size && (k === "z" || k === "x" || k === "c" || k === "v")) this.gunsDo(k === "v" ? "aim" : k === "z" ? "move" : k === "x" ? "free" : "cease"); else if (k === "escape" && (this.gunMove || this.gunAim || this.prize)) { this.gunMove = this.gunAim = false; this.prize = null; this.version++; } else if (k === "escape" && !this.giving && !this.armed && !this.placing && !this.box && !this.sel.size && !this.medSel && !this.trench && !this.gunSel.size && !this.man) { this.menu = true; this.version++; }
       else if (cmd[k]) this.arm(cmd[k]); else if (k === " ") { ev.preventDefault(); this.paused = !this.paused; this.version++; } else if (k === "escape") { if (this.giving) this.giving = false; else if (this.armed || this.placing) { this.armed = null; this.placing = false; } else { this.box = null; this.sel.clear(); this.medSel = false; this.trench = null; this.man = null; } this.version++; }
       else if (/^Digit[1-3]$/.test(ev.code)) this.pickBat(Number(ev.code[5]) - 1, ev.shiftKey); else if (k === "0" && this.side === 0) this.pickBat(4, ev.shiftKey); else if (k === "4" || k === "0") { this.giving = this.ficha = false; this.sel.clear(); this.medSel = false; this.trench = null; this.box = null; this.placing = false; for (const c of this.sim.cos) if (this.own(c)) this.sel.add(c); this.version++; }
-      else if (k === "p") this.toggle("cover"); else if (k === "t") this.toggle("shots"); else if (k === "j") this.toggle("fog"); else if (k === "5") this.selectMed(); else if (k === "u") this.improve(); else if (k === "r") { if (this.armed === "entrench") { this.flip = !this.flip; this.version++; } else if (this.musicians && ![...this.sel].some((c) => c.cav)) this.setTune(); else this.ride(); } else if (k === "m") this.placeBox(); else if (k === "k") this.recruit(1); else if (k === "l") this.hire(1); else if (k === ".") this.feed(false); else if (k === "6") this.pickBat(3, ev.shiftKey); else if (k === "," && this.side === 0) this.pickBat(5, ev.shiftKey);
+      else if (k === "p") this.toggle("cover"); else if (k === "t") this.toggle("shots"); else if (k === "j") this.toggle("fog"); else if (k === "5") this.selectMed(); else if (k === "u") this.improve(); else if (k === "r") { if (this.armed === "entrench") { if (this.kind < 3) this.lado = ((this.lado + 1) % (this.kind < 2 ? 3 : 2)) as 0 | 1 | 2; this.version++; } else if (this.musicians && ![...this.sel].some((c) => c.cav)) this.setTune(); else this.ride(); } else if (k === "m") this.placeBox(); else if (k === "k") this.recruit(1); else if (k === "l") this.hire(1); else if (k === ".") this.feed(false); else if (k === "6") this.pickBat(3, ev.shiftKey); else if (k === "," && this.side === 0) this.pickBat(5, ev.shiftKey);
       else if (k === "g") this.volley(); else if (k === "y") this.rally(); else if (k === "f") this.giraForma(); else if (k === "+" || k === "=") this.speed = Math.min(4, this.speed * 2); else if (k === "-") this.speed = Math.max(0.5, this.speed / 2);
       if (k === "h" && this.trenches().length) { if (this.trench && this.crew(this.trench)) this.give(); else this.assign(this.trenches()[0], [...this.sel]); } else if (k === "delete" && this.trench) this.raze();
       if (k.startsWith("arrow")) ev.preventDefault();
@@ -629,7 +629,7 @@ export class Game {
   private dust(dt: number) {
     this.dustT -= dt; if (this.dustT > 0) return; this.dustT = 0.12; const S = this.sim;
     for (const s of S.men) if (s.st === "ok" && s.c.trench && (s.act === "dig" || s.act === "bag") && Math.random() < (s.act === "dig" ? 0.16 : 0.03) && this.men.vis[s.id] > 0.4 && Math.hypot(s.x - this.focus.x, s.z - this.focus.z) < 130) {
-      const f = s.c.trench.face, fx = Math.sin(f), fz = Math.cos(f), y = S.ter.at(s.x, s.z) + 0.8; for (let k = 0; k < 4; k++) this.fx.add(S.t + k * 0.03, 2, s.x + fx * 0.5, y, s.z + fz * 0.5, 0.11 + Math.random() * 0.1, 0.75, fx * (1.4 + Math.random()) + (Math.random() - 0.5) * 0.6, 2 + Math.random() * 1.2, fz * (1.4 + Math.random()) + (Math.random() - 0.5) * 0.6); this.fx.add(S.t + 0.35, 5, s.x + fx * 1.6, y, s.z + fz * 1.6, 0.4, 1.4, 0, 0.2, 0);
+      const f = S.frente(s), fx = Math.sin(f), fz = Math.cos(f), y = S.ter.at(s.x, s.z) + 0.8; for (let k = 0; k < 4; k++) this.fx.add(S.t + k * 0.03, 2, s.x + fx * 0.5, y, s.z + fz * 0.5, 0.11 + Math.random() * 0.1, 0.75, fx * (1.4 + Math.random()) + (Math.random() - 0.5) * 0.6, 2 + Math.random() * 1.2, fz * (1.4 + Math.random()) + (Math.random() - 0.5) * 0.6); this.fx.add(S.t + 0.35, 5, s.x + fx * 1.6, y, s.z + fz * 1.6, 0.4, 1.4, 0, 0.2, 0);
     }
   }
   /** Fumaça de cigarro de quem descansa. */
@@ -642,7 +642,7 @@ export class Game {
     for (const o of S.objs) for (let i = 0; i < 56; i++) { const a = (i / 56) * 6.283, x = o.x + Math.cos(a) * 24, z = o.z + Math.sin(a) * 24; M.dot(x, y(x, z), z, 0.2 * k, o.owner === 0 ? BLUE : o.owner === 1 ? RED : PAPER); }
     for (const t of T.trenches) { // traçado da obra e trincheira escolhida
       const sel = this.trench === t, c = this.crew(t); if (!sel && (T.done(t) >= 1 || (c ? c.side : t.side) !== this.side)) continue;
-      const fx = Math.sin(t.face), fz = Math.cos(t.face), n = t.st.length; t.st.forEach((q) => { if (sel) for (const o of [-1.7, 3]) M.dot(q.x + fx * o, y(q.x + fx * o, q.z + fz * o), q.z + fz * o, 0.17 * k, 0xffdf8a); if (q.p < 1) M.dot(q.x + fx * 1.9, y(q.x + fx * 1.9, q.z + fz * 1.9), q.z + fz * 1.9, 0.12 + 0.2 * q.p, q.p > 0.66 ? 0x8fc95a : q.p > 0.05 ? 0xf0ac2e : PAPER); });
+      const fx = Math.sin(t.face), fz = Math.cos(t.face), n = t.st.length; t.st.forEach((q) => { if (sel) for (const o of t.dois ? [-3.7, 3.7] : [-1.7, 3]) M.dot(q.x + fx * o, y(q.x + fx * o, q.z + fz * o), q.z + fz * o, 0.17 * k, 0xffdf8a); if (q.p < 1) for (const o of t.dois ? [-2.6, 2.6] : [1.9]) M.dot(q.x + fx * o, y(q.x + fx * o, q.z + fz * o), q.z + fz * o, 0.12 + 0.2 * q.p, q.p > 0.66 ? 0x8fc95a : q.p > 0.05 ? 0xf0ac2e : PAPER); });
       if (sel) for (const q of [t.st[0], t.st[n - 1]]) M.dot(q.x, y(q.x, q.z), q.z, 0.4 * k, 0xffdf8a);
     }
     if (this.musicians && S.band.c) for (const [r, n, v] of [[SOUND.full, 80, 0.3], [SOUND.end, 130, 0.22]] as const) for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, x = S.band.c.cx + Math.cos(a) * r, z = S.band.c.cz + Math.sin(a) * r; M.dot(x, y(x, z), z, v * k, S.band.playing ? 0xffdf8a : PAPER); } // até onde a música chega

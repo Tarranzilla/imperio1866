@@ -9,9 +9,9 @@ export class Sacos {
   private ter: Terrain; private ver = -1; private cel = new Map<number, number[]>(); constructor(ter: Terrain) { this.ter = ter; }
   private faz() {
     const T = this.ter; this.ver = T.bagVersion; this.cel.clear(); for (const t of T.trenches) {
-      if (t.up <= 0 || t.kind) continue; const { a, b } = t, L = hyp(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, fx = sin(t.face), fz = cos(t.face), n = Math.floor(L / 0.56);
-      for (let i = 0; i < Math.round(n * 3 * t.up); i++) {
-        const row = Math.floor(i / n), k = i % n, r = sin((i + 1) * 91.7 + t.id * 13) * 0.5, d = 0.28 + (k + (row === 2 ? 0.5 : 0)) * 0.56 + r * 0.05, o = t.off + (row === 1 ? 0.34 : row === 2 ? 0.16 : 0) + r * 0.05, x = a.x + ux * d + fx * o, z = a.z + uz * d + fz * o; if (T.dig[T.idx(x, z)] < 0) continue;
+      if (t.up <= 0 || t.kind) continue; const { a, b } = t, L = hyp(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, n = Math.floor(L / 0.56);
+      for (const v of t.dois ? [1, -1] : [1]) for (let i = 0, fx = sin(t.face) * v, fz = cos(t.face) * v; i < Math.round(n * 3 * t.up); i++) {
+        const row = Math.floor(i / n), k = i % n, r = sin((i + (v < 0 ? n * 3 : 0) + 1) * 91.7 + t.id * 13) * 0.5, d = 0.28 + (k + (row === 2 ? 0.5 : 0)) * 0.56 + r * 0.05, o = t.off + (row === 1 ? 0.34 : row === 2 ? 0.16 : 0) + r * 0.05, x = a.x + ux * d + fx * o, z = a.z + uz * d + fz * o; if (T.dig[T.idx(x, z)] < 0) continue;
         const y = T.at(x, z) + (row === 2 ? 0.27 : 0.09); for (let q = Math.floor(z - 0.31); q <= z + 0.31; q++) for (let p = Math.floor(x - 0.31); p <= x + 0.31; p++) { const c = q * 4096 + p, l = this.cel.get(c); if (l) l.push(x, y, z, fz, fx); else this.cel.set(c, [x, y, z, fz, fx]); }
       }
     }
@@ -51,6 +51,8 @@ export class Apoio {
   serve(s: Soldier) { if (!this.quer(s)) return false; const q = this.m.pose(s.id, this.q); return q[0] < 0.35 && abs(q[2]) > 0.75; }
   /** Neste quadro ele não se refaz: segue como estava. */
   espera(i: number) { const F = this.L[i]; if (F) F.d = this.m.quadro.n; }
+  /** Já repousa no chão: não é quem acaba de ser atingido e ainda está caindo. */
+  jaz(i: number) { const F = this.L[i]; return !!F?.feito && F.te < 0; }
   /** Manda nas peças deste homem. */
   mexe(i: number) { return !!this.L[i]?.feito; }
 

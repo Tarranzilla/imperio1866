@@ -65,16 +65,16 @@ export class Cantos {
   // ---------- lugar ----------
   private ponto(t: Trench, u: number, v: number) { const L = hypot(t.b.x - t.a.x, t.b.z - t.a.z); return { x: t.a.x + ((t.b.x - t.a.x) * u) / L + Math.sin(t.face) * v, z: t.a.z + ((t.b.z - t.a.z) * u) / L + Math.cos(t.face) * v }; }
   /** Pé do barranco da frente, onde o fundo ainda é plano; para a prateleira, a altura em que ela se finca. */
-  private frente(t: Trench, u: number, alto: boolean) {
-    const T = this.M.sim.ter, em = (v: number) => { const p = this.ponto(t, u, v); return T.at(p.x, p.z); }; let v = 0;
+  private frente(t: Trench, u: number, alto: boolean, lado = 1) {
+    const T = this.M.sim.ter, D = t.dois ? 0.75 : 0, em = (v: number) => { const p = this.ponto(t, u, (v + D) * lado); return T.at(p.x, p.z); }; let v = 0;
     if (alto) { for (v = 0.75; v < 2 && em(v) - em(v - 0.62) < 0.42; ) v += 0.05; if (v >= 2 || em(v + 0.3) - em(v) < 0.12) return null; } else { for (v = 1.4; v > 0.7 && Math.abs(em(v) - em(0.3)) > 0.14; ) v -= 0.05; if (v <= 0.7) return null; v -= 0.17; }
-    const p = this.ponto(t, u, v); return T.cov[T.idx(p.x, p.z)] < 0.3 ? p : null;
+    const p = this.ponto(t, u, (v + D) * lado); return T.cov[T.idx(p.x, p.z)] < 0.3 ? p : null;
   }
   private vaga(t: Trench, u: number) { return t.st[clamp(Math.floor((u / hypot(t.b.x - t.a.x, t.b.z - t.a.z)) * t.st.length), 0, t.st.length - 1)]; }
   /** Os recantos que esta vala terá: poucos, nunca dois iguais, ora dentro, ora no terreiro. Só uma vala em três ganha prateleira. */
   private plano(t: Trench): Base[] {
-    const q = t.id * 31 + this.M.sal, mix = (L: Base[], c: number) => L.map((b, i) => [sorte(q, i, c), b] as const).sort((a, b) => a[0] - b[0]).map((e) => e[1]), D = mix(["mala", "cesto", "trouxas"], 140), F = mix(["barril", "caixote", "manta", "toco"], 141); if (sorte(q, 1, 142) < 0.33) D[0] = "prateleira";
-    const n = clamp(Math.round(hypot(t.b.x - t.a.x, t.b.z - t.a.z) / 6.5), 2, 5), L: Base[] = []; for (let i = 0; L.length < n; i++) { const b = (i % 2 ? F : D)[i >> 1]; if (b) L.push(b); } return L;
+    const q = t.id * 31 + this.M.sal, mix = (L: Base[], c: number) => L.map((b, i) => [sorte(q, i, c), b] as const).sort((a, b) => a[0] - b[0]).map((e) => e[1]), D = mix(["mala", "cesto", "trouxas"], 140), F = t.dois ? [] : mix(["barril", "caixote", "manta", "toco"], 141); if (sorte(q, 1, 142) < 0.33) D[0] = "prateleira";
+    const n = clamp(Math.round(hypot(t.b.x - t.a.x, t.b.z - t.a.z) / 6.5), 2, 5), L: Base[] = []; if (t.dois) return D.slice(0, n); for (let i = 0; L.length < n; i++) { const b = (i % 2 ? F : D)[i >> 1]; if (b) L.push(b); } return L;
   }
   /** O próximo recanto a fazer nesta vala, e onde. O oratório só aparece depois que a companhia perde alguém. */
   private novo(c: Company): Canto | null {
@@ -82,9 +82,9 @@ export class Cantos {
     const luto = c.men.some((m) => m.st === "ok" && this.porQuem(m)), terreiro = h.age > 420 || h.salas.every((e) => e.com || e.vez >= 3), falta = [...(luto ? (["oratorio"] as Base[]) : []), ...this.plano(t)].filter((b) => !tem.some((k) => k.base === b) && (DENTRO.has(b) || terreiro)); if (!falta.length) return null;
     const L = hypot(t.b.x - t.a.x, t.b.z - t.a.z);
     for (const base of falta) for (let i = 0; i < 14; i++) {
-      const r = (n: number) => sorte(q + tem.length * 17 + (S.t | 0), i, n), u = 1.2 + (L - 2.4) * r(143), dentro = DENTRO.has(base); if (tem.some((k) => Math.abs(k.u - u) < (DENTRO.has(k.base) === dentro ? 3 : 1.4)) || this.vaga(t, u).p < 0.95) continue;
-      const p = dentro ? this.frente(t, u, base === "prateleira") : this.ponto(t, u, -2.8 - 1.7 * r(144)); if (!p || S.art.guns.some((g) => hypot(g.x - p.x, g.z - p.z) < 2.8) || (dentro ? h.L.some((o) => o.k !== "toldo" && !o.com && hypot(o.x - p.x, o.z - p.z) < o.r * 0.6 + 0.5) : !S.homes.cabe(t, p.x, p.z, 0.8) || T.dig[T.idx(p.x, p.z)] < -0.3)) continue;
-      return { id: this.ids++, t, u, ...p, f: t.face + (r(145) - 0.5) * (dentro ? 0.25 : base === "manta" ? 0.8 : 5), side: c.side, base, p: 0, L: [], quando: S.t, acesa: 0 };
+      const r = (n: number) => sorte(q + tem.length * 17 + (S.t | 0), i, n), u = 1.2 + (L - 2.4) * r(143), dentro = DENTRO.has(base), lado = t.dois && r(146) < 0.5 ? -1 : 1; if (tem.some((k) => Math.abs(k.u - u) < (DENTRO.has(k.base) === dentro ? 3 : 1.4)) || this.vaga(t, u).p < 0.95) continue;
+      const p = dentro ? this.frente(t, u, base === "prateleira", lado) : this.ponto(t, u, -2.8 - 1.7 * r(144)); if (!p || S.art.guns.some((g) => hypot(g.x - p.x, g.z - p.z) < 2.8) || (dentro ? h.L.some((o) => o.k !== "toldo" && !o.com && hypot(o.x - p.x, o.z - p.z) < o.r * 0.6 + 0.5) : !S.homes.cabe(t, p.x, p.z, 0.8) || T.dig[T.idx(p.x, p.z)] < -0.3)) continue;
+      return { id: this.ids++, t, u, ...p, f: t.face + (lado < 0 ? Math.PI : 0) + (r(145) - 0.5) * (dentro ? 0.25 : base === "manta" ? 0.8 : 5), side: c.side, base, p: 0, L: [], quando: S.t, acesa: 0 };
     }
     this.quebrou.set(t, S.t + 40); return null;
   }

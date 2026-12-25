@@ -10,7 +10,7 @@ import type { Cargas } from "./reacoes-tipos.ts"; import { caido } from "../sim/
 /** Peças de cada obra de engenharia, vaga por vaga: crescem conforme o trabalho. */
 function pieces(t: Trench, fn: (x: number, z: number, lat: number, dep: number, p: number, i: number) => void) {
   const L = Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L, fx = Math.sin(t.face), fz = Math.cos(t.face), step = t.kind === 1 ? 0.82 : t.kind === 2 ? 0.62 : 0.36, n = Math.floor(L / step);
-  for (let k = 0; k < n; k++) for (const row of t.kind === 2 ? [0.6, 1.7] : [t.kind === 1 ? 1.05 : 0]) { const d = (k + (row > 1.5 ? 0.9 : 0.5)) * step; if (d < L) fn(t.a.x + ux * d + fx * row, t.a.z + uz * d + fz * row, d, row, t.st[Math.min(t.st.length - 1, Math.floor((d / L) * t.st.length))].p, k * 2 + (row > 1.5 ? 1 : 0)); }
+  for (let k = 0; k < n; k++) for (const [j, row] of (t.kind === 2 ? [0.6, 1.7] : t.kind === 1 ? (t.dois ? [1.8, -1.8] : [1.05]) : [0]).entries()) { const d = (k + (j && !t.dois ? 0.9 : 0.5)) * step; if (d < L) fn(t.a.x + ux * d + fx * row, t.a.z + uz * d + fz * row, d, row, t.st[Math.min(t.st.length - 1, Math.floor((d / L) * t.st.length))].p, k * 2 + j); }
 }
 /** Barricadas de gabiões, estacas e pontes de tábuas. */
 export class Works {
@@ -130,9 +130,9 @@ export class Bags {
   update() {
     const T = this.ter; if (this.ver === T.bagVersion) return; this.ver = T.bagVersion; let n = 0; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
     for (const t of T.trenches) {
-      if (t.up <= 0 || t.kind) continue; const { a, b } = t, L = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, fx = Math.sin(t.face), fz = Math.cos(t.face), N = Math.floor(L / 0.56), all = N * 3;
-      for (let i = 0; i < Math.round(all * t.up) && n < 9000; i++) {
-        const row = Math.floor(i / N), k = i % N, r = Math.sin((i + 1) * 91.7 + t.id * 13) * 0.5, d = 0.28 + (k + (row === 2 ? 0.5 : 0)) * 0.56 + r * 0.05, o = t.off + (row === 1 ? 0.34 : row === 2 ? 0.16 : 0) + r * 0.05, x = a.x + ux * d + fx * o, z = a.z + uz * d + fz * o;
+      if (t.up <= 0 || t.kind) continue; const { a, b } = t, L = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, N = Math.floor(L / 0.56), all = N * 3;
+      for (const v of t.dois ? [1, -1] : [1]) for (let i = 0, fx = Math.sin(t.face) * v, fz = Math.cos(t.face) * v; i < Math.round(all * t.up) && n < 9000; i++) {
+        const row = Math.floor(i / N), k = i % N, r = Math.sin((i + (v < 0 ? all : 0) + 1) * 91.7 + t.id * 13) * 0.5, d = 0.28 + (k + (row === 2 ? 0.5 : 0)) * 0.56 + r * 0.05, o = t.off + (row === 1 ? 0.34 : row === 2 ? 0.16 : 0) + r * 0.05, x = a.x + ux * d + fx * o, z = a.z + uz * d + fz * o;
         if (T.dig[T.idx(x, z)] < 0) continue; // ali passa outra vala
         e.set(r * 0.12, t.face + r * 0.22, r * 0.1); this.im.setMatrixAt(n++, m.compose(p.set(x, T.at(x, z) + (row === 2 ? 0.27 : 0.09), z), q.setFromEuler(e), s.setScalar(1 + r * 0.12)));
       }
@@ -192,18 +192,18 @@ export class Ghost {
   }
   private tri(c: number[], ...v: number[][]) { for (const q of v) { this.pos.push(q[0], q[1], q[2]); this.col.push(c[0], c[1], c[2]); } }
   private at(x: number, z: number, h: number) { return [x, Math.max(0, this.ter.at(x, z)) + h, z]; }
-  private seg(a: { x: number; z: number }, b: { x: number; z: number }, face: number, pale: boolean, kind: Kind = 0) {
+  private seg(a: { x: number; z: number }, b: { x: number; z: number }, face: number, pale: boolean, kind: Kind = 0, dois = false) {
     if (kind) {
       const c = pale ? [0.16, 0.42, 0.85] : [0.05, 0.32, 0.95], hi = pale ? [0.45, 0.72, 1] : [0.5, 0.8, 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, fx = Math.sin(face), fz = Math.cos(face), v = (d: number, f: number, h: number) => this.at(a.x + ux * d + fx * f, a.z + uz * d + fz * f, h), quad = (q: number[], A: number[], B: number[], C: number[], D: number[]) => this.tri(q, A, B, C, A, C, D);
-      const lo = kind === 3 ? -1.8 : 0.4, up = kind === 3 ? 1.8 : kind === 1 ? 1.7 : 2.3; for (let d = 0; d < L; d += 1) { const e = Math.min(L, d + 1); quad(c, v(d, lo, 0.1), v(e, lo, 0.1), v(e, up, 0.1), v(d, up, 0.1)); if (kind === 1) { quad(hi, v(d + 0.06, 1.4, 0.95), v(e - 0.06, 1.4, 0.95), v(e - 0.06, 0.7, 0.95), v(d + 0.06, 0.7, 0.95)); quad([0.3, 0.6, 1], v(d + 0.06, 0.7, 0.1), v(e - 0.06, 0.7, 0.1), v(e - 0.06, 0.7, 0.95), v(d + 0.06, 0.7, 0.95)); } else if (kind === 2) this.tri(hi, v(d + 0.3, 0.7, 0.1), v(d + 0.6, 0.7, 0.1), v(d + 0.45, 1.9, 1.1)); else quad(hi, v(d + 0.1, -1.7, 0.45), v(d + 0.5, -1.7, 0.45), v(d + 0.5, 1.7, 0.45), v(d + 0.1, 1.7, 0.45)); }
-      if (!pale && kind !== 3) this.arrows(a, L, ux, uz, fx, fz); return;
+      const lo = kind === 3 ? -1.8 : 0.4, up = kind === 3 ? 1.8 : kind === 1 ? 1.7 : 2.3; for (let d = 0; d < L; d += 1) { const e = Math.min(L, d + 1), m = dois ? 2.45 : 0; quad(c, v(d, dois ? -m : lo, 0.1), v(e, dois ? -m : lo, 0.1), v(e, m || up, 0.1), v(d, m || up, 0.1)); if (kind === 1) for (const [p, g] of dois ? [[1.45, 2.15], [-1.45, -2.15]] : [[0.7, 1.4]]) { quad(hi, v(d + 0.06, g, 0.95), v(e - 0.06, g, 0.95), v(e - 0.06, p, 0.95), v(d + 0.06, p, 0.95)); quad([0.3, 0.6, 1], v(d + 0.06, p, 0.1), v(e - 0.06, p, 0.1), v(e - 0.06, p, 0.95), v(d + 0.06, p, 0.95)); } else if (kind === 2) this.tri(hi, v(d + 0.3, 0.7, 0.1), v(d + 0.6, 0.7, 0.1), v(d + 0.45, 1.9, 1.1)); else quad(hi, v(d + 0.1, -1.7, 0.45), v(d + 0.5, -1.7, 0.45), v(d + 0.5, 1.7, 0.45), v(d + 0.1, 1.7, 0.45)); }
+      if (!pale && kind !== 3) for (const s of dois ? [1, -1] : [1]) this.arrows(a, L, ux, uz, fx * s, fz * s); return;
     }
-    const L = Math.hypot(b.x - a.x, b.z - a.z), N = Math.max(2, Math.ceil(L)), fx = Math.sin(face), fz = Math.cos(face), P: [number, number, number[]][] = pale ? [[-1.8, 0.1, []], [1.15, 0.1, [0.16, 0.42, 0.85]], [1.5, 0.45, [0.3, 0.6, 1]], [2.2, 0.45, [0.45, 0.72, 1]], [2.7, 0.1, [0.3, 0.6, 1]]] : [[-2, 0.1, []], [-1.8, 0.1, [0.75, 0.9, 1]], [1.15, 0.1, [0.05, 0.32, 0.95]], [1.5, 0.55, [0.25, 0.6, 1]], [2.2, 0.55, [0.5, 0.8, 1]], [2.7, 0.1, [0.25, 0.6, 1]]];
+    const L = Math.hypot(b.x - a.x, b.z - a.z), N = Math.max(2, Math.ceil(L)), fx = Math.sin(face), fz = Math.cos(face), A1 = [0.3, 0.6, 1], A2 = pale ? [0.45, 0.72, 1] : [0.5, 0.8, 1], h = pale ? 0.45 : 0.55, P: [number, number, number[]][] = dois ? [[-3.4, 0.1, []], [-2.9, h, A1], [-2.25, h, A2], [-1.9, 0.1, A1], [1.9, 0.1, pale ? [0.16, 0.42, 0.85] : [0.05, 0.32, 0.95]], [2.25, h, A1], [2.9, h, A2], [3.4, 0.1, A1]] : pale ? [[-1.8, 0.1, []], [1.15, 0.1, [0.16, 0.42, 0.85]], [1.5, 0.45, [0.3, 0.6, 1]], [2.2, 0.45, [0.45, 0.72, 1]], [2.7, 0.1, [0.3, 0.6, 1]]] : [[-2, 0.1, []], [-1.8, 0.1, [0.75, 0.9, 1]], [1.15, 0.1, [0.05, 0.32, 0.95]], [1.5, 0.55, [0.25, 0.6, 1]], [2.2, 0.55, [0.5, 0.8, 1]], [2.7, 0.1, [0.25, 0.6, 1]]];
     for (let i = 0; i < N; i++) for (let k = 1; k < P.length; k++) {
       const v = (q: number, j: number) => { const x = a.x + (b.x - a.x) * q + fx * P[j][0], z = a.z + (b.z - a.z) * q + fz * P[j][0]; return this.at(x, z, P[j][1]); }, A = v(i / N, k - 1), B = v((i + 1) / N, k - 1), C = v((i + 1) / N, k), E = v(i / N, k); this.tri(P[k][2], A, B, C, A, C, E);
     }
     for (const e of [a, b]) this.disc(e.x, e.z, 1.15, pale ? [0.16, 0.42, 0.85] : [0.05, 0.32, 0.95], 0.11); // ponta redonda, como a vala
-    if (pale) return; const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L; this.arrows(a, L, ux, uz, fx, fz);
+    if (pale) return; const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L; for (const s of dois ? [1, -1] : [1]) this.arrows(a, L, ux, uz, fx * s, fz * s);
   }
   private arrows(a: { x: number; z: number }, L: number, ux: number, uz: number, fx: number, fz: number) { // setas: para onde a obra olha
     const n = Math.max(1, Math.round(L / 8));
@@ -213,9 +213,9 @@ export class Ghost {
   private cube(b: BoxPlan) { const c = b.ok ? [0.3, 0.65, 1] : [1, 0.3, 0.2], C = Math.cos(b.face), S = Math.sin(b.face), y = this.ter.at(b.x, b.z), v = (i: number) => { const lx = i & 1 ? 0.56 : -0.56, ly = i & 2 ? 0.95 : 0.02, lz = i & 4 ? 0.34 : -0.34; return [b.x + lx * C + lz * S, y + ly, b.z - lx * S + lz * C]; }; for (const [p, q, r, s] of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5], [2, 3, 7, 6]]) this.tri(c, v(p), v(q), v(r), v(p), v(r), v(s)); this.disc(b.x, b.z, 1.5, c, 0.12); }
   update(plan: TrenchPlan | null, box: BoxPlan | null, side: Side, dots: { x: number; z: number; on: boolean }[] = [], size = 1.15) {
     const wait = this.ter.trenches.filter((t) => t.side === side && (t.up === 0 || t.kind > 0) && t.st.every((q) => q.p < 0.08)); // ordenadas, ainda por cavar
-    const r = (v: number) => Math.round(v * 5), key = [plan && plan.segs.map((s) => [r(s.a.x), r(s.a.z), r(s.b.x), r(s.b.z)]), plan && r(plan.face), plan?.kind, box && [r(box.x), r(box.z), box.ok, r(box.face)], wait.map((t) => t.id), dots.map((q) => [Math.round(q.x * 20), Math.round(q.z * 20), q.on]), r(size)].join(); if (key === this.key) return; this.key = key;
-    this.pos = []; this.col = []; for (const t of wait) this.seg(t.a, t.b, t.face, true, t.kind);
-    if (plan) { for (const s of plan.segs) this.seg(s.a, s.b, plan.face, false, plan.kind); for (const s of plan.segs.slice(1)) this.disc(s.a.x, s.a.z, 0.5, [0.8, 0.92, 1], 0.2); }
+    const r = (v: number) => Math.round(v * 5), key = [plan && plan.segs.map((s) => [r(s.a.x), r(s.a.z), r(s.b.x), r(s.b.z)]), plan && r(plan.face), plan?.kind, plan?.dois, box && [r(box.x), r(box.z), box.ok, r(box.face)], wait.map((t) => t.id), dots.map((q) => [Math.round(q.x * 20), Math.round(q.z * 20), q.on]), r(size)].join(); if (key === this.key) return; this.key = key;
+    this.pos = []; this.col = []; for (const t of wait) this.seg(t.a, t.b, t.face, true, t.kind, t.dois);
+    if (plan) { for (const s of plan.segs) this.seg(s.a, s.b, plan.face, false, plan.kind, plan.dois); for (const s of plan.segs.slice(1)) this.disc(s.a.x, s.a.z, 0.5, [0.8, 0.92, 1], 0.2); }
     for (const q of dots) { if (q.on) this.disc(q.x, q.z, size * 1.5, [1, 0.86, 0.36], 0.22); this.disc(q.x, q.z, size, [0.1, 0.42, 1], 0.28); } // aro amarelo: engatado
     if (box) this.cube(box);
     this.geo.dispose(); this.geo.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3)); this.geo.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3)); this.group.visible = this.pos.length > 0;

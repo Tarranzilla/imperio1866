@@ -17,7 +17,7 @@ export interface Soldier {
   id: number; side: Side; c: Company; sec: 0 | 1; rank: 0 | 1 | 2; // 1 oficial, 2 porta-bandeira
   x: number; z: number; px: number; pz: number; face: number; pface: number; v: number;
   st: State; act: Act; pose: 0 | 1 | 2; hp: number; load: number; sup: number; mor: number; fat: number;
-  skill: number; brave: number; ox: number; oz: number; home: number; station: number; at: number; back: number; // lugar na vala pronta: metros desde a ponta e distância para trás (reserva)
+  skill: number; brave: number; ox: number; oz: number; home: number; station: number; at: number; back: number; tras?: boolean; // lugar na vala pronta: metros desde a ponta e distância para trás (reserva); numa de dois lados, guarda as costas
  
   gx: number; gz: number; pace: number; cvx: number; cvz: number; coverT: number;
   thinkT: number; aimT: number; meleeT: number; workT: number; bleed: number;
@@ -70,6 +70,7 @@ export interface Company {
   cx: number; cz: number; active: number; routing: number; sup: number; loaded: number;
   cd: number; tx: number; tz: number; threats: { x: number; z: number }[]; flank: number; ratio: number; eSup: number; officer: boolean;
   status: string; orderT: number; route: Route | null; used: number[]; trail: { x: number; z: number }[]; tail: number; resume: (Order & { role: Role; form: Form }) | null;
+  fatia?: number; fatiaT?: number; // vala de dois lados: parte da companhia que guarda as costas, e quando se decidiu
   dug: boolean; // lugares da vala pronta já repartidos
   eng: boolean; // engenheiros: atiram pouco, constroem depressa
   cav: boolean; up: boolean; from: { x: number; z: number }; // cavalaria; com ordem de estar montada; de onde partiu a carga

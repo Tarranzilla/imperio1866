@@ -64,7 +64,7 @@ export interface Meios {
   /** A mão que não puxa o gatilho: 1 em quem anda armado (a que segura o cano), 0 nos outros. */ livre(s: Soldier): 0 | 1;
   /** Do mundo para as medidas da pose, e de volta. Só valem para o homem que está sendo desenhado: dentro de `depois`, `soma` e `pes`. */ local(x: number, y: number, z: number, o: P3): P3; mundo(x: number, y: number, z: number, o: P3): P3;
 
-  /** Quanto se vê dele, de 0 a 1. */ visto(i: number): number;
+  /** Quanto está mais alto por pisar, ou jazer, em cima de um corpo caído. */ monte(i: number): number; /** O chão sobre o qual `Soldiers` o põe: num cômodo cavado e à beira dele, o que se vê; no resto, o da simulação. */ piso(x: number, z: number): number; /** Quanto se vê dele, de 0 a 1. */ visto(i: number): number;
   /** Debaixo de lona, ou na porta dela. */ abrigado(i: number): boolean;
   /** Montado, no jogo ou no desenho. */ noCavalo(i: number): boolean; /** `Carga` manda no lugar dele: não cambaleia nem cai por outra conta. */ levado(i: number): boolean;
   /** O objeto é reaproveitado. */ gesto(i: number): Afazer;

@@ -38,7 +38,7 @@ Estratégia em tempo real com soldados autônomos. Next.js + Three.js, sem servi
   - cavalos: `cavalo.ts` (pontos e ossos), `andar.ts` (passo, trote, meio-galope e galope), `tombo.ts` (queda), `tropilha.ts` (desenho e pelagens), `cavalo-reserva.ts` (a malha de longe dentro do código), `horses.ts` (junta tudo)
   - `fisica.ts`: pontos, varas, juntas e colisão, para qualquer corpo
   - canhões: O escolhe; X à vontade, C cessa, Z move, V marca a área de tiro, I recruta serventes; botão direito marca o alvo. Esc sem nada escolhido abre o menu
-  - camadas em jogo: P proteção, T trajetórias, J névoa de guerra; 5 seleciona o Corpo de Saúde; U reforça a trincheira; V traça uma nova e R inverte a frente; M põe caixa de munição; K cria carregador, L entregador e ponto o rancheiro; 6 seleciona os engenheiros; 0 a cavalaria e R apeia ou monta; vírgula a banda e R troca o toque; Y reagrupa; Shift com o botão direito põe a ordem na fila; Alt+7, 8 ou 9 guarda um grupo; com uma obra escolhida, H entrega a uma companhia e Del desmancha
+  - camadas em jogo: P proteção, T trajetórias, J névoa de guerra; 5 seleciona o Corpo de Saúde; U reforça a trincheira; V traça uma nova e R alterna a barreira: um lado, o outro, os dois; M põe caixa de munição; K cria carregador, L entregador e ponto o rancheiro; 6 seleciona os engenheiros; 0 a cavalaria e R apeia ou monta; vírgula a banda e R troca o toque; Y reagrupa; Shift com o botão direito põe a ordem na fila; Alt+7, 8 ou 9 guarda um grupo; com uma obra escolhida, H entrega a uma companhia e Del desmancha
 - `lib/settings.ts`: opções do menu e faixas de som (`TRACKS`), guardadas no navegador
 - `lib/names.ts`: nome e história de cada soldado
 - `components/App.tsx`: interface

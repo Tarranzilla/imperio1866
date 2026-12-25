@@ -19,7 +19,7 @@ export const ORDERS: { k: OrderKind; key: string; name: string; tip: string }[] 
   { k: "move", key: "Z", name: "Marchar", tip: "Clique no destino. Arraste para definir frente e largura da linha." },
   { k: "attack", key: "X", name: "Atacar", tip: "O batalhão reparte as companhias: duas fixam, uma flanqueia, uma fica em reserva." },
   { k: "hold", key: "C", name: "Firmar", tip: "Para onde está e aproveita a cobertura do terreno." },
-  { k: "entrench", key: "V", name: "Entrincheirar", tip: "Clique e arraste. Trace quantas quiser: a tropa cava na ordem. Aro amarelo: engatado. R inverte a frente. Botão direito termina." },
+  { k: "entrench", key: "V", name: "Entrincheirar", tip: "Clique e arraste. Trace quantas quiser: a tropa cava na ordem. Aro amarelo: engatado. R muda a barreira de lado, ou a põe dos dois lados. Botão direito termina." },
   { k: "charge", key: "B", name: "Baioneta", tip: "Carga sobre a companhia inimiga mais próxima à vista." },
   { k: "retreat", key: "N", name: "Recuar", tip: "Clique no ponto de retirada." },
 ];
@@ -62,11 +62,12 @@ export function Desempenho({ g }: { g: Game }) {
   return <dl className="medidor vidro"><div title="Quadros por segundo no último segundo"><dt>FPS</dt><dd data-ruim={m.fps > 0 && m.fps < 30}>{m.fps || "…"}</dd></div><div title={`O quadro mais demorado dos últimos 3 segundos. No processador, em média: batalha ${m.batalha.toFixed(1)} ms, desenho ${m.desenho.toFixed(1)} ms`}><dt>Pior quadro</dt><dd>{m.pior} ms</dd></div><div title={m.memoria === null ? "Este navegador não informa a memória da página. O Chrome e o Edge informam." : "Memória do computador usada pelo jogo"}><dt>Memória</dt><dd>{!m.fps ? "…" : m.memoria === null ? "sem dado" : mb(m.memoria)}</dd></div><div title="Calculada pelas malhas, texturas e telas do jogo"><dt>Vídeo, cerca de</dt><dd>{m.video ? mb(m.video) : "…"}</dd></div></dl>;
 }
 
+const BARREIRA = ["no lado de sempre", "no lado oposto", "dos dois lados"], R_FAZ = ["passa para o lado oposto", "faz dos dois lados", "volta ao lado de sempre"];
 /** Recados sobre o que o jogador está fazendo agora: pausa, mira de uma ordem, obra a entregar. */
 export function Dica({ g }: { g: Game }) {
   const S = g.sim; return (<>
     {g.paused && S.winner < 0 && <p>Em pausa. As ordens dadas agora começam quando você continuar.</p>}
-    {g.armed && <p>{g.armed === "entrench" && g.kind ? `${WORKS[g.kind]}: arraste o traçado.${g.kind < 3 ? " R inverte a frente." : " Vá de uma margem à outra."}` : ORDERS.find((o) => o.k === g.armed)?.tip}{g.armed === "entrench" && g.kind < 2 ? " Shift traça sem engatar." : ""} <kbd>Esc</kbd> cancela.</p>}
+    {g.armed && <p>{g.armed === "entrench" && g.kind ? `${WORKS[g.kind]}: arraste o traçado.${g.kind < 3 ? "" : " Vá de uma margem à outra."}` : g.armed === "entrench" ? "Trincheira: clique e arraste. Trace quantas quiser." : ORDERS.find((o) => o.k === g.armed)?.tip}{g.armed === "entrench" && g.kind < 3 && <> Barreira <b>{BARREIRA[g.lado]}</b>; <kbd>R</kbd> {g.kind === 2 && g.lado ? R_FAZ[2] : R_FAZ[g.lado]}.</>}{g.armed === "entrench" && g.kind < 2 ? " Shift traça sem engatar." : ""} <kbd>Esc</kbd> cancela.</p>}
     {g.giving && <p>Clique na companhia que vai assumir esta obra, no campo ou na faixa de baixo. <kbd>Esc</kbd> cancela.</p>}
     {g.placing && <p>Clique onde quer a caixa. Perto de uma trincheira, ela encosta sozinha. Shift põe várias. <kbd>Esc</kbd> cancela.</p>}
     {g.gunAim && <p>Clique no centro da área, ou arraste para escolher o tamanho. <kbd>Esc</kbd> cancela.</p>}
@@ -165,7 +166,7 @@ function Troop({ g, click, L }: P & { L: Company[] }) {
       <div className="extra">
         {/* com tropas misturadas, os botões de cada arma ficam em Detalhes; as teclas valem sempre */}
         {g.sappers && (g.mais || L.every((c) => c.eng)) && BUILD.map(([k, t]) => <button key={k} data-on={g.armed === "entrench" && g.kind === k} title={t} onClick={click(() => g.build(k))}>{WORKS[k]}</button>)}
-        {trs.length > 0 && trs.some((t) => t.up < 1) && <button data-on={trs.some((t) => t.want)} title="Sacos de areia no parapeito. 30 s com a companhia inteira, 1 min com metade dos homens." onClick={click(() => g.improve())}>{trs.some((t) => t.want) ? "Parar os sacos de areia" : "Pôr sacos de areia"} <kbd>U</kbd></button>}
+        {trs.length > 0 && trs.some((t) => t.up < 1) && <button data-on={trs.some((t) => t.want)} title={`Sacos de areia ${trs.some((t) => t.dois && t.up < 1) ? "nos dois parapeitos. 1 min com a companhia inteira, 2 min" : "no parapeito. 30 s com a companhia inteira, 1 min"} com metade dos homens.`} onClick={click(() => g.improve())}>{trs.some((t) => t.want) ? "Parar os sacos de areia" : "Pôr sacos de areia"} <kbd>U</kbd></button>}
         {riders.length > 0 && (g.mais || riders.length === L.length) && <button title={up ? "Deixam os cavalos e combatem a pé, com a clavina" : "Cada um volta ao seu cavalo"} onClick={click(() => g.ride())}>{up ? "Apear" : "Montar"} <kbd>R</kbd></button>}
         {(near > 0 || call || g.mais) && <button data-on={call} title="O capitão fica de pé e chama por 18 segundos quem foge por perto, até de outras companhias. Não dá com inimigo a menos de 35 m." onClick={click(() => g.rally())}>{call ? "Reagrupando…" : near ? `Reagrupar ${near}` : "Reagrupar"} <kbd>Y</kbd></button>}
         {L.some((c) => c.band) && (g.mais || band) && <>{(Object.keys(TUNES) as Tune[]).map((k) => <button key={k} data-on={S.band.on && S.band.tune === k} title={TIPS[k]} onClick={click(() => g.setTune(k))}>{TUNES[k].name}</button>)}<button data-on={!S.band.on} onClick={click(() => g.setTune(null))}>Calar</button></>}
@@ -256,11 +257,11 @@ function Caixa({ g, click }: P) {
 function Obra({ g, click }: P) {
   const S = g.sim, tr = g.trench!, job = g.work(tr), fazendo = job.dig || tr.raze, done = S.ter.done(tr);
   return (
-    <Barra rotulo="Obra" titulo={tr.kind ? WORKS[tr.kind] : tr.up >= 1 ? "Trincheira reforçada" : "Trincheira"} sub={tr.raze ? `Sendo desmanchada, resta ${Math.ceil(done * 100)}%` : job.dig ? `${tr.kind ? "Pronta" : "Cavada"} ${Math.floor(job.p * 100)}%` : tr.kind ? "Pronta" : tr.up >= 1 ? "Com sacos de areia" : tr.up > 0 ? `Sacos de areia: ${Math.floor(tr.up * 100)}%` : "Parapeito só de terra"}>
+    <Barra rotulo="Obra" titulo={`${tr.kind ? WORKS[tr.kind] : tr.up >= 1 ? "Trincheira reforçada" : "Trincheira"}${tr.dois ? " de dois lados" : ""}`} sub={tr.raze ? `Sendo desmanchada, resta ${Math.ceil(done * 100)}%` : job.dig ? `${tr.kind ? "Pronta" : "Cavada"} ${Math.floor(job.p * 100)}%` : tr.kind ? "Pronta" : tr.up >= 1 ? "Com sacos de areia" : tr.up > 0 ? `Sacos de areia: ${Math.floor(tr.up * 100)}%` : "Parapeito só de terra"}>
       <p>{job.c ? `Guarnecida pela ${nome(job.c)}, ${job.c.active} homens.` : job.dig ? "Ninguém trabalhando nela." : "Vazia."}{job.w > 0 && (job.dig || tr.want || tr.raze) ? ` ${job.w} trabalhando, faltam ${Math.ceil(job.left)} s.` : ""}</p>
       <div className="extra">
         {(fazendo || tr.kind < 2) && <><button disabled={!!job.c && !tr.raze} title="A companhia livre mais próxima assume; engenheiros têm preferência numa obra por terminar." onClick={click(() => g.assign(tr))}>{fazendo ? "Terminar" : "Guarnecer"}</button><button data-on={g.giving} title="Escolha a companhia que fica responsável por esta obra." onClick={click(() => g.give())}>Escolher companhia <kbd>H</kbd></button></>}
-        {!tr.kind && !tr.raze && !job.dig && <button disabled={tr.up >= 1} data-on={tr.want} title="Sacos de areia no parapeito. 30 s com a companhia inteira, 1 min com metade dos homens." onClick={click(() => g.improve())}>{tr.up >= 1 ? "Já reforçada" : tr.want ? "Parar os sacos de areia" : "Pôr sacos de areia"} <kbd>U</kbd></button>}
+        {!tr.kind && !tr.raze && !job.dig && <button disabled={tr.up >= 1} data-on={tr.want} title={`Sacos de areia ${tr.dois ? "nos dois parapeitos. 1 min com a companhia inteira, 2 min" : "no parapeito. 30 s com a companhia inteira, 1 min"} com metade dos homens.`} onClick={click(() => g.improve())}>{tr.up >= 1 ? "Já reforçada" : tr.want ? "Parar os sacos de areia" : "Pôr sacos de areia"} <kbd>U</kbd></button>}
         {!S.fixed(tr) && <button data-on={tr.raze} title="Tapa a vala ou desfaz a obra. Leva metade do tempo de construir." onClick={click(() => g.raze())}>{tr.raze ? "Parar desmanche" : done < 0.03 ? "Cancelar obra" : "Desmanchar"} <kbd>Del</kbd></button>}
       </div>
     </Barra>);

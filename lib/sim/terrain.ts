@@ -25,7 +25,13 @@ export const LABOR = [36, 60, 40, 60] as const;
 export interface Cover { x: number; z: number; h: number }
 /** Faixa de passagem: a esta distância atrás de quem atira. */
 export const LANE = 0.95;
-export interface Trench { raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Comprimento, rumo de a até b e frente: não mudam depois de traçada. */ L: number; ux: number; uz: number; fx: number; fz: number; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
+/** Vala de dois lados: a esta distância do eixo fica cada uma das duas fileiras, de costas uma para a outra; passa-se pelo meio. */
+export const FILA = 0.75;
+/** Onde se passa numa obra que abriga tropa, em metros atrás do eixo. */
+export const faixa = (t: Trench) => (t.kind > 1 || t.dois ? 0 : LANE);
+/** Segundos de um homem em cada vaga: duas barreiras pedem mais terra. */
+export const trabalho = (t: Trench) => LABOR[t.kind] * (t.dois ? 1.6 : 1);
+export interface Trench { /** Barreira dos dois lados: guarda a frente e as costas. */ dois?: boolean; raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Comprimento, rumo de a até b e frente: não mudam depois de traçada. */ L: number; ux: number; uz: number; fx: number; fz: number; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
 
 const medidas = (a: { x: number; z: number }, b: { x: number; z: number }, face: number) => { const L = hypot(b.x - a.x, b.z - a.z); return { L, ux: (b.x - a.x) / L, uz: (b.z - a.z) / L, fx: Math.sin(face), fz: Math.cos(face) }; };
 const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
@@ -258,8 +264,8 @@ export class Terrain {
       const s = Math.abs(this.at(x * NC, z * NC + 2) - this.at(x * NC + 4, z * NC + 2)) + Math.abs(this.at(x * NC + 2, z * NC) - this.at(x * NC + 2, z * NC + 4));
       this.navCost[z * NW + x] = c / 4 + s * 0.4 + this.fire[z * NW + x] * 14;
     }
-    for (const t of this.trenches) if (t.kind < 2 && !t.raze && this.done(t) > 0.5 && Math.cos(t.face) * (t.side ? 1 : -1) > 0.4) {
-      const fx = Math.sin(t.face), fz = Math.cos(t.face), L = hypot(t.b.x - t.a.x, t.b.z - t.a.z);
+    for (const t of this.trenches) if (t.kind < 2 && !t.raze && this.done(t) > 0.5 && (t.dois || Math.cos(t.face) * (t.side ? 1 : -1) > 0.4)) for (const v of t.dois ? [1, -1] : [1]) {
+      const fx = Math.sin(t.face) * v, fz = Math.cos(t.face) * v, L = hypot(t.b.x - t.a.x, t.b.z - t.a.z);
       for (let q = 0; q <= L; q += 2) for (let d = 5; d <= 15; d += 2) { const x = t.a.x + ((t.b.x - t.a.x) * q) / L + fx * d, z = t.a.z + ((t.b.z - t.a.z) * q) / L + fz * d; if (x > 0 && z > 0 && x < W && z < D) this.front[t.side][((z / NC) | 0) * NW + ((x / NC) | 0)] = 1.2; }
     }
     // valas prontas atraem: andar por dentro delas custa menos da metade
@@ -294,7 +300,7 @@ export class Terrain {
     for (const t of this.trenches) if ((t.kind === 0 && !horse) || t.kind === 3) {
       if (Math.abs((x - t.a.x) * t.uz - (z - t.a.z) * t.ux) > bd + 1e-6) continue; // longe do eixo: a maioria
       const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, k = clamp(((x - t.a.x) * dx + (z - t.a.z) * dz) / (dx * dx + dz * dz), 0, 1), px = t.a.x + dx * k, pz = t.a.z + dz * k, d = hypot(px - x, pz - z);
-      if (d < bd && (t.kind ? this.done(t) > 0.95 : this.dig[this.idx(px, pz)] < -0.5)) { const k = t.kind ? 0 : LANE; bd = d; bx = px - Math.sin(t.face) * k; bz = pz - Math.cos(t.face) * k; }
+      if (d < bd && (t.kind ? this.done(t) > 0.95 : this.dig[this.idx(px, pz)] < -0.5)) { const k = t.kind ? 0 : faixa(t); bd = d; bx = px - Math.sin(t.face) * k; bz = pz - Math.cos(t.face) * k; }
     }
     return { x: bx, z: bz };
   }
@@ -317,22 +323,24 @@ export class Terrain {
     const lx = Math.cos(face), lz = -Math.sin(face), h = (n * gap) / 2; return this.addSeg(side, { x: cx - lx * h, z: cz - lz * h }, { x: cx + lx * h, z: cz + lz * h }, face, n);
   }
   /** Trincheira de ponta a ponta. As pontas são redondas: duas que se tocam viram uma vala só, em qualquer ângulo. */
-  addSeg(side: number, a: { x: number; z: number }, b: { x: number; z: number }, face: number, n: number, kind: Kind = 0): Trench {
+  addSeg(side: number, a: { x: number; z: number }, b: { x: number; z: number }, face: number, n: number, kind: Kind = 0, dois = false): Trench {
+    dois &&= kind < 2;
     const fx = Math.sin(face), fz = Math.cos(face), lx = Math.cos(face), lz = -Math.sin(face); if ((b.x - a.x) * lx + (b.z - a.z) * lz < 0) [a, b] = [b, a];
     const L = hypot(b.x - a.x, b.z - a.z), cx = (a.x + b.x) / 2, cz = (a.z + b.z) / 2, st: Station[] = [], lip: number[] = [], R = L / 2 + 5;
     for (let k = 0; k < n; k++) { const q = (k + 0.5) / n; st.push({ x: clamp(a.x + (b.x - a.x) * q, 4, W - 4), z: clamp(a.z + (b.z - a.z) * q, 4, D - 4), p: 0, cells: [] }); }
     for (let z = Math.max(1, Math.floor(cz - R)); z <= Math.min(D - 1, cz + R); z++) for (let x = Math.max(1, Math.floor(cx - R)); x <= Math.min(W - 1, cx + R); x++) {
       const lat = (x - cx) * lx + (z - cz) * lz, dep = (x - cx) * fx + (z - cz) * fz, s = segDist(x, z, a.x, a.z, b.x, b.z);
       if (kind) { // obras sobre o chão
-        const inn = Math.abs(lat) <= L / 2 + 0.3, b = this.base[z * GW + x], v = kind === 1 ? (inn && dep > 0.45 && dep < 1.65 && b > -0.6 ? 0.95 : 0) : kind === 2 ? (inn && dep > 0.3 && dep < 2.3 && b > -0.4 ? 0.36 : 0) : s <= 1.8 && b < 0.4 ? 0.4 - b : 0;
+        const inn = Math.abs(lat) <= L / 2 + 0.3, b = this.base[z * GW + x], v = kind === 1 ? (inn && (dois ? Math.abs(dep) > 1.2 && Math.abs(dep) < 2.4 : dep > 0.45 && dep < 1.65) && b > -0.6 ? 0.95 : 0) : kind === 2 ? (inn && dep > 0.3 && dep < 2.3 && b > -0.4 ? 0.36 : 0) : s <= 1.8 && b < 0.4 ? 0.4 - b : 0;
         if (v) st[clamp(Math.floor((lat / L + 0.5) * n), 0, n - 1)].cells.push({ i: z * GW + x, d: v }); continue;
       }
-      const d = s <= 1.15 || (dep < 0 && s <= 1.8 && Math.abs(lat) <= L / 2 + 0.3) ? -0.92 : s < 2.7 && dep > (Math.abs(lat) > L / 2 ? 0.5 : 0) ? 0.42 : 0;
+      const meio = Math.abs(lat) <= L / 2 + 0.3, lado = Math.abs(dep); // de dois lados: vala mais larga, e terra nas duas bordas
+      const d = dois ? (s <= 1.15 || (meio && lado <= 1.9) ? -0.92 : meio ? (lado < 3.4 ? 0.42 : 0) : s < 2.7 && lado > 0.5 ? 0.42 : 0) : s <= 1.15 || (dep < 0 && s <= 1.8 && Math.abs(lat) <= L / 2 + 0.3) ? -0.92 : s < 2.7 && dep > (Math.abs(lat) > L / 2 ? 0.5 : 0) ? 0.42 : 0;
       if (!d || this.base[z * GW + x] < 0.5) continue; // não se cava no brejo
-      if (d > 0 && s < 2.1) lip.push(z * GW + x);
+      if (d > 0 && s < (dois && meio ? 2.8 : 2.1)) lip.push(z * GW + x);
       st[clamp(Math.floor((lat / L + 0.5) * n), 0, n - 1)].cells.push({ i: z * GW + x, d });
     }
-    const t: Trench = { raze: false, kind, id: this.ids++, side, face, st, up: kind ? 1 : 0, want: false, off: 1.5, lip, a: { ...a }, b: { ...b }, ...medidas(a, b, face) };
+    const t: Trench = { raze: false, kind, id: this.ids++, side, face, st, up: kind ? 1 : 0, want: false, off: dois ? 2.25 : 1.5, lip, a: { ...a }, b: { ...b }, ...medidas(a, b, face) }; if (dois) t.dois = true;
     this.trenches.push(t); return t;
   }
   /** Assenta sacos de areia sobre o parapeito: mais alto e mais difícil de varar. */
@@ -364,7 +372,7 @@ export class Terrain {
     this.digVersion++; this.bagVersion++; this.workVersion++;
   }
   done(t: Trench) { let a = 0; for (const q of t.st) a += q.p; return a / t.st.length; }
-  onTrench(t: Trench, x: number, z: number, r = 1.7) { return segDist(x, z, t.a.x, t.a.z, t.b.x, t.b.z) < r; }
+  onTrench(t: Trench, x: number, z: number, r = t.dois ? 2.1 : 1.7) { return segDist(x, z, t.a.x, t.a.z, t.b.x, t.b.z) < r; }
   digStation(s: Station, dp: number, kind: Kind = 0) {
     const was = s.p; s.p = Math.min(1, s.p + dp); if (s.p >= 1 && was < 1) this.navDirty = true;
     if ((was * 12 | 0) === (s.p * 12 | 0) && s.p < 1) return;

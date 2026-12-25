@@ -20,7 +20,11 @@ if (!rapido) {
     const a = R[i * 2 + lig], b = hoje[n], d = b.marcas.findIndex((m, k) => a.marcas[k] !== m), nome = lig ? "ligado" : "desligado", x = d < 0 ? `${b.conta.quadros} quadros, ${b.conta.mortos} mortos` : `difere a partir do trecho ${d + 1} de ${b.marcas.length}`;
     if (!lig || vazios) { ok(`${n === "pausa" ? "G5 pausa de 120 quadros, um por um" : "G3 matrizes"}, "${n}", ${nome}`, d < 0, x); ok(`G1 corpos no fim da batalha "${n}", ${nome}`, a.mortos === b.mortos, a.mortos); }
   }
-  for (const [n, v] of [["desligado", v0], ["ligado", v1]] as const) { const c = iguais(v, hoje.vitrine); ok(`G8 vitrine sem câmera e sem eventos, ${n}`, c.ok, c.x); }
+  { const c = iguais(v0, hoje.vitrine); ok("G8 vitrine sem câmera e sem eventos, desligado", c.ok, c.x); }
+  { // Ligado, de pé e de joelhos nada muda. Ferido, rastejando, carregado e quem trata têm outro corpo de propósito, medido em `apoio-test`, `carga-test` e aqui embaixo; deitado, morto e quem puxa só diferem aqui pelo que ficou da ação anterior, e comparam-se sozinhos mais adiante.
+    const chao = /(deitado|ferido|rasteja|trata|puxa|carregado|morto)$/, so = (v: Record<string, string>) => Object.fromEntries(Object.entries(v).filter(([k]) => !chao.test(k))), c = iguais(so(v1), so(hoje.vitrine)); ok("G8 vitrine sem câmera e sem eventos, ligado: de pé e de joelhos, igual", c.ok && Object.keys(so(v1)).length === 56, c.x);
+    ok("G8 ligado: as mesmas ações estão lá", Object.keys(v1).length === Object.keys(hoje.vitrine).length, Object.keys(v1).length);
+  }
   console.log(`      batalhas em ${((performance.now() - t0) / 1000).toFixed(0)} s`);
 }
 
@@ -28,6 +32,11 @@ if (!rapido) {
 const M = await abre(), { J, NJ } = M.rag, { Vivo } = await import("../lib/render/vivo.ts"), { Pile } = await import("../lib/render/ragdoll.ts");
 type Dentro = { li: number[]; q: Float32Array; pool: Record<string, { a: Float32Array }>[]; rifle: { a: Float32Array }; shovel: { a: Float32Array }; sack: { a: Float32Array }; rag: (Rag | undefined)[]; caidos: Map<number, { viva?: Queda; p: Float32Array | null }>; fica: Map<number, { x: number; z: number }>; jo: Float32Array };
 const por = (V: Soldiers) => V as unknown as Dentro, meios = (V: Soldiers) => (V.re as unknown as { m: Meios }).m, ponto = (V: Soldiers, s: Soldier, p: string, e = 0, y = 0) => { const D = por(V), a = D.pool[M.uni(s)][p].a, o = (p === "torso" ? D.li[s.id] : D.li[s.id] * 2 + e) * 16; return [0, 1, 2].map((k) => a[o + 12 + k] + a[o + 4 + k] * y); }, longe = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), tam = (a: Float32Array, i: number) => Math.hypot(a[i * 16], a[i * 16 + 1], a[i * 16 + 2]);
+{ const C = await campo(M as never, 1, { act: "treat", pose: 1 } as never) as unknown as { V: Soldiers; L: Soldier[]; roda: (T: number) => void }; C.roda(2); const y = Math.min(ponto(C.V, C.L[0], "shin", 0)[1], ponto(C.V, C.L[0], "shin", 1)[1]); ok("G8 ligado: o joelho de quem acode encosta no chão, sem afundar", y > -0.02 && y < 0.12, `${y.toFixed(3)} m`); }
+{ // o atirador já deitado, o morto sem evento e quem puxa sem ninguém registrado não têm por que mudar: em cena isolada, sem o que ficou da ação anterior
+  type C1 = { V: Soldiers; roda: (T: number, dt?: number, parado?: boolean, ver?: () => void) => void }; const cena = async (muda: object, lig: boolean) => { const C = await campo(M as never, 1, muda as never) as unknown as C1; C.V.re.ligado = lig; const s = new Soma(); C.roda(2.5, 0.05, false, () => matrizes(C.V, s)); return [s.v, matrizes(C.V).v]; };
+  for (const [n, muda, k] of [["quem puxa", { act: "drag", v: 1.4 }, 0], ["morto", { st: "dead", hp: 0 }, 0], ["deitado, já assentado", { pose: 2, act: "aim" }, 1]] as const) { const a = await cena(muda, false), b = await cena(muda, true); ok(`G8 sozinho, ligado e desligado iguais: ${n}`, a[k] === b[k], a[k]); }
+}
 /** As peças de um homem só. */
 const pecas = (V: Soldiers, s: Soldier) => { const D = por(V), r = new Soma(); for (const [p, n] of [["torso", 1], ["skirt", 1], ["hat", 1], ["thigh", 2], ["shin", 2], ["uarm", 2], ["farm", 2]] as const) r.f(D.pool[M.uni(s)][p].a.subarray(D.li[s.id] * n * 16, (D.li[s.id] + 1) * n * 16)); return r.f(D.rifle.a.subarray(s.id * 16, s.id * 16 + 16)).f(D.shovel.a.subarray(s.id * 16, s.id * 16 + 16)).v; };
 const troca = (V: Soldiers, o: { pe?: Partial<DePe>; chao?: Partial<NoChao>; carga?: Partial<Cargas> }) => { const r = V.re; const mete = <T extends object>(a: T, b?: Partial<T>): T => Object.assign(Object.create(a) as T, b); r.pe = mete(r.pe, { marca: (A) => { A.fill(7); }, ...o.pe }); if (o.chao) { r.chao = mete(r.chao); for (const [k, v] of Object.entries(o.chao)) Object.defineProperty(r.chao, k, { value: v }); } r.carga = mete(r.carga, o.carga); };
