@@ -46,7 +46,7 @@ export interface Soldier {
 }
 /** Cavalo: montado, preso enquanto a tropa combate a pé, solto, morto ou fora do campo. */
 export interface Horse { id: number; x: number; z: number; px: number; pz: number; face: number; pface: number; v: number; st: "up" | "tied" | "loose" | "dead" | "gone"; by: Soldier | null; hp: number; seed: number; gx: number; gz: number; t: number; hitT: number }
-export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Mapa | null; t: number; still: boolean; fx: number; fz: number }
+export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Mapa | null; t: number; still: boolean; fx: number; fz: number; /** Segundos separados, em serviço. */ longe?: number }
 /** Caixa de munição (ou o paiol da base, que nunca esvazia). */
 export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Mapa; was: number; cap?: number; lot?: number }
 /** Caixa de granadas de um canhão. `chao`: assentada; `leva`: carregada por dois serventes; `sem`: perdida, à espera de outra. */

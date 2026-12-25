@@ -5,8 +5,8 @@ import { planBox, planTrench } from "./plan.ts";
 import type { Battalion, Company, Objective, Side } from "./types.ts";
 
 type Plan = { name: string; aim: number[] }; // objetivo inicial de cada batalhão
-const PLANS: Plan[][] = [
-  [{ name: "defesa da lombada", aim: [2, 0, 3] }, { name: "avanço central", aim: [2, 1, 3] }],
+const PLANS: Plan[][] = [ // o do meio nunca fica para trás com os dois lados à frente: o Brasil perdia assim quase três em cada quatro
+  [{ name: "defesa em dois escalões", aim: [2, 1, 0] }, { name: "avanço central", aim: [2, 1, 3] }],
   [{ name: "dupla pinça", aim: [2, 1, 3] }, { name: "golpe pela mata", aim: [2, 2, 1] }, { name: "ruptura no centro", aim: [1, 1, 3] }, { name: "golpe pelo palmar", aim: [2, 3, 3] }],
 ];
 

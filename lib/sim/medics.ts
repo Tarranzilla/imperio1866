@@ -44,9 +44,11 @@ export class MedCorps {
       if (k) { const p = this.sim.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); gx = p.x; gz = p.z; } // fim da rota: vai direto, o ferido pode ter se arrastado
     }
     a.gx = gx; a.gz = gz; a.pace = b.pace = pace; const low = t.st !== "carry" && (t.risk > 0.35 || a.sup > 0.12); a.low = b.low = low; a.pose = b.pose = low ? 1 : 0;
-    const gap = hypot(a.x - b.x, a.z - b.z); if (gap > 3.2) a.pace *= 0.45; // não deixa o de trás
+    const gap = hypot(a.x - b.x, a.z - b.z), leva = t.st === "carry" || t.st === "go"; if (gap > 3.2) a.pace *= 0.45; // não deixa o de trás
+    if (leva && gap > 4) { a.gx = a.x; a.gz = a.z; } // separados a caminho do ferido ou com ele: espera o outro
+    t.longe = leva && gap > 3.2 ? (t.longe ?? 0) + dt : 0;
     this.sim.walk(a, dt);
-    b.gx = a.x - Math.sin(a.face) * 2.1; b.gz = a.z - Math.cos(a.face) * 2.1; b.pace = pace * (gap > 2.4 ? 1.35 : 1); this.sim.walk(b, dt);
+    b.gx = a.x - Math.sin(a.face) * 2.1; b.gz = a.z - Math.cos(a.face) * 2.1; if (leva && gap > 4) { b.gx = a.x; b.gz = a.z; } b.pace = pace * (gap > 2.4 ? 1.35 : 1); this.sim.walk(b, dt, leva); // em serviço, quem escolhe o caminho em volta do fogo é só o da frente
     return d;
   }
 
@@ -64,6 +66,7 @@ export class MedCorps {
       else if (t.st === "go" && w) {
         if (hypot(w.x - t.fx, w.z - t.fz) > 8) this.aim(t, w); // o ferido se arrastou: refaz o caminho
         if (this.danger(a.x, a.z, 8)) { this.drop(t); continue; }
+        if (t.longe! > 25) { this.quit(t); continue; } // o outro não vem
         if (this.lead(t, w.x, w.z, t.flow, 3.9, dt) < 1.5) { t.st = "load"; t.t = 2.5; }
       } else if (t.st === "hide") {
         t.hideT += dt; const d = hypot(t.fx - a.x, t.fz - a.z); if (d > 0.8 && t.hideT < 7 && !t.still) { this.lead(t, t.fx, t.fz, null, 4.3, dt); }
@@ -75,6 +78,7 @@ export class MedCorps {
       } else if (t.st === "carry" && w) {
         const i = this.free(w);
         const p = this.bed(i), d = this.lead(t, p.x, p.z, this.casa, t.risk > 0.4 || a.sup > 0.2 ? 3.5 : 2.9, dt, 20); /* sob fogo, aperta o passo */ a.act = b.act = "carry";
+        if (t.longe! > 8) { this.quit(t); continue; } // o outro ficou preso: pousam o ferido, e outra dupla o busca
         w.x = (a.x + b.x) / 2; w.z = (a.z + b.z) / 2; w.face = Math.atan2(b.x - a.x, b.z - a.z); w.lift = Math.min(0.66, w.lift + dt * 1.5);
         if (d < 1.2) { this.admit(w); t.w = null; this.drop(t); }
       }

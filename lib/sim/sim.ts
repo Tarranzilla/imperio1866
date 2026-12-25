@@ -908,9 +908,9 @@ export class Sim {
     }
     return [X, Z];
   }
-  /** Um passo em direção a (gx, gz). Devolve falso quando já chegou. */
-  walk(s: Soldier, dt: number): boolean {
-    if (s.medic && this.wild.alight) this.heat(s); // padioleiros, carregadores e artilheiros também fogem do fogo
+  /** Um passo em direção a (gx, gz). Devolve falso quando já chegou. `segue`: vai aonde o da frente for, com fogo ou sem. */
+  walk(s: Soldier, dt: number, segue = false): boolean {
+    if (s.medic && this.wild.alight && !segue) this.heat(s); // padioleiros, carregadores e artilheiros também fogem do fogo
     const dx = s.gx - s.x, dz = s.gz - s.z, d = hypot(dx, dz), livre = !s.foe && s.st !== "rout", P = livre ? this.homes.passa(s, s.gx, s.gz) : null, dp = P ? hypot(P.x - s.x, P.z - s.z) : 0; // perto de um dormitório: pela porta ou em volta
     if (P ? dp > 0.02 : d > (s.v > 0.1 ? 0.18 : 0.55)) {
       if (s.act !== "drag") s.act = "idle";
