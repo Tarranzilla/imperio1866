@@ -1,21 +1,22 @@
 import * as THREE from "three";
 import type { Sim } from "../sim/sim";
 import type { Battalion } from "../sim/types";
+import { mancha } from "./sombra-fumaca";
 
 /** Fumaça de pólvora negra, clarões e terra: um só lote de sprites animado na GPU. */
 export class Particles {
-  mesh: THREE.Mesh; private geo: THREE.InstancedBufferGeometry; private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private v: THREE.InstancedBufferAttribute; private i = 0; private N: number; private lo: number; private hi = 0; u: Record<string, THREE.IUniform>;
+  mesh: THREE.Mesh; /** As nuvens deste lote no mapa de sombra, e até quando há alguma viva. */ mancha: THREE.Mesh; ate = -1; private geo: THREE.InstancedBufferGeometry; private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private v: THREE.InstancedBufferAttribute; private i = 0; private N: number; private lo: number; private hi = 0; u: Record<string, THREE.IUniform>;
   constructor(noise: THREE.Texture, N = 5200) {
     this.N = N; this.lo = N;
     const g = (this.geo = new THREE.InstancedBufferGeometry()), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute("position", q.attributes.position); g.setAttribute("uv", q.attributes.uv); g.instanceCount = N;
     const mk = () => { const x = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); x.setUsage(THREE.DynamicDrawUsage); return x; };
     this.a = mk(); this.b = mk(); this.v = mk(); for (let k = 0; k < N; k++) this.b.setXYZW(k, -999, 1, 1, 0);
     g.setAttribute("pA", this.a); g.setAttribute("pB", this.b); g.setAttribute("pV", this.v);
-    this.u = { uGlow: { value: 0 }, uL: { value: 1 }, uT: { value: 0 }, uN: { value: noise }, uHi: { value: 0 }, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.5, 0.5, 0.5) } };
+    this.u = { uGlow: { value: 0 }, uL: { value: 1 }, uT: { value: 0 }, uN: { value: noise }, uHi: { value: 0 }, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.5, 0.5, 0.5) }, uProf: { value: null }, uPlanos: { value: new THREE.Vector2(0, 1) } };
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: this.u, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       // tipos: 0 fumaça de pólvora, 1 clarão, 2 terra, 3 sangue, 4 água, 5 poeira, 6 lascas, 7 chama, 8 fumaça escura de estouro (a de incêndio está em fumaca.ts), 10 brasa, 11 cinza, 12 folha, 13 coluna de terra, 14 coluna d'água
-      vertexShader: /* glsl */ `attribute vec4 pA,pB,pV; uniform float uT; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR;
+      vertexShader: /* glsl */ `attribute vec4 pA,pB,pV; uniform float uT; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR; varying float vZ;
         void main(){ float age=uT-pB.x, k=age/pB.y; vK=pV.w; vU=uv; vS=pA.w; vA=k;
           if(k<0.||k>=1.){ gl_Position=vec4(2.,2.,2.,1.); return; }
           vec3 p=pA.xyz; float s=pB.z, near=1.;
@@ -27,11 +28,15 @@ export class Particles {
           else if(vK>12.5){ p+=pV.xyz*(1.-exp(-age*1.1))/1.1; p.y-=3.4*age*age; s*=.35+1.9*sqrt(k); vC=vec4(vK<13.5?mix(vec3(.15,.1,.06),vec3(.36,.27,.18),k):vec3(.86,.93,.95),(vK<13.5?.95:.7)*pow(1.-k,1.3)); vK=.05; }
           else if(vK>10.5){ p+=pV.xyz*(1.-exp(-age*1.4))/1.4+vec3(sin(age*2.3+pA.w*20.),0.,cos(age*1.9+pA.w*13.))*.3; if(vK<11.5){ p.y+=age*.55; p.x-=age*.9; vC=vec4(mix(vec3(.05),vec3(.42),pA.w),1.-k); } else { p.y-=age*1.05; p.x-=age*.45; vC=vec4(mix(vec3(.13,.17,.04),vec3(.34,.28,.08),pA.w),smoothstep(1.,.9,k)); } near=0.; }
           else { p+=pV.xyz*age; p.y-=4.9*age*age; vC=vec4(vK<2.5?vec3(.24,.17,.1):vK<3.5?vec3(.34,.015,.01):vK<4.5?vec3(.8,.88,.9):vec3(.62,.45,.26),(1.-k*k)*.95); near=0.; }
-          vec4 mv=viewMatrix*vec4(p,1.); float r=pA.w*6.28+age*.12; vR=r;
+          vec4 mv=viewMatrix*vec4(p,1.); vZ=mv.z;
+          #ifdef SOMBRA
+          if(near<.5||vK>.5||vC.a<.02||s<.5){ gl_Position=vec4(2.,2.,2.,1.); return; } mv.xy+=position.xy*s; gl_Position=projectionMatrix*mv; return; // só fumaça e poeira tapam o sol
+          #endif
+          float r=pA.w*6.28+age*.12; vR=r;
           // a câmera dentro da nuvem: a fumaça some antes de encher a tela
           if(near>.5) vC.a*=smoothstep(s*.22+.2, s*1.05+1.4, -mv.z);
           vec2 c=vK>8.5&&vK<9.5?vec2(position.x*.8+sin(age*9.+pA.w*20.)*.12*uv.y,position.y*1.7+.35):mat2(cos(r),-sin(r),sin(r),cos(r))*position.xy; if(pV.w>10.5&&pV.w<12.5) c=mat2(cos(r),-sin(r),sin(r),cos(r))*(position.xy*vec2(1.,.5*abs(sin(age*5.+pA.w*30.))+.08)); mv.xy+=c*s; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: /* glsl */ `uniform sampler2D uN; uniform float uL, uT, uHi, uGlow; uniform vec3 uSunV, uSunC, uAmb; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR;
+      fragmentShader: /* glsl */ `uniform sampler2D uN; uniform float uL, uT, uHi, uGlow; uniform vec3 uSunV, uSunC, uAmb; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR; varying float vZ; uniform sampler2D uProf; uniform vec2 uPlanos;
         void main(){ vec2 q=vU-.5; float d=length(q)*2., tapa=1.; vec4 o;
           if(vK<.5){
             // fumaça: nuvem que se revolve, iluminada pelo sol do lado de fora e escura no miolo
@@ -41,6 +46,7 @@ export class Particles {
             vec2 qv=mat2(cos(vR),-sin(vR),sin(vR),cos(vR))*q; vec3 nv=normalize(vec3(qv*2.4+(n-.5)*.9,sqrt(max(.08,1.-d*d))));
             float lit=max(dot(nv,uSunV),0.), thick=(1.-d)*(.55+.45*n), rim=pow(1.-clamp(nv.z,0.,1.),2.)*max(dot(normalize(qv+1e-4),uSunV.xy),0.);
             vec3 L=uAmb*(.75+.25*n)+uSunC*(.25+.75*lit)*(1.-.45*thick)+uSunC*rim*.35*(1.-vA);
+            if(uPlanos.x>0.) a*=smoothstep(0.,.9,vZ+uPlanos.x*uPlanos.y/(uPlanos.y-(uPlanos.y-uPlanos.x)*texelFetch(uProf,ivec2(gl_FragCoord.xy),0).x)); // some macia onde encosta em alguma coisa
             o=vec4(vC.rgb*L,vC.a*a); if(vK>.1) o.rgb+=vec3(.55,.17,.035)*uGlow*exp(-vA*6.)*(.4+.6*q.y+.5); if(vK>.1) o.rgb+=vec3(.6,.15,.02)*exp(-vA*13.)*.5; // à noite, o fogo acende a fumaça por baixo
           } else if(vK>8.5&&vK<9.5){
             // chama: o ar quente entorta a língua, o ruído sobe por ela e a rasga; a cor vem do calor
@@ -59,10 +65,11 @@ export class Particles {
           gl_FragColor.rgb*=gl_FragColor.a; gl_FragColor.a*=tapa;
         }`,
     });
+    this.mancha = mancha(m, g, "varying vec2 vU; varying vec4 vC; void main(){ float d=length(vU-.5)*2.; gl_FragColor=vec4(vec3(vC.a*.5*(1.-smoothstep(.1,1.,d))),1.); }");
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
   }
   add(t: number, kind: number, x: number, y: number, z: number, size: number, life: number, vx = 0, vy = 0, vz = 0) {
-    const k = (this.i = (this.i + 1) % this.N); this.a.setXYZW(k, x, y, z, Math.random()); this.b.setXYZW(k, t, life, size, 0); this.v.setXYZW(k, vx, vy, vz, kind); this.lo = Math.min(this.lo, k); this.hi = Math.max(this.hi, k);
+    if (kind === 0 || kind === 5 || kind === 8 || kind > 12.5) this.ate = Math.max(this.ate, t + life); const k = (this.i = (this.i + 1) % this.N); this.a.setXYZW(k, x, y, z, Math.random()); this.b.setXYZW(k, t, life, size, 0); this.v.setXYZW(k, vx, vy, vz, kind); this.lo = Math.min(this.lo, k); this.hi = Math.max(this.hi, k);
   }
   flush(t: number) {
     this.u.uT.value = t; if (this.hi < this.lo) return;

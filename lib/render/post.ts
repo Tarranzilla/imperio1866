@@ -12,7 +12,7 @@ const soft = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material as TH
 const cut = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; return !!m && !Array.isArray(m) && m.alphaTest > 0; };
 
 export class ScenePass extends Pass {
-  ao: GTAOPass; private quad: FullScreenQuad; private scene: THREE.Scene; private cam: THREE.Camera; private clock = 0;
+  ao: GTAOPass; private quad: FullScreenQuad; private scene: THREE.Scene; private cam: THREE.Camera; private clock = 0; /** Devolve verdadeiro se há fumaça a desenhar: só então vale copiar a profundidade, que a deixa encostar macia no que é sólido. */ fumo: (() => boolean) | null = null; /** Recebe a cópia, ou nulo. */ prof: ((t: THREE.Texture | null) => void) | null = null;
   constructor(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number) {
     super(); this.scene = scene; this.cam = cam; this.needsSwap = false;
     const ao = (this.ao = new GTAOPass(scene, cam, w, h, { depthTexture: new THREE.DepthTexture(1, 1) } as never)); ao.output = GTAOPass.OUTPUT.Off; this.quad = new FullScreenQuad(ao.blendMaterial);
@@ -26,6 +26,7 @@ export class ScenePass extends Pass {
     const mask = this.cam.layers.mask, ac = r.autoClear, sm = r.shadowMap.autoUpdate, bg = this.scene.background;
     this.cam.layers.set(0); r.setRenderTarget(read); r.clear(); r.render(this.scene, this.cam); r.shadowMap.autoUpdate = false;
     if (this.ao.enabled) { const T = this.ao as unknown as { gtaoMaterial: THREE.ShaderMaterial; pdMaterial: THREE.ShaderMaterial }; T.gtaoMaterial.uniforms.tDepth.value = T.pdMaterial.uniforms.tDepth.value = read.depthTexture; /* a profundidade do que já se desenhou basta: a cena não é desenhada outra vez */ this.ao.render(r, write, read, 0, false); const u = this.ao.blendMaterial.uniforms; u.intensity.value = this.ao.blendIntensity; u.tDiffuse.value = this.ao.pdRenderTarget.texture; r.autoClear = false; r.setRenderTarget(read); this.quad.render(r); }
+    const copia = this.fumo?.() && read.depthTexture && write.depthTexture ? write.depthTexture : null; if (copia) { r.initRenderTarget(write); r.copyTextureToTexture(read.depthTexture!, copia); } this.prof?.(copia); // ler a profundidade do próprio alvo não é permitido
     this.cam.layers.set(SEE); r.autoClear = false; this.scene.background = null; r.setRenderTarget(read); r.render(this.scene, this.cam);
     this.scene.background = bg; r.autoClear = ac; r.shadowMap.autoUpdate = sm; this.cam.layers.mask = mask;
   }

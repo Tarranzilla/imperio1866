@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { esteroZ, D, W, palmDensity, woodDensity, type PropType, type Terrain } from "../sim/terrain";
 import { Rng, clamp, fbm, smooth } from "../sim/rng";
-import type { Tree, Wild } from "../sim/wild";
+import type { Movel, Tree, Wild } from "../sim/wild";
 import { REFLEXO } from "./agua";
 import { FIXO } from "./sombras";
 import { LOD } from "./detail";
 import { Peca } from "./niveis";
-import { SUBIDA } from "./incendio";
+import { QUEIMA_M, QUEIMA_R, SUBIDA } from "./incendio";
 import { VARIANTES, arvore, canvasTex, cascaTex, folhas, penaTex, moita, palmeira, ramoTex, toco } from "./arvores";
 import { GRASS_GLSL, manchas, mergeGeometries, paint } from "./ground";
 
@@ -37,6 +37,13 @@ function tuft(h: number, w: number, n: number) {
   return mergeGeometries(gs)!;
 }
 /** Uma espécie com seus níveis de detalhe: `src` guarda todos os pés, `copias` desenha só os que aparecem. */
+/** Barraca, carroça e caixote queimando a partir do lado por onde o fogo chegou. Na cor da peça: azul negativo diz que arde e de que rumo; vermelho, quanto da queima já passou; verde, quanta brasa resta.
+ *  `vQm`: metros que a queima já andou, brasa e rumo. A distância é medida ponto a ponto, porque a lona só tem vértices nos cantos; `Incendio.brasido` dá a mesma conta a quem solta as chamas. */
+const TRASTE_V = `vQm=vec3(0.); vPq=position;
+#ifdef USE_INSTANCING_COLOR
+if(instanceColor.b<-.5){ float q=instanceColor.r, de=-1.-instanceColor.b; vQm=vec3(${QUEIMA_M.toFixed(1)}*q,instanceColor.g,de);
+float cai=smoothstep(.62,1.,q); transformed.y*=1.-.8*cai; transformed.x+=position.y*.35*cai; transformed.z+=position.y*.2*cai; }
+#endif`, TRASTE_F = "float qr=texture2D(uN,vec2(vPq.x+vPq.z*.7,vPq.y+vPq.z*.4)*.23).r-.5, qe=vQm.x>0.?vQm.x-length((vPq-vec3(sin(vQm.z)*" + QUEIMA_R.toFixed(1) + ",.2,cos(vQm.z)*" + QUEIMA_R.toFixed(1) + "))*vec3(1.,.6,1.))+qr*1.8:-9.;";
 interface Especie { src: THREE.InstancedMesh; copia: Peca; perto: number; longe: number }
 
 export class Flora {
@@ -79,18 +86,28 @@ export class Flora {
       return m;
     };
     const solid = std({ vertexColors: true });
-    const cyl = (a: number, b: number, h: number, s = 6) => { const g = new THREE.CylinderGeometry(a, b, h, s); g.translate(0, h / 2, 0); return g; };
-    const casca = cascaTex(), madeira = std({ vertexColors: true, map: casca, bumpMap: casca, bumpScale: 2.2, roughness: 0.95 });
-    madeira.onBeforeCompile = (s) => { // azul negativo na cor do pé: arde. O vermelho diz quanto da queima já passou, e o verde, quanta brasa resta
-      s.uniforms.uT = this.uT; s.uniforms.uN = { value: noise }; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying float vBr, vQm; varying vec3 vL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvBr=0.; vQm=0.; vL=position;\n#ifdef USE_INSTANCING_COLOR\nif(instanceColor.b<-.5){ vQm=instanceColor.r; vBr=instanceColor.g; vColor.rgb=color; }\n#endif");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vBr, vQm; varying vec3 vL; uniform float uT; uniform sampler2D uN; float carvao=0.;").replace("#include <color_fragment>", `#include <color_fragment>\nif(vQm>0.){ float r=texture2D(uN,vec2(vL.x+vL.z,vL.y*.6)*.9).r, d=(vQm-${SUBIDA.toFixed(2)}*clamp(vL.y/5.6,0.,1.))/.22+(r-.5)*.9; carvao=smoothstep(0.,.45,d); diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.45,.3),smoothstep(-.5,0.,d)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.028,.024,.022)*(.6+.9*r),carvao); } // o preto sobe pelo tronco com a chama`)
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif(vBr>.01){ float g=texture2D(uN,vec2(vL.x+vL.z,vL.y*.6)*.8+uT*vec2(.01,-.02)).r*.5+texture2D(uN,vec2(vL.x-vL.z,vL.y*.5)*3.1).g*.5; totalEmissiveRadiance+=vec3(.95,.15,.015)*smoothstep(.55,.95,g+.1*vBr)*vBr*vBr*carvao; }");
+    const queimavel = <M extends THREE.Material>(m: M, sombra = false) => {
+      m.onBeforeCompile = (s) => {
+        s.uniforms.uN = { value: noise }; s.uniforms.uT = this.uT; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aL; varying float vL; varying vec3 vQm, vPq;").replace("#include <begin_vertex>", `#include <begin_vertex>\nvL=aL; ${TRASTE_V}\n${sombra ? "" : "#ifdef USE_INSTANCING_COLOR\nif(instanceColor.b<-.5) vColor.rgb=color;\n#endif"}`);
+        s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vL; varying vec3 vQm, vPq; uniform sampler2D uN; uniform float uT; float qc=0., qb=0.;");
+        const furo = `${TRASTE_F} if(vL>.5&&qe>.5) discard;`; // o pano se abre; a madeira só enegrece
+        if (sombra) s.fragmentShader = s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>\n${furo}`);
+        else s.fragmentShader = s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>\n${furo} if(qe>-9.){ qc=smoothstep(-.1,.4,qe); diffuseColor.rgb*=mix(vec3(1.),vec3(.55,.36,.2),smoothstep(-1.1,0.,qe)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.026,.023)*(.7+qr),qc); qb=vL>.5?smoothstep(.12,.45,qe)*3.2:0.; }`).replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif(vQm.x>0.){ float g=texture2D(uN,vec2(vPq.x+vPq.z*.7,vPq.y+vPq.z*.4)*.8+uT*vec2(.01,-.02)).r*.5+texture2D(uN,vec2(vPq.x-vPq.z*.6,vPq.y*1.3+vPq.z*.8)*2.3).g*.5, beira=smoothstep(.9,.1,qe); totalEmissiveRadiance+=vec3(1.,.24,.03)*qb*vQm.y+vec3(.95,.15,.015)*smoothstep(.62,.95,g+.16*beira*vQm.y)*vQm.y*vQm.y*qc*(.55+.8*beira); } // a brasa viva acompanha a beira da queima; atrás dela, carvão");
+      }; m.customProgramCacheKey = () => "traste" + sombra; return m;
     };
+    const lona = queimavel(std({ vertexColors: true, side: THREE.DoubleSide })), traste = queimavel(std({ vertexColors: true })), sombraLona = queimavel(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), true) /* a sombra também se abre e desaba */, pano = (g: THREE.BufferGeometry, v: number) => { g.setAttribute("aL", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1)); return g; };
+    const cyl = (a: number, b: number, h: number, s = 6) => { const g = new THREE.CylinderGeometry(a, b, h, s); g.translate(0, h / 2, 0); return g; };
+    const casca = cascaTex(), tora = (deitada: boolean) => { const madeira = std({ vertexColors: true, map: casca, bumpMap: casca, bumpScale: 2.2, roughness: 0.95 }); madeira.customProgramCacheKey = () => "tora" + deitada;
+    madeira.onBeforeCompile = (s) => { // azul negativo na cor do pé: arde. O vermelho diz quanto da queima já passou, e o verde, quanta brasa resta
+      s.uniforms.uT = this.uT; s.uniforms.uN = { value: noise }; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying float vBr, vQm, vPonta; varying vec3 vL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvBr=0.; vQm=0.; vPonta=0.; vL=position;\n#ifdef USE_INSTANCING_COLOR\nif(instanceColor.b<-.5){ vQm=instanceColor.r; vBr=instanceColor.g; vPonta=sin(-1.-instanceColor.b); vColor.rgb=color; }\n#endif");
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vBr, vQm, vPonta; varying vec3 vL; uniform float uT; uniform sampler2D uN; float carvao=0.;").replace("#include <color_fragment>", `#include <color_fragment>\nif(vQm>0.){ float r=texture2D(uN,vec2(vL.x+vL.z,vL.y*.6)*.9).r, d=${deitada ? `(${QUEIMA_M.toFixed(1)}*vQm+.2-abs(vL.x-vPonta*2.2))/.8` : `(vQm-${SUBIDA.toFixed(2)}*clamp(vL.y/5.6,0.,1.))/.22`}+(r-.5)*.9; carvao=smoothstep(0.,.45,d); diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.45,.3),smoothstep(-.5,0.,d)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.028,.024,.022)*(.6+.9*r),carvao); } // o preto sobe pelo tronco com a chama`)
+        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif(vBr>.01){ float g=texture2D(uN,vec2(vL.x+vL.z,vL.y*.6)*.8+uT*vec2(.01,-.02)).r*.5+texture2D(uN,vec2(vL.x-vL.z,vL.y*.5)*3.1).g*.5; totalEmissiveRadiance+=vec3(.95,.15,.015)*smoothstep(.55,.95,g+.1*vBr)*vBr*vBr*carvao; }");
+    }; return madeira; }, madeira = tora(false); // `deitada`: o tronco caído queima de uma ponta à outra, e não de baixo para cima
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, j = 0.15) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c, j);
     const mound = (() => { const g = new THREE.SphereGeometry(0.62, 9, 7, 0, 6.3, 0, 1.6); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.16 * Math.sin(p.getX(i) * 11 + p.getY(i) * 7) * Math.cos(p.getZ(i) * 9); p.setXYZ(i, p.getX(i) * k, p.getY(i) * 1.65 * k - 0.05, p.getZ(i) * k); } g.computeVertexNormals(); return paint(g, 0x8a5836, 0.25); })();
     const tent = (() => {
       const s = new THREE.Shape([new THREE.Vector2(-1.7, 0), new THREE.Vector2(1.7, 0), new THREE.Vector2(0, 2.2)]); const g = new THREE.ExtrudeGeometry(s, { depth: 4, bevelEnabled: false }); g.translate(0, 0, -2);
-      return mergeGeometries([paint(g, 0xcdc3a6, 0.08), box(0.06, 2.5, 0.06, 0, 1.25, 2.02, 0x5d4a35), box(0.7, 1.3, 0.02, 0, 0.65, 2.01, 0x3d372b)].map((q) => { q.deleteAttribute("uv"); return q; }))!;
+      return mergeGeometries([paint(g, 0xcdc3a6, 0.08), box(0.06, 2.5, 0.06, 0, 1.25, 2.02, 0x5d4a35), box(0.06, 2.1, 0.06, 0, 1.05, -1.93, 0x5d4a35), box(0.05, 0.05, 3.9, 0, 2.08, 0, 0x5d4a35), /* cumeeira e esteio de trás: aparecem quando o pano queima */ box(0.7, 1.3, 0.02, 0, 0.65, 2.01, 0x3d372b)].map((q, i) => { q.deleteAttribute("uv"); return pano(q, i && i < 4 ? 0 : 1); }))!;
     })();
     const wagon = (() => {
       const gs = [box(3.4, 0.12, 1.5, 0, 0.95, 0, 0x7a5c3b), box(3.4, 0.5, 0.06, 0, 1.25, 0.74, 0x85653f), box(3.4, 0.5, 0.06, 0, 1.25, -0.74, 0x85653f), box(2.4, 0.08, 0.1, 2.8, 0.8, 0, 0x5d4a35)];
@@ -103,10 +120,10 @@ export class Flora {
     const reg = (t: PropType, parts: [THREE.BufferGeometry, THREE.Material, THREE.Texture?, (THREE.BufferGeometry | null)?, (THREE.BufferGeometry | null)?][], pick = (_: number) => true, yo = 0) => {
       const ids = ter.props.map((_, i) => i).filter((i) => ter.props[i].t === t && pick(i)), ps = ids.map((i) => ter.props[i]), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), v = new THREE.Vector3();
       for (const [g, mat, map, medio, longe] of parts) {
-        const im = new THREE.InstancedMesh(g, mat, ps.length); im.castShadow = t !== "reed"; im.receiveShadow = true; if (map) im.customDepthMaterial = dep(map);
+        const im = new THREE.InstancedMesh(g, mat, ps.length); im.castShadow = t !== "reed"; im.receiveShadow = true; if (map) im.customDepthMaterial = dep(map); else if (mat === lona || mat === traste) im.customDepthMaterial = sombraLona;
         ps.forEach((p, i) => { const y = t === "reed" ? Math.max(ter.base[ter.idx(p.x, p.z)], -0.5) : ter.at(p.x, p.z); im.setMatrixAt(i, m.compose(v.set(p.x, y + yo, p.z), q.setFromEuler(e.set(0, p.r, 0)), s.setScalar(p.s))); });
-        im.computeBoundingSphere(); im.layers.enable(REFLEXO); this.group.add(im); if (t === "reed" || t === "tent" || t === "wagon") continue;
-        if (t === "tree" || t === "palm" || t === "bush") { const w = new THREE.Color(1, 1, 1); for (let i = 0; i < ps.length; i++) im.setColorAt(i, w); } if (medio !== undefined) this.especies.push({ src: im, copia: new Peca(im, this.copias, medio, longe ?? null), perto: t === "bush" ? 0.7 : 1, longe: t === "bush" ? 0.7 : 1 }); ids.forEach((id, i) => { const e = { im, i, leaf: !!map }, L = this.slot.get(id); if (L) L.push(e); else this.slot.set(id, [e]); });
+        im.computeBoundingSphere(); im.layers.enable(REFLEXO); this.group.add(im); if (t === "reed") continue;
+        if (t !== "mound") { const w = new THREE.Color(1, 1, 1); for (let i = 0; i < ps.length; i++) im.setColorAt(i, w); } if (medio !== undefined) this.especies.push({ src: im, copia: new Peca(im, this.copias, medio, longe ?? null), perto: t === "bush" ? 0.7 : 1, longe: t === "bush" ? 0.7 : 1 }); ids.forEach((id, i) => { const e = { im, i, leaf: !!map }, L = this.slot.get(id); if (L) L.push(e); else this.slot.set(id, [e]); });
       }
     };
     const leafM = foliage(leaf, 0xaebb74, 0.008), bushM = foliage(leaf, 0xaeb270, 0.02);
@@ -115,7 +132,7 @@ export class Flora {
     const [pa, pb, pc] = palmeira(); reg("palm", [[pa.pau, madeira, undefined, pb.pau, pc.pau], [pa.copa, foliage(frond, 0xc2c6a2, 0.01), frond, pb.copa, pc.copa]], undefined, -0.1);
     for (const v of [0, 1]) { const [a, b, c] = moita(v); reg("bush", [[a.pau!, madeira, undefined, b.pau, null], [a.copa, bushM, leaf, b.copa, c.copa]], (i) => vez.get(i)! % 2 === v); }
     reg("reed", [[tuft(1.5, 1.3, 2), foliage(reed, 0x8f8a55, 0.05, { thin: true, fade: 330 })]]);
-    reg("mound", [[mound, solid]]); reg("log", [[log, madeira]]); reg("tent", [[tent, solid]]); reg("wagon", [[wagon, solid]]); reg("crate", [[crate, solid]]);
+    reg("mound", [[mound, solid]]); reg("log", [[log, tora(true)]]); reg("tent", [[tent, lona]]); reg("wagon", [[pano(wagon, 0), traste]]); reg("crate", [[pano(crate, 0), traste]]);
 
     // macega
     const lay = (N: number, fade: number, seed: number) => { const rr = new Rng(seed), g = tuft(0.62, 0.95, 2), gm = foliage(blade, 0xffffff, 0.1, { grass: true, fade }), im = new THREE.InstancedMesh(g, gm, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), v = new THREE.Vector3(); let n = 0;
@@ -141,6 +158,7 @@ export class Flora {
     const far: THREE.Matrix4[] = [];
     for (let k = 0; k < 1500; k++) { const x = r.range(-330, W + 330), z = r.range(-330, D + 330), cx = clamp(x, 0, W), cz = clamp(z, 0, D), o = Math.hypot(x - cx, z - cz); if (o < 16 || (ter.at(cx, cz) < 0.3 && o < 120) || (x !== cx && Math.abs(z - esteroZ(x)) < 32)) continue; if (r.next() > 0.25 + o / 200) continue; far.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.6, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r.range(0, 6.28), 0)), new THREE.Vector3().setScalar(r.range(1, 1.7)))); }
     const fg = folhas([[0, 5.2, 0], [1.3, 4.3, 0.6], [-1.3, 4.1, -0.7], [0.4, 3.9, -1.4], [-0.3, 3.7, 1.4], [0.9, 2.5, 0.4], [-0.9, 2.3, -0.5]].map(([x, y, z]) => new THREE.Vector3(x, y, z)), 30, 2.5, 0.6, 12), fm = new THREE.InstancedMesh(fg, leafM, far.length); far.forEach((x, i) => fm.setMatrixAt(i, x)); fm.computeBoundingSphere(); fm.layers.enable(REFLEXO); this.group.add(fm);
+    const tronco = paint(cyl(0.13, 0.27, 6, 5).translate(0, -1.8, 0), 0x4a3a2a, 0.2), ft = new THREE.InstancedMesh(tronco, solid, far.length); ft.instanceMatrix = fm.instanceMatrix; ft.computeBoundingSphere(); ft.layers.enable(REFLEXO); this.group.add(ft); // sem ele, de perto da borda as copas pareciam flutuar
   }
   private ter: Terrain; private capim: { im: THREE.InstancedMesh; some: number; top: boolean }[] = [];
   /** Reparte o capim em quadras de uns 65 m, cada tufo no mesmo lugar: a câmera só desenha as que vê, e o tufo já sumiu depois de `some` metros. */
@@ -172,13 +190,19 @@ export class Flora {
     for (const { src, copia } of this.especies) { const g = copia.simples; if (!g || !src.castShadow) continue; const m = new THREE.InstancedMesh(g, src.material, 0); m.instanceMatrix = src.instanceMatrix; m.instanceColor = src.instanceColor; m.count = src.count; m.customDepthMaterial = src.customDepthMaterial; m.castShadow = true; m.frustumCulled = false; m.layers.set(FIXO); this.group.add(m); }
   }
   update(t: number, focus: THREE.Vector3) { this.uT.value = t; this.uFocus.value.copy(focus); }
-  private forma = new Map<Tree, number>(); private brasaT = 0; /** Moitas de que nada mais se vê: despedaçadas enquanto ardiam, ou carbonizadas e atingidas depois. */ private desfeitas = new Set<Tree>(); /** Paus de moita queimada ainda de pé, e a altura do chão em que estão. */ private paus = new Map<Tree, number>();
+  private trastes = new Map<Movel, number>(); private trasteQ = new Map<Movel, number>(); private trasteT = 0; private assento = -1; private forma = new Map<Tree, number>(); private brasaT = 0; /** Moitas de que nada mais se vê: despedaçadas enquanto ardiam, ou carbonizadas e atingidas depois. */ private desfeitas = new Set<Tree>(); /** Paus de moita queimada ainda de pé, e a altura do chão em que estão. */ private paus = new Map<Tree, number>();
   /** Árvores que tombam, queimam ou perdem a copa; obstáculos desfeitos por explosões. Devolve se alguma sombra mudou: a brasa que só esfria não conta. */
   sync(wild: Wild, now: number): boolean {
     let sumiu = this.gone < wild.gone.length; if (sumiu) this.muda++;
     for (const t of wild.touched) this.falling.add(t); wild.touched.length = 0;
     for (; this.gone < wild.gone.length; this.gone++) for (const e of this.slot.get(wild.gone[this.gone]) ?? []) { e.im.setMatrixAt(e.i, new THREE.Matrix4().makeScale(0, 0, 0)); e.im.instanceMatrix.needsUpdate = true; }
     for (const t of this.falling) if (t.fire > 0 || (t.char > 0 && !this.quente.has(t))) this.quente.set(t, now); if (now - this.brasaT > 0.2 || now < this.brasaT) { this.brasaT = now; for (const [t, a] of this.quente) { if (now - a > 70) this.quente.set(t, -1); this.falling.add(t); } for (const [t, y] of this.paus) if (Math.abs(this.ter.at(t.x, t.z) - y) > 0.12) { this.paus.delete(t); this.desfeitas.add(t); this.falling.add(t); } /* abriu-se o chão debaixo delas */ } // a brasa esfria devagar: cinco vezes por segundo bastam
+    if (this.ter.digVersion !== this.assento) { // uma granada abriu o chão: o que estava em cima desce com ele
+      const M = new THREE.Matrix4(), v = new THREE.Vector3(); this.assento = this.ter.digVersion; for (const q of wild.moveis) { const L = this.slot.get(q.p); if (!L || wild.gone.includes(q.p)) continue; const y = this.ter.at(q.x, q.z); for (const e of L) { e.im.getMatrixAt(e.i, M); if (Math.abs(v.setFromMatrixPosition(M).y - y) < 0.04) continue; M.elements[13] = y; e.im.setMatrixAt(e.i, M); e.im.instanceMatrix.needsUpdate = true; sumiu = true; } }
+    }
+    if (wild.ardendo.length || this.trastes.size) { // o que arde no acampamento, e a brasa que fica por um minuto
+      const c = new THREE.Color(); for (const q of wild.ardendo) this.trastes.set(q, now); if (now - this.trasteT > 0.15 || now < this.trasteT) { this.trasteT = now; for (const [q, a] of this.trastes) { const v = q.fire > 0 ? 1 : 1 - (now - a) / 60, u = (q.char * 12) | 0; if (this.trasteQ.get(q) !== u) { this.trasteQ.set(q, u); sumiu = true; } c.setRGB(Math.max(0.004, q.char), clamp(v, 0, 1), -1 - ((((q.de - q.r) % 6.2832) + 6.2832) % 6.2832)); for (const e of this.slot.get(q.p) ?? []) { e.im.setColorAt(e.i, c); e.im.instanceColor!.needsUpdate = true; } if (v <= 0) this.trastes.delete(q); } }
+    }
     if (this.cai) for (const t of this.falling) if (t.st === 1 && !this.caidas.has(t)) { this.caidas.add(t); if (t.char < 0.7) this.cai(t); }
     if (!this.falling.size) return sumiu; this.muda++; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const t of this.falling) {

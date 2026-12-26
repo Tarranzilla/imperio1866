@@ -6,6 +6,7 @@ import { angDiff, clamp, smooth, hypot } from "./rng.ts";
 import { Supply } from "./supply.ts";
 import { D, KITCHEN, W } from "./terrain.ts";
 import type { Sim } from "./sim.ts";
+import type { Movel } from "./wild.ts";
 import type { Box, Company, Side, Soldier } from "./types.ts";
 
 /** Gasto e ganho por hora do jogo. */
@@ -24,11 +25,11 @@ export interface Kitchen { x: number; z: number; pot: number; flow: Mapa }
 export interface Bearer { s: Soldier; k: number; st: "wait" | "fill" | "go" | "give"; n: number; c: Company | null; w: Soldier | null; t: number }
 
 export class Camp {
-  side: Side; c: Company; kitchens: Kitchen[] = []; cooks: Soldier[] = []; bearers: Bearer[] = []; tents: { x: number; z: number; r: number }[]; served = 0; slept = 0; dropped = 0;
+  side: Side; c: Company; kitchens: Kitchen[] = []; cooks: Soldier[] = []; bearers: Bearer[] = []; tents: { x: number; z: number; r: number; m: Movel }[]; served = 0; slept = 0; dropped = 0;
   private sim: Sim; private clock = 0; private beds: (Soldier | null)[] = [];
   constructor(sim: Sim, side: Side, c: Company) {
     this.sim = sim; this.side = side; this.c = c; const T = sim.ter; this.kitchens = KITCHEN.filter((k) => k.side === side).map((k) => ({ x: k.x, z: k.z, pot: 70, flow: T.mapa(k.x, k.z, side) }));
-    this.tents = T.props.filter((p) => p.t === "tent" && p.s < 1.2 && (side ? p.z < 60 : p.z > 300)).map((p) => ({ x: p.x, z: p.z, r: p.r }));
+    this.tents = sim.wild.moveis.filter((m) => m.t === "tent" && (side ? m.z < 60 : m.z > 300)).map((m) => ({ x: m.x, z: m.z, r: m.r, m }));
     for (let i = 0; i < 4; i++) this.cook(); this.bear(); this.bear();
   }
   refresh(k: Kitchen) { k.flow = this.sim.ter.mapa(k.x, k.z, this.side); }
@@ -49,7 +50,9 @@ export class Camp {
   bear() { const i = this.bearers.filter((b) => b.k === 1).length < this.bearers.filter((b) => b.k === 0).length ? 1 : 0, k = this.kitchens[i], s = this.enlist({ x: k.x + 2.5, z: k.z + (this.bearers.length % 4) - 1.5 }, false); if (!s) return false; this.bearers = this.bearers.filter((b) => b.s !== s); this.bearers.push({ s, k: i, st: "wait", n: 0, c: null, w: null, t: 0 }); return true; }
 
   // ---------- camas ----------
-  private taken(i: number) { const s = this.beds[i]; return !!s && s.st === "ok" && s.off?.k === "dormir" && s.off.bed === i; }
+  /** Barraca queimada, em chamas ou já fumegando: ninguém dorme nela nem ao lado. */
+  private perdida(i: number) { const m = this.tents[(i % (this.tents.length * 4)) >> 2].m; return m.char > 0 || m.soma > m.lim * 0.4; }
+  private taken(i: number) { if (this.perdida(i)) return true; const s = this.beds[i]; return !!s && s.st === "ok" && s.off?.k === "dormir" && s.off.bed === i; }
   /** Quatro por barraca; as vagas seguintes são no chão, em três fileiras de cada lado dela. */
   private spot(i: number) { const n = this.tents.length * 4, t = this.tents[(i % n) >> 2], k = i % 4, row = Math.floor(i / n), a = (k & 1 ? 1 : -1) * (row ? 1.55 + row : 0.62), b = k > 1 ? 0.95 : -0.95, s = Math.sin(t.r), c = Math.cos(t.r); return { x: clamp(t.x + c * a + s * b, 1.5, W - 1.5), z: clamp(t.z - s * a + c * b, 1.5, D - 1.5), f: t.r }; }
   private bed(s: Soldier) {
@@ -95,6 +98,7 @@ export class Camp {
   duty(s: Soldier, dt: number): boolean {
     const o = s.off!, S = this.sim, c = s.c; if (s.st !== "ok" || s.foe || s.up) { s.off = null; return false; }
     if ((s.thinkT -= dt) <= 0) { s.thinkT = 0.5; let hot = s.sup > 0.3 || S.t - s.hitT < 4 || S.medo.teme(s) || (c.order.k === "charge" && s.sleep > 0.1); const N = S.mente.on.noticia ? S.mente.noticia : null, dorme = !!N && o.k === "dormir" && o.st === "on"; if (dorme && (S.t > N!.acorda[s.id] || (N!.barulho(s.x, s.z) > 2.5 && s.sleep > 0.06))) { N!.acorda[s.id] = 1e9; if (s.sleep > 0.06) hot = true; } if (!hot) for (const e of S.known[s.side]) if (hypot(e.x - s.x, e.z - s.z) < (dorme ? 9 : 42)) { hot = true; break; } if (hot && !(N && o.k === "dormir" && o.st !== "go" && S.t - s.hitT >= 4 && s.sleep > 0.06)) { this.back(s); return false; } if (hot && o.st === "on") { o.st = "up"; o.t = 0; } }
+    if (o.k === "dormir" && o.bed >= 0 && o.st !== "up" && this.perdida(o.bed)) { if (o.st === "go") { this.back(s); return false; } o.st = "up"; o.t = 0; }
     if (o.st === "up") { s.v = 0; s.act = "idle"; s.pose = 1; s.low = true; if ((o.t += dt) < DESPERTA) return true; this.back(s); return false; } // acordado: senta, olha em volta e só então se levanta
     if (o.st === "go") { const d = this.go(s, o.x, o.z); s.pose = 0; s.low = false; s.pace = 2.1; s.act = "idle"; const near = o.bed < 0, com = !!o.item?.com || o.k === "canto", R = com ? 0.3 : near ? 0.6 : 1.7; if (d > R && (o.t += dt) < (o.k === "espia" || o.k === "licao" || com ? 45 : near ? 14 : 240)) { if (near && d < 9) { s.gx = o.x; s.gz = o.z; s.low = S.ter.dig[S.ter.idx(s.x, s.z)] < -0.4 && c.cd < 200; s.pose = s.low ? 1 : 0; s.pace = 1.4; } if (com && d <= 0.55) s.v = Math.max(s.v, 0.2); /* parado, ele só arranca para mais de 55 cm: dá o passo que falta */ S.walk(s, dt); return true; }
       o.st = "on"; o.t = 0; if (o.k === "dormir") S.mente.noticia.acorda[s.id] = 1e9; if (d <= R) { s.x = o.x; s.z = o.z; } else if (o.k === "dormir") { o.item = undefined; const b = S.homes.level(s); o.bed = -2; o.f = b.f; o.h = b.h; } else if (o.k === "roda" || o.k === "obra" || o.k === "espia" || o.k === "licao" || o.k === "rancho" || o.k === "canto") { this.back(s); return false; } } // caminho fechado: deita onde está

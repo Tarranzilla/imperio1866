@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { D, W } from "../sim/terrain";
 import { REFLEXO } from "./agua";
 import type { Gfx } from "./detail";
+import { FUMO_GLSL } from "./sombra-fumaca";
 
 /** Camada do que não anda: só ela entra no mapa de longe. */
 export const FIXO = 5;
@@ -32,6 +33,7 @@ const NEAR = 10, FAR = 900, CAMPO = 330;
     const P = K.shadowmap_pars_fragment, fim = P.lastIndexOf("#endif");
     K.shadowmap_pars_fragment = P.slice(0, fim) + /* glsl */ `
 	#if NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )
+	${FUMO_GLSL}
 	float sombraMacia( sampler2DShadow m, vec2 tam, float bias, float tpm, vec4 c ) {
 		c.z += bias; if( any( lessThan( c.xy, vec2( 0. ) ) ) || any( greaterThan( c.xy, vec2( 1. ) ) ) || c.z > 1. ) return 1.;
 		float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, k = tpm / tam.x; const float M = 1. / ${(FAR - NEAR).toFixed(1)};
@@ -49,7 +51,7 @@ const NEAR = 10, FAR = 900, CAMPO = 330;
 		vec2 q = abs( vDirectionalShadowCoord[ 1 ].xy - .5 ) * 2.; float b = smoothstep( .86, .98, max( q.x, q.y ) ), s = 1.;
 		if( b < 1. ) { DirectionalLightShadow L = directionalLightShadows[ 1 ]; s = L.shadowRadius < 0. ? sombraMacia( directionalShadowMap[ 1 ], L.shadowMapSize, L.shadowBias, - L.shadowRadius, vDirectionalShadowCoord[ 1 ] ) : getShadow( directionalShadowMap[ 1 ], L.shadowMapSize, 1., L.shadowBias, L.shadowRadius, vDirectionalShadowCoord[ 1 ] ); }
 		if( b > 0. ) { DirectionalLightShadow L = directionalLightShadows[ 0 ]; s = mix( s, getShadow( directionalShadowMap[ 0 ], L.shadowMapSize, 1., L.shadowBias, L.shadowRadius, vDirectionalShadowCoord[ 0 ] ), b ); }
-		return s;
+		return s * luzPelaFumaca( vDirectionalShadowCoord[ 0 ].xy );
 	}
 	#endif
 ` + P.slice(fim);
@@ -65,6 +67,8 @@ export class Sombras {
     sol.castShadow = true; p.normalBias = 0.06; p.camera.near = NEAR; p.camera.far = FAR;
     scene.add(l, l.target, sol, sol.target); // nesta ordem: folhas e capim leem a última luz calculada, que tem de ser o sol
   }
+  /** Câmera do mapa do campo inteiro. */
+  get olho() { return this.longe.shadow.camera; }
   /** Grupos parados, refeitos por outros arquivos ao longo da batalha; a flora cuida das próprias malhas. */
   fixa(...g: THREE.Object3D[]) { this.fixos.push(...g); }
   /** Algo parado mudou: árvore caiu, peça ficou pronta. `aos`: mudança que não para, como a terra sendo cavada; essa se junta e sai a cada 2 s. */

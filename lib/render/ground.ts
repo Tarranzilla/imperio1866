@@ -122,11 +122,11 @@ export class Ground {
   }
   private lume: Uint8Array | null = null; private bra = new Map<number, number>(); private lumeT = 0;
   /** Leva o fogo do capim para o chão e para os tufos. `parte`: quanto da queima da casa já passou. A borda queimada anda porque a vizinha de trás já está em 1 quando a da frente ainda cresce. */
-  fogo(w: { burning: number[]; fresh: number[]; heat: Float32Array; ash: Uint8Array; fuel: Float32Array }, dt: number, parte: (i: number) => number) {
+  fogo(w: { burning: number[]; fresh: number[]; heat: Float32Array; ash: Uint8Array; fuel: Float32Array; seca(i: number): number }, dt: number, parte: (i: number) => number) {
     for (const i of w.fresh) this.bra.set(i, 1); if (!w.burning.length && !this.bra.size) return; if ((this.lumeT += dt) < 0.25) return; const e = this.lumeT; this.lumeT = 0;
     if (!this.lume) { this.lume = new Uint8Array(FW * FD * 4); const t = new THREE.DataTexture(this.lume, FW, FD); t.magFilter = t.minFilter = THREE.LinearFilter; this.calor.value = t; }
     const L = this.lume; for (const i of w.burning) { const k = parte(i), o = i * 4, X = i % FW, Z = (i / FW) | 0; L[o] = forca(k) * 255; L[o + 1] = Math.min(255 * smooth(0.1, 0.6, k), L[o + 1] + e * 70); L[o + 3] = Math.max(L[o + 3], Math.min(255, k * 330)); if (k < 0.08 || k > 0.8) continue;
-      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = X + a, z = Z + b, j = z * FW + x; if ((a || b) && x >= 0 && z >= 0 && x < FW && z < FD && !w.ash[j] && w.fuel[j] > 0.04) L[j * 4 + 2] = Math.min(200, L[j * 4 + 2] + e * (a && b ? 14 : 24)); } } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4 + 3] = 255; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = X + a, z = Z + b, j = z * FW + x; if ((a || b) && x >= 0 && z >= 0 && x < FW && z < FD && !w.ash[j] && w.fuel[j] > 0.04) L[j * 4 + 2] = Math.max(L[j * 4 + 2], 215 * w.seca(j)); /* seca na medida do calor que já recebeu */ } } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4 + 3] = 255; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
   }
   get finos() { return this.relevo.count; }
   /** Sobe quando o chão que se vê muda. */ get vez() { return this.relevo.vez; }

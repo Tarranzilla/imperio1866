@@ -995,10 +995,10 @@ export class Soldiers {
   /** Homens desenhados um pouco atrás de onde a simulação já os tem: ficam até `ate` e depois alcançam o passo. */
   private fica = new Map<number, Fica>();
   private atrasa(s: Soldier, x: number, z: number, f: number, seg: number) { const F = this.fica.get(s.id); if (F) { F.ate = this.sim.t + seg; return; } this.fica.set(s.id, { x, z, f, v: 0, r: [], ate: this.sim.t + seg, max: 1.5, b: this.lona(s, x, z), foi: false, vive: this.acampado(s, x, z) ? this.sim.t + 4 : 0 }); }
-  private acampado(s: Soldier, x: number, z: number) { return this.sim.camp[s.side].tents.some((p) => Math.abs(p.x - x) < 8 && Math.abs(p.z - z) < 8); }
+  private acampado(s: Soldier, x: number, z: number) { return this.sim.camp[s.side].tents.some((p) => !p.m.char && Math.abs(p.x - x) < 8 && Math.abs(p.z - z) < 8); }
   private lona(s: Soldier, x: number, z: number): Lona | undefined {
     const dentro = (b: Lona) => { const [u, v] = this.naLona(b, x, z); return Math.abs(u) < b.w && Math.abs(v) < b.d; };
-    for (const p of this.sim.camp[s.side].tents) if (Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3) { const b = { x: p.x, z: p.z, c: Math.cos(p.r), s: Math.sin(p.r), w: 1.75, d: 2.05, abre: 1, cega: true }; if (dentro(b)) return b; }
+    for (const p of this.sim.camp[s.side].tents) if (!p.m.char && Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3) { const b = { x: p.x, z: p.z, c: Math.cos(p.r), s: Math.sin(p.r), w: 1.75, d: 2.05, abre: 1, cega: true }; if (dentro(b)) return b; }
     for (const h of this.sim.homes.all.values()) if (Math.hypot(h.t.a.x - x, h.t.a.z - z) < 60) for (const q of h.L) if (q.k === "barraca" && q.p > 0.5 && Math.abs(q.x - x) < 3 && Math.abs(q.z - z) < 3) { const b = { x: q.x, z: q.z, c: Math.cos(q.f), s: Math.sin(q.f), w: 1.3, d: 1.35, abre: -1, cega: false }; if (dentro(b)) return b; }
     return undefined;
   }
