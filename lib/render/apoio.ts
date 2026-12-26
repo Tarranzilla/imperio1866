@@ -28,7 +28,8 @@ export const chaoDeDeitar = (chao: Altura, pilha: Pile, sacos: Sacos): Altura =>
 class Molde extends Rag { vivo = true; still = true; constructor() { super(1, false); } }
 /** `ant`: juntas do último desenho; `crua`: as mesmas antes da emenda; `dif`: o que falta gastar. `d`: último quadro em que mandou nele; `feito`: `ant` foi desenhada daqui; `deve`: tem direito a uma procura.
  *  `vx`, `vz`, `vg`: desvio do lugar da simulação; `u`: quanto dele já andou, em `dur` segundos; `resta`: quanto ainda vale; `ax`, `az`: onde a simulação o tinha. */
-interface Ficha { e: EstadoApoio; ant: Float32Array; crua: Float32Array; dif: Float32Array; te: number; T: number; d: number; on: boolean; tem: boolean; feito: boolean; salta: boolean; deve: boolean; ac: number; vx: number; vz: number; vg: number; u: number; dur: number; resta: number; ax: number; az: number }
+interface Ficha { e: EstadoApoio; ant: Float32Array; crua: Float32Array; dif: Float32Array; te: number; T: number; d: number; on: boolean; tem: boolean; feito: boolean; salta: boolean; deve: boolean; ac: number; vx: number; vz: number; vg: number; u: number; dur: number; resta: number; ax: number; az: number; /** Segundos até conferir se o corpo entra no terreno, e quantas vezes já se procurou outro lugar por isso. */ ve: number; vezes: number }
+/** O que passa da última junta: daqui, por ali, tantos metros além, com esta grossura. Bicos dos pés e dedos. */ const PONTAS = [[10, 12, 0.14, 0.04], [11, 13, 0.14, 0.04], [6, 8, 0.11, 0.025], [7, 9, 0.11, 0.025]] as const;
 const EMENDA = 0.42, PERTO = 52, COSTURA = 0.1;
 
 /** Na emenda, nenhuma junta anda mais que 6 m/s. */
@@ -40,8 +41,8 @@ export class Apoio {
   /** `alt`: o de `chaoDeDeitar`. */
   constructor(m: Meios, alt: Altura) { this.m = m; this.alt = alt; }
 
-  private abre(i: number) { const F = this.livres.pop() ?? { e: novoApoio(), ant: new Float32Array(N), crua: new Float32Array(N), dif: new Float32Array(N), te: -1, T: 1, d: -1, on: false, tem: false, feito: false, salta: false, deve: false, ac: 0, vx: 0, vz: 0, vg: 0, u: 0, dur: 1, resta: 0, ax: 0, az: 0 }; this.zera(F); F.deve = false; F.d = -1; return (this.L[i] = F); }
-  private zera(F: Ficha) { F.e.ok = false; F.te = -1; F.on = F.tem = F.feito = F.salta = false; F.ac = 0; F.resta = 0; }
+  private abre(i: number) { const F = this.livres.pop() ?? { e: novoApoio(), ant: new Float32Array(N), crua: new Float32Array(N), dif: new Float32Array(N), te: -1, T: 1, d: -1, on: false, tem: false, feito: false, salta: false, deve: false, ac: 0, vx: 0, vz: 0, vg: 0, u: 0, dur: 1, resta: 0, ax: 0, az: 0, ve: 0, vezes: 0 }; this.zera(F); F.deve = false; F.d = -1; return (this.L[i] = F); }
+  private zera(F: Ficha) { F.e.ok = false; F.te = -1; F.on = F.tem = F.feito = F.salta = false; F.ac = 0; F.resta = 0; F.ve = 1; F.vezes = 0; }
   /** Pelo que a simulação diz, é caso de apoio? Mortos, padiola, arrasto e esteira ficam de fora; quem atira deitado também, por ora. */
   private quer(s: Soldier) {
     if (s.st === "down") return s.lift < 0.05 && s.helper?.act !== "drag" && caido(s) && !this.m.noCavalo(s.id); if (s.st !== "ok" && s.st !== "rout") return false;
@@ -70,7 +71,18 @@ export class Apoio {
     let salta = F.salta || serve !== F.on; if (!salta && F.feito) { const c = F.crua, lim = COSTURA + 3 * max(0, dt - 1 / 60); for (let e = 0; e < 45; e++) if (abs(p[e] - c[e]) > lim) { salta = true; break; } }
     F.crua.set(p); F.on = serve; F.salta = false; if (salta && F.tem) { let v = 0; for (let e = 0; e < N; e++) { F.dif[e] = F.ant[e] - p[e]; if (e < 45) v = max(v, abs(F.dif[e])); } if (v < 1.5) { F.te = 0; F.T = max(EMENDA, min(0.9, v)); } } // o que muda de uma vez se gasta aos poucos; quem a simulação levou para longe, não
     if (F.te >= 0) { F.te += dt; const w = 1 - suave(F.te / F.T); if (w <= 0) F.te = -1; else { for (let e = 0; e < N; e++) p[e] += F.dif[e] * w; if (serve) for (let j = 0; j < 15; j++) { const e = j * 3, y = this.alt(p[e], p[e + 2]) + HOMEM.raio[j] * k * 0.85; if (p[e + 1] < y) p[e + 1] = min(y, p[e + 1] + F.te); } freia(p, F.ant, dt); const r = suave(F.te / 0.2), c = this.copia; c.set(p); g.arruma(5); if (r < 1) for (let e = 0; e < N; e++) p[e] = c[e] + (p[e] - c[e]) * r; } } // a pose de onde ele vem nem sempre tem os ossos na medida
-    if (!serve && F.te < 0) { this.esquece(i); return; } F.ant.set(p); F.tem = F.feito = true; this.veste(s);
+    if (!serve && F.te < 0) { this.esquece(i); return; } F.ant.set(p); F.tem = F.feito = true; this.confere(s, F, dt); this.veste(s);
+  }
+  /** Já quieto, e com o corpo dentro da parede da vala ou da cratera (caiu dali, foi largado ali, ou a terra mudou): volta a ter direito a uma procura, três vezes no máximo. Com camarada ou padiola a caminho, fica quieto. */
+  private confere(s: Soldier, F: Ficha, dt: number) { if (dt <= 0 || !F.on || F.te >= 0 || F.deve || s.crawl || s.helper || s.carrier || F.resta > 0 || F.vezes > 2 || (F.ve -= dt) > 0) return; F.ve = 1.5; if (this.mexida(this.g.p[0], this.g.p[2]) && this.fundo(this.g.p, this.g.k) < -0.035) { F.deve = true; F.vezes++; } }
+  /** Há terra cavada, amontoada ou revolvida a um passo daqui? */
+  private mexida(x: number, z: number) { const T = this.m.S.ter; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const i = T.idx(x + a, z + b); if (abs(T.dig[i]) > 0.08 || T.scar[i] > 0.06) return true; } return false; }
+  /** Quanto o corpo entra no terreno, em metros: as cápsulas por baixo e, por causa das paredes, o que passa delas: bicos dos pés, dedos e lados do tronco. */
+  private fundo(p: Float32Array, k: number) {
+    let m = 9; const ve = (x: number, y: number, z: number) => { m = min(m, y - this.alt(x, z)); };
+    for (const [a, b, u, c, d, v, r0, r1] of HOMEM.capas) { const A = a * 3, B = b * 3, C = c * 3, E = d * 3, x0 = p[A] * (1 - u) + p[B] * u, y0 = p[A + 1] * (1 - u) + p[B + 1] * u, z0 = p[A + 2] * (1 - u) + p[B + 2] * u, x1 = p[C] * (1 - v) + p[E] * v, y1 = p[C + 1] * (1 - v) + p[E + 1] * v, z1 = p[C + 2] * (1 - v) + p[E + 2] * v; for (let t = 0; t <= 1; t += 0.5) ve(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - (r0 + (r1 - r0) * t) * k, z0 + (z1 - z0) * t); }
+    for (const [a, b, l, r] of PONTAS) { const A = a * 3, B = b * 3, x = p[B] - p[A], y = p[B + 1] - p[A + 1], z = p[B + 2] - p[A + 2], c = (l * k) / (hyp(x, y, z) || 1); ve(p[B] + x * c, p[B + 1] + y * c - r * k, p[B + 2] + z * c); }
+    let X = p[9] - p[6], Z = p[11] - p[8]; const l = (0.18 * k) / (hyp(X, p[10] - p[7], Z) || 1); X *= l; Z *= l; /* de lado, o ombro de baixo repousa no chão, e não conta */ for (const u of [-0.1, 0.35, 0.8]) for (const e of [-1, 1]) ve(p[0] + (p[3] - p[0]) * u + X * e, p[1] + (p[4] - p[1]) * u - 0.07 * k, p[2] + (p[5] - p[2]) * u + Z * e); return m;
   }
   private fz = new Float64Array(6);
   /** O fuzil atravessado nas costas de quem rasteja vai com o tronco, e não ao chão: guarda onde ele está no referencial do tronco, ou o põe de volta ali, por `w`. */

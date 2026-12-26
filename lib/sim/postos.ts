@@ -60,6 +60,10 @@ export class Postos {
   refaz() { for (const p of this.L) p.flow = this.sim.ter.mapa(p.x, p.z, this.side); }
   private leva(p: Posto) { const q = p.muda!; p.x = q.x; p.z = q.z; p.muda = null; p.flow = this.sim.ter.mapa(q.x, q.z, this.side); p.st = "vai"; p.obra = 0; p.dano = 0; p.ocioso = 0; this.versao++; }
   private some(p: Posto) { for (const e of p.enf) this.dispensa(e); p.enf = []; this.L = this.L.filter((q) => q !== p); this.versao++; for (const s of this.sim.lados[this.side]) if (s.posto === p) s.posto = null; }
+  /** Quantos inimigos vistos há em volta deste ponto, e quantos dos nossos para segurá-los. */
+  private forcas(x: number, z: number): [number, number] { const S = this.sim; let ini = 0, own = 0; for (const e of S.known[this.side]) if (e.st === "ok" && hypot(e.x - x, e.z - z) < 85) ini++; if (ini >= 8) for (const s of S.lados[this.side]) if (s.st === "ok" && !s.medic && hypot(s.x - x, s.z - z) < 55) own++; return [ini, own]; }
+  /** A frente cedeu: o computador recolhe o posto antes que o inimigo chegue. Quem está nas esteiras fica para as padiolas, que o levam mais para trás. */
+  private recua(p: Posto) { const h = HOSPITAL[this.side], d = hypot(h.x - p.x, h.z - p.z), q = d > 130 ? this.lugar(p.x + ((h.x - p.x) / d) * 70, p.z + ((h.z - p.z) / d) * 70, p) : ""; for (const w of p.camas) if (w) this.larga(w); p.camas.fill(null); if (typeof q === "string") { this.fecha(p); return; } p.muda = q; if (p.st === "vai") this.leva(p); else p.st = "fecha"; }
   /** Volta ao hospital, e lá fica à disposição. */
   private dispensa(e: Soldier) { this.trata.delete(e); if (e.st !== "ok") return; e.act = "idle"; this.livresE.push(e); }
   /** Um enfermeiro sai do hospital para o posto. */
@@ -141,11 +145,11 @@ export class Postos {
   // ---------- o comando do computador ----------
   /** Um posto atrás da companhia mais avançada, antes mesmo de ela combater, ou da mais castigada; o que ficou longe da luta muda para lá. */
   planeja() {
-    const S = this.sim, h = HOSPITAL[this.side]; if (S.t < this.plano) return; this.plano = S.t + 10; let b: { x: number; z: number } | null = null, bv = 0;
+    const S = this.sim, h = HOSPITAL[this.side]; for (const p of [...this.L]) if (p.st !== "fecha") { const [ini, own] = this.forcas(p.x, p.z); if (ini >= 8 && ini > own) this.recua(p); } if (S.t < this.plano) return; this.plano = S.t + 10; let b: { x: number; z: number } | null = null, bv = 0;
     for (const c of S.cos) {
       if (c.side !== this.side || c.active < 8 || c.cav || c.band || c.eng || c.routing > c.active) continue; const hd = hypot(h.x - c.cx, h.z - c.cz); if (hd < 115) continue; const luta = c.cd < 170, k = luta ? 65 : 55, x = c.cx + ((h.x - c.cx) / hd) * k, z = c.cz + ((h.z - c.cz) / hd) * k; if (this.L.some((p) => { const q = p.muda ?? p; return (p.st !== "fecha" || p.muda) && hypot(q.x - x, q.z - z) < 80; })) continue;
       let v = luta ? 1.5 : 0.5; for (const s of S.lados[this.side]) if (s.st === "down" && hypot(s.x - c.cx, s.z - c.cz) < 55) v++; v += hd / 200; if (v > bv) { bv = v; b = { x, z }; }
     }
-    if (!b) return; if (this.L.length < 2 || (this.L.length < POSTOS && bv > 7)) { this.abre(b.x, b.z); return; } const p = this.L.find((q) => q.st === "pronto" && q.ocioso > 40); if (p) this.muda(p, b.x, b.z);
+    if (!b) return; const [ini, own] = this.forcas(b.x, b.z); if (ini >= 8 && ini > own * 0.8) return; if (this.L.length < 2 || (this.L.length < POSTOS && bv > 7)) { this.abre(b.x, b.z); return; } const p = this.L.find((q) => q.st === "pronto" && q.ocioso > 40); if (p) this.muda(p, b.x, b.z);
   }
 }

@@ -10,7 +10,7 @@ import { HOSPITAL } from "../lib/sim/terrain.ts";
 import type { Soldier } from "../lib/sim/types.ts";
 import { selo } from "./batalha.mts";
 /** Batalha inteira em cada semente: [desligada, como o jogo antes da retirada (f9d3ee5) mais o socorro longe do fogo; ligada: o protótipo com leito 2 mais as duas regras do fogo]. Mudou outra regra da simulação? Estes números mudam, e é preciso anotar os novos. Os de agora são de 25/12/2026, com os ferimentos por gravidade e os postos avançados. */
-const SELOS: Record<number, [number, number]> = { 100: [-711294765, -697246945], 101: [-135528722, -458038230], 102: [828841891, 549541614], 103: [1219389568, -976765549], 104: [1053840986, -982054736], 105: [-1353265349, -292954548], 115: [-1502872418, 1415613223], 117: [897035062, 1579052789], 119: [1852144023, 543056524] };
+const SELOS: Record<number, [number, number]> = { 100: [-1114865977, -1469316359], 101: [-955369638, -162965238], 102: [-2088903198, -2107990316], 103: [-1310059141, -1347123272], 104: [1678797722, -1487738912], 105: [-2055634626, -1954097059], 115: [63110905, -151291138], 117: [1661224312, 1467609417], 119: [2047143201, 1966209100] };
 type Volta = { t: number; d: number; fim: string; entregou: boolean; /** No fim: metros até o centro da companhia, homens que ela ainda tem, e se marcha. */ df: number; cia: number; marcha: boolean };
 const pc = (L: number[], q: number) => { const l = [...L].sort((a, b) => a - b); return l.length ? +l[Math.floor((l.length - 1) * q)].toFixed(2) : NaN; };
 

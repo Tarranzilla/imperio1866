@@ -62,12 +62,12 @@ export function apoia(p: Float32Array, base: number, E: EstadoApoio, H: Altura, 
 
 /** Lugar achado: quadril em (x, z), corpo no rumo `f`, dos pés para a cabeça; `nota`: quanto pior, maior. */
 export interface Vaga { x: number; z: number; f: number; nota: number }
-const h = new Float64Array(21), CORPO = [-0.6, -0.1, 0.4, 0.8], GANHO = 0.12;
+const h = new Float64Array(21), CORPO = [-0.6, -0.1, 0.4, 0.8], GANHO = 0.12, PASSO = 0.32; // do bico do pé ao alto da cabeça
 /** Quanto custa deitar aqui: o chão quebrado sob o corpo, a ladeira (pior de cabeça para baixo), a água e o que `livre` cobrar. */
 function nota(X: number, Z: number, F: number, k: number, alt: Altura, livre: Altura) {
-  const s = sin(F), c = cos(F); for (let v = -1; v <= 1; v++) for (let i = 0; i < 7; i++) { const u = (-0.95 + i * 0.29) * k; h[(v + 1) * 7 + i] = alt(X + s * u + c * v * 0.2, Z + c * u - s * v * 0.2); }
+  const s = sin(F), c = cos(F); for (let v = -1; v <= 1; v++) for (let i = 0; i < 7; i++) { const u = (-1.1 + i * PASSO) * k; h[(v + 1) * 7 + i] = alt(X + s * u + c * v * 0.2, Z + c * u - s * v * 0.2); }
   let me = 0, mu = 0, lat = 0, q = 0; for (let i = 0; i < 7; i++) { const y = (h[i] + h[i + 7] + h[i + 14]) / 3; me += y / 7; mu += (y * (i - 3)) / 28; lat += (h[i + 14] - h[i]) / 7; } for (let i = 0; i < 21; i++) q = max(q, abs(h[i] - me - mu * ((i % 7) - 3)));
-  const gu = mu / (0.29 * k); let pena = 0; for (let i = 0; i < 4; i++) pena = max(pena, livre(X + s * CORPO[i] * k, Z + c * CORPO[i] * k)); return q * 6 + abs(lat / 0.4) * 1.6 + abs(gu) * 0.8 + max(0, -gu) * 1.2 + max(0, -0.1 - me) * 4 + pena;
+  const gu = mu / (PASSO * k); let pena = 0; for (let i = 0; i < 4; i++) pena = max(pena, livre(X + s * CORPO[i] * k, Z + c * CORPO[i] * k)); return q * 6 + abs(lat / 0.4) * 1.6 + abs(gu) * 0.8 + max(0, -gu) * 1.2 + max(0, -0.1 - me) * 4 + pena;
 }
 /** O melhor entre 17 lugares até 0,6 m e 9 rumos até 1,6 rad. `livre` devolve a pena do ponto: corpo vizinho, outro estorvo. Fica onde está se o ganho é pouco. */
 export function procura(x: number, z: number, F: number, k: number, alt: Altura, livre: Altura, sai: Vaga): Vaga {
