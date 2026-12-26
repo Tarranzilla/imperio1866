@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Game } from "@/lib/render/game";
 import { AMMO, CAP } from "@/lib/sim/supply";
-import { WORKS, type Kind } from "@/lib/sim/terrain";
+import { WORKS, type Kind, type Trench } from "@/lib/sim/terrain";
 import { SOUND, TUNES, type Tune } from "@/lib/sim/band";
 import { LEAD } from "@/lib/sim/sim";
 import { clock, enfermeiroDe, esta, fatoEm, feridaDe, jeitoDe, nameOf, porque, postoEm, pracaDe, situacao, stateOf, statusOf, story } from "@/lib/names";
@@ -267,13 +267,14 @@ function Caixa({ g, click }: P) {
     <div className="extra">{!S.alive && <button onClick={click(() => g.recruit(1))}>Criar carregador <kbd>K</kbd></button>}<button onClick={click(() => g.removeBox())}>Retirar a caixa</button></div></Barra>;
 }
 
+const guarnicao = (g: P["g"], t: Trench) => { const L = g.sim.cos.filter((c) => c.trench === t && c.active > 0), n = L.reduce((a, c) => a + c.active, 0); return L.length > 1 ? `Guarnecida por ${L.length} companhias, ${n} homens: ${L.map(nome).join(", ")}.` : L.length ? `Guarnecida pela ${nome(L[0])}, ${n} homens.` : ""; };
 function Obra({ g, click }: P) {
   const S = g.sim, tr = g.trench!, job = g.work(tr), fazendo = job.dig || tr.raze, done = S.ter.done(tr);
   return (
     <Barra rotulo="Obra" titulo={`${tr.kind ? WORKS[tr.kind] : tr.up >= 1 ? "Trincheira reforçada" : "Trincheira"}${tr.dois ? " de dois lados" : ""}`} sub={tr.raze ? `Sendo desmanchada, resta ${Math.ceil(done * 100)}%` : job.dig ? `${tr.kind ? "Pronta" : "Cavada"} ${Math.floor(job.p * 100)}%` : tr.kind ? "Pronta" : tr.up >= 1 ? "Com sacos de areia" : tr.up > 0 ? `Sacos de areia: ${Math.floor(tr.up * 100)}%` : "Parapeito só de terra"}>
-      <p>{job.c ? `Guarnecida pela ${nome(job.c)}, ${job.c.active} homens.` : job.dig ? "Ninguém trabalhando nela." : "Vazia."}{job.w > 0 && (job.dig || tr.want || tr.raze) ? ` ${job.w} trabalhando, faltam ${Math.ceil(job.left)} s.` : ""}</p>
+      <p>{job.c ? guarnicao(g, tr) : job.dig ? "Ninguém trabalhando nela." : "Vazia."}{job.w > 0 && (job.dig || tr.want || tr.raze) ? ` ${job.w} trabalhando, faltam ${Math.ceil(job.left)} s.` : ""}</p>
       <div className="extra">
-        {(fazendo || tr.kind < 2) && <><button disabled={!!job.c && !tr.raze} title="A companhia livre mais próxima assume; engenheiros têm preferência numa obra por terminar." onClick={click(() => g.assign(tr))}>{fazendo ? "Terminar" : "Guarnecer"}</button><button data-on={g.giving} title="Escolha a companhia que fica responsável por esta obra." onClick={click(() => g.give())}>Escolher companhia <kbd>H</kbd></button></>}
+        {(fazendo || tr.kind < 2) && <><button disabled={!!job.c && !tr.raze} title="A companhia livre mais próxima assume; engenheiros têm preferência numa obra por terminar." onClick={click(() => g.assign(tr))}>{fazendo ? "Terminar" : "Guarnecer"}</button><button data-on={g.giving} title="Escolha a companhia que vai para esta obra. Quem já está nela fica." onClick={click(() => g.give())}>Mandar companhia <kbd>H</kbd></button></>}
         {!tr.kind && !tr.raze && !job.dig && <button disabled={tr.up >= 1} data-on={tr.want} title={`Sacos de areia ${tr.dois ? "nos dois parapeitos. 1 min com a companhia inteira, 2 min" : "no parapeito. 30 s com a companhia inteira, 1 min"} com metade dos homens.`} onClick={click(() => g.improve())}>{tr.up >= 1 ? "Já reforçada" : tr.want ? "Parar os sacos de areia" : "Pôr sacos de areia"} <kbd>U</kbd></button>}
         {!S.fixed(tr) && <button data-on={tr.raze} title="Tapa a vala ou desfaz a obra. Leva metade do tempo de construir." onClick={click(() => g.raze())}>{tr.raze ? "Parar desmanche" : done < 0.03 ? "Cancelar obra" : "Desmanchar"} <kbd>Del</kbd></button>}
       </div>

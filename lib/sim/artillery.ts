@@ -94,7 +94,7 @@ export class Artillery {
   // ---------- guarnição ----------
   private turn(s: Soldier, f: number, dt: number) { s.face += clamp(angDiff(s.face, f) * 3.5, -2.8, 2.8) * dt; }
   /** Anda até o lugar e se ajeita nele, a passos curtos, até o palmo certo. Verdadeiro enquanto ainda caminha. */
-  private reach(s: Soldier, dt: number) { if (this.sim.walk(s, dt)) return true; const x = s.gx - s.x, z = s.gz - s.z, d = hypot(x, z); if (d > 0.04) { const k = Math.min(1, (0.55 * dt) / d); s.x += x * k; s.z += z * k; s.v = d > 0.15 ? 0.5 : 0; } return false; }
+  private reach(s: Soldier, dt: number) { if (this.sim.walk(s, dt)) return true; const F = this.sim.wild; if (F.alight && F.receio(s.gx, s.gz) > this.sim.medo.tol(s)) { s.act = "idle"; return true; } /* fogo no posto: espera onde está */ const x = s.gx - s.x, z = s.gz - s.z, d = hypot(x, z); if (d > 0.04) { const k = Math.min(1, (0.55 * dt) / d); s.x += x * k; s.z += z * k; s.v = d > 0.15 ? 0.5 : 0; } return false; }
   /** Leva cada servente ao seu dever do momento: empurrar, recarregar, tapar os ouvidos ou esperar. */
   private drill(g: Gun, dt: number) {
     const S = this.sim, on = g.crew.map((s) => s.st === "ok" && s.gun === g && !g.box.by.includes(s)), sec = GUN.load - g.t, since = S.t - g.fireT, shot = g.cue >= 0 || since < 1.8, push = !!g.to || (g.rec > 0.03 && !shot), aqui = on.map((v, k) => v && hypot(g.crew[k].x - g.x, g.crew[k].z - g.z) < 8), who = [0, 1, 2, 3, 4].map((k) => (aqui[k] ? k : COBRE[k].find((q) => aqui[q]) ?? -1)), da = g.sol ? Math.abs(angDiff(g.face, g.sol.yaw)) : 0; g.turning = !shot && !push && da > 0.03 && this.aponta(g);

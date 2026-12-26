@@ -153,7 +153,7 @@ export class Homes {
   /** A peça a que pertence este lugar. */
   dono(t: Trench | null, q: Seat) { return (t && this.all.get(t)?.L.find((o) => o.seats.includes(q))) || null; }
   /** De folga no posto, à disposição para uma obra ou para a roda. */
-  idle(c: Company) { return c.men.filter((s) => s.st === "ok" && !s.off && !s.foe && !s.up && !s.gun && !s.help && !s.away && s.rank === 0 && s.rest <= 0 && s.station >= 0 && s.act === "idle" && s.sup < 0.05 && s.load >= 1 && s.ammo >= 10); }
+  idle(c: Company) { if (c.em && this.sim.t < c.em.d + 30) return []; /* acabou de mudar de lugar na vala */ return c.men.filter((s) => s.st === "ok" && !s.off && !s.foe && !s.up && !s.gun && !s.help && !s.away && s.rank === 0 && s.rest <= 0 && s.station >= 0 && s.act === "idle" && s.sup < 0.05 && s.load >= 1 && s.ammo >= 10); }
   tick(dt: number) {
     if ((this.clock -= dt) > 0) return; this.clock = 1; const S = this.sim, T = S.ter; if (!S.living) return;
     for (const h of [...this.all.values()]) {

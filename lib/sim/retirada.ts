@@ -58,7 +58,7 @@ export class Retirada {
     const S = this.S, m = S.med[s.side], P = m.destino(w), h = P ?? HOSPITAL[s.side], rota = P?.flow ?? m.casa, dh = hypot(h.x - s.x, h.z - s.z); let x: number = h.x, z: number = h.z, d = dh;
     if (dh < (P ? 9 : 14) || (!P && this.patio(s, w))) { const p = m.leito(w); x = p.x; z = p.z; d = hypot(x - s.x, z - s.z); }
     else { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) { const n = rota.de(i); if (n >= 0) i = n; } const p = S.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); x = p.x; z = p.z; }
-    if (S.wild.alight && S.wild.warmth(s.x, s.z) > 0) { const p = S.cool(s); x = p.x; z = p.z; } s.gx = x; s.gz = z; return d;
+    if (S.wild.alight) { const p = S.medo.passo(s, x, z); if (p) { x = p.x; z = p.z; } } s.gx = x; s.gz = z; return d;
   }
   /** Lugar ao lado de quem guia (ou atrás, onde não cabem dois), e que lado é: 1, -1 ou 2, atrás. */
   private vaga(g: Soldier, lado: number): [number, number] { const c = Math.cos(g.face), n = Math.sin(g.face); return lado === 3 ? [g.x - n * 0.2, g.z - c * 0.2] : lado === 2 ? [g.x - n * 0.62, g.z - c * 0.62] : [g.x + c * 0.48 * lado, g.z - n * 0.48 * lado]; }
@@ -84,7 +84,7 @@ export class Retirada {
       if (n % 10 === 5) s.lado = this.escolhe(p, s.lado, s.lado === 2 ? 1 : s.lado); const [X, Z] = this.vaga(p, s.lado); if (hypot(X - s.x, Z - s.z) > 1) { s.v = v0; s.gx = X; s.gz = Z; s.pace = VOLTA.passo; S.walk(s, dt); s.pose = 1; } else this.cola(s, p, s.lado, dt);
     } else {
       if (p && !fogo) { const [X, Z] = this.vaga(s, p.lado); if (hypot(X - p.x, Z - p.z) > 0.6) return; } // espera o companheiro
-      s.v = v0; s.pace = VOLTA.passo * (p ? 0.95 : s.hurt & 24 ? VOLTA.perna : 1); const d = this.rumo(s); if (d < 0.7 && S.med[s.side].admit(s)) { this.conta.chegaSo[s.side]++; return; } S.walk(s, dt); s.pose = 1; return;
+      s.v = v0; s.pace = VOLTA.passo * (p ? 0.95 : s.hurt & 24 ? VOLTA.perna : 1); const d = this.rumo(s); if (d < 0.7 && S.med[s.side].admit(s)) { this.conta.chegaSo[s.side]++; return; } S.walk(s, dt, true); s.pose = 1; return; // `rumo` já escolheu o passo em volta do fogo
     }
     const h = S.med[s.side].destino(s) ?? HOSPITAL[s.side]; if (hypot(h.x - s.x, h.z - s.z) < 12) { this.conta.chegaPar[s.side] += 2; this.limpa(s); s.anda = 1; s.ergue = 0; } // à porta do hospital ou do posto, cada um para a sua esteira
   }
@@ -120,6 +120,6 @@ export class Retirada {
     }
     if (m.sup > 0.7 && !fogo) { m.v = 0; m.pose = w.pose = 2; m.ergue = S.t + 1.5; if ((m.workT += dt) > 40) return this.larga(m, "fogo"); return true; } if (S.t < m.ergue && m.workT && !fogo) { m.v = 0; m.pose = 1; return true; } w.pose = 1;
     const h = this.rumo(m, w); if (h < 0.9 && S.med[m.side].admit(w)) { this.conta.chegaAmigo[m.side]++; m.act = "idle"; m.lado = 0; S.mente.gente.aproxima(m, w, 0.2); return true; }
-    const nas = nasCostas(w), D0 = Math.round(S.t * 20) + m.id; m.pace = VOLTA.amparo * (nas ? 0.95 : 1); S.walk(m, dt); m.act = "ampara"; if (nas) this.cola(w, m, 3, dt); else { if (D0 % 10 === 0) m.lado = this.escolhe(m, m.lado, m.lado === 2 ? this.sao(w) : m.lado); this.cola(w, m, m.lado || 1, dt); } return true;
+    const nas = nasCostas(w), D0 = Math.round(S.t * 20) + m.id; m.pace = VOLTA.amparo * (nas ? 0.95 : 1); S.walk(m, dt, true); m.act = "ampara"; if (nas) this.cola(w, m, 3, dt); else { if (D0 % 10 === 0) m.lado = this.escolhe(m, m.lado, m.lado === 2 ? this.sao(w) : m.lado); this.cola(w, m, m.lado || 1, dt); } return true;
   }
 }

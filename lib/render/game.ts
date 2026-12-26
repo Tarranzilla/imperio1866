@@ -216,9 +216,20 @@ export class Game {
   }
   // ---------- trincheiras ----------
   /** Entrega a obra escolhida: à companhia indicada ou à mais próxima. */
-  assign(t: Trench, pick: Company[] = [], share = false) {
-    const S = this.sim, m = t.st[t.st.length >> 1], dig = S.ter.done(t) < 1 || t.raze, was = this.crew(t), c = S.assign(t, this.side, pick.filter((q) => this.own(q)), share); this.giving = false; this.version++;
-    if (c) this.did(`${c.name} do ${c.b.short}: ${share && was && was !== c && was.side === this.side ? (dig ? "ajudar a cavar a obra" : "reforçar a trincheira, sem tirar quem está nela") : dig ? "assumir a obra" : "guarnecer a trincheira"}`, m.x, m.z); else this.deny(this.crew(t)?.side === 1 - this.side ? "O inimigo está nessa obra" : t.kind > 1 && !dig ? "Esta obra já está pronta e não se guarnece" : "Não há companhia livre que possa assumir esta obra", m.x, m.z); return c;
+  assign(t: Trench, pick: Company[] = [], em: { x: number; z: number } | null = null) {
+    const S = this.sim, dig = S.ter.done(t) < 1 || t.raze, passa = em && !dig ? pick.filter((q) => this.own(q) && (q.band || (q.cav && q.up))) : [], L = pick.filter((q) => this.own(q) && !passa.includes(q));
+    if (em && passa.length) { const sel = this.sel; this.sel = new Set(passa); this.issue("move", em.x, em.z); this.sel = sel; if (!L.length) return null; } // cavaleiros e banda não entram na vala: formam junto dela
+    const G = em && t.kind < 2, m = G ? this.naVala(t, em) : t.st[t.st.length >> 1], outras = S.cos.filter((q) => q.trench === t && q.active > 0 && !L.includes(q)), R = L.length && !dig ? S.guarnece(t, this.side, L, G ? S.ao(t, em.x, em.z) : null) : [S.assign(t, this.side, L, true)].filter((c): c is Company => !!c), c = R[0] ?? null; this.giving = false; this.version++;
+    if (c) { const f = R.some((q) => (S.trechos(t, this.side, q.moving ? [{ c: q, u: q.em?.u ?? t.L / 2 }] : [], false).find((o) => o.id === q.id)?.f ?? 0) > 0), junto = outras.some((q) => q.side === this.side); this.did(`${R.length > 1 ? this.who(R) : `${c.name} do ${c.b.short}`}: ${dig ? (junto ? "ajudar a cavar a obra" : "assumir a obra") : junto || R.length > 1 ? (f ? "guarnecer a trincheira em fileiras duplas" : "guarnecer a trincheira, ao lado de quem está nela") : "guarnecer a trincheira"}`, m.x, m.z); }
+    else this.deny(this.crew(t)?.side === 1 - this.side ? "O inimigo está nessa obra" : t.kind > 1 && !dig ? "Esta obra já está pronta e não se guarnece" : "Não há companhia livre que possa assumir esta obra", m.x, m.z); return c;
+  }
+  /** O ponto da vala diante de onde se clicou. */
+  private naVala(t: Trench, p: { x: number; z: number }) { const u = this.sim.ao(t, p.x, p.z); return { x: t.a.x + t.ux * u, z: t.a.z + t.uz * u }; }
+  /** Com companhias escolhidas e o cursor numa vala pronta: os lugares que elas tomariam. */
+  private lugares: { k: string; at: number; L: { x: number; z: number; f: number }[] } = { k: "", at: 0, L: [] };
+  private previa() {
+    if (!this.over || !this.sel.size || this.armed && this.armed !== "move" || this.placing || this.drag || this.gunSel.size) return []; const m = this.world(this.mouse.x, this.mouse.y), t = m && this.trenchAt(m.x, m.z); if (!t || t.kind > 1 || t.raze || this.sim.ter.done(t) < 1) return [];
+    const u = this.sim.ao(t, m.x, m.z), k = `${t.id}:${Math.round(u * 2)}:${[...this.sel].map((c) => c.id).join()}`, now = performance.now(); if (k !== this.lugares.k || now - this.lugares.at > 500) this.lugares = { k, at: now, L: this.sim.previa(t, this.side, [...this.sel].filter((c) => this.own(c) && !c.band && !(c.cav && c.up)), u) }; return this.lugares.L;
   }
   give() { this.giving = !!this.trench && !this.giving; this.version++; }
   raze() {
@@ -333,7 +344,7 @@ export class Game {
     for (const [id, e] of this.trEl) if (!S.ter.trenches.some((t) => t.id === id)) { e.remove(); this.trEl.delete(id); }
     for (const t of S.ter.trenches) {
       const k = this.work(t), mine = k.c ? k.c.side === this.side : t.side === this.side, busy = !!k.c && k.w > 0 && (k.dig || t.want || t.raze); let e = this.trEl.get(t.id); const on = mine && (busy || this.trench === t || (k.dig && this.dist < 260) || (this.dist < 130 && !!k.c && this.sel.has(k.c)) || (this.dist < 130 && !k.c)); // vala pronta e guarnecida só diz que é vala quando interessa
-      if (!e) { if (!on) continue; e = document.createElement("button"); e.className = "tr"; e.tabIndex = -1; e.innerHTML = "<span></span><em><i></i></em>"; e.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); if (ev.button === 0) this.selectTrench(t); else if (ev.button === 2 && this.sel.size) this.assign(t, [...this.sel]); }); e.addEventListener("contextmenu", (ev) => ev.preventDefault()); this.overlay.appendChild(e); this.trEl.set(t.id, e); }
+      if (!e) { if (!on) continue; e = document.createElement("button"); e.className = "tr"; e.tabIndex = -1; e.innerHTML = "<span></span><em><i></i></em>"; e.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); if (ev.button === 0) this.selectTrench(t); else if (ev.button === 2 && this.sel.size) { const r = this.el.getBoundingClientRect(); this.assign(t, [...this.sel], this.world(ev.clientX - r.left, ev.clientY - r.top)); } }); e.addEventListener("contextmenu", (ev) => ev.preventDefault()); this.overlay.appendChild(e); this.trEl.set(t.id, e); }
       const m = t.st[t.st.length >> 1], x = m.x + Math.sin(t.face) * 4, z = m.z + Math.cos(t.face) * 4; place(e, x, S.ter.at(x, z) + 0.2, z, on); if (!on) continue;
       marca(e, "busy", String(busy)); marca(e, "stuck", String(!busy && k.dig && !k.c && !this.sim.cos.some((c) => c.works.includes(t)))); marca(e, "sel", String(this.trench === t)); esc(e.children[0], busy ? `${t.raze ? "Desmanchando" : k.dig ? (t.kind ? WORKS[t.kind] : "Cavando") : "Sacos de areia"} ${Math.floor((t.raze ? 1 - S.ter.done(t) : k.p) * 100)}% · ${k.w} homens · ${Math.ceil(k.left)} s` : k.dig ? `${WORKS[t.kind]} ${Math.floor(k.p * 100)}%${k.c ? "" : this.sim.cos.some((c) => c.works.includes(t)) ? ` · na fila, ${Math.max(...this.sim.cos.map((c) => c.works.indexOf(t))) + 1}ª` : " · parada"}` : t.kind ? WORKS[t.kind] : t.up >= 1 ? "Trincheira reforçada" : "Trincheira"); enche(e.children[1].children[0] as HTMLElement, k.p * 100);
     }
@@ -516,7 +527,7 @@ export class Game {
       if (d.b === 2 || this.armed) {
         const alvo = d.moved || (this.armed && this.armed !== "attack") ? null : this.mira(d.x, d.y), a = alvo ?? d.w, b = alvo ?? this.world(x, y); if (!a || !b || !this.sel.size) return; const gn = alvo ? null : this.gunAt(a.x, a.z); if (gn && !d.moved && (!this.armed || this.armed === "attack" || this.armed === "move") && this.atGun(gn, ev.shiftKey)) { this.armed = null; return; } const foe = this.foeAt(a), k: OrderKind = this.armed ?? (foe ? "attack" : "move");
         if (d.moved && k !== "attack" && Math.hypot(b.x - a.x, b.z - a.z) > 6) { const rx = b.x - a.x, rz = b.z - a.z; this.issue(k, (a.x + b.x) / 2, (a.z + b.z) / 2, { face: Math.atan2(rz, -rx), width: Math.hypot(rx, rz) }, ev.shiftKey); }
-        else if (k === "move" && !ev.shiftKey && this.trenchAt(a.x, a.z) && (this.sel.size === 1 || this.sim.ter.done(this.trenchAt(a.x, a.z)!) < 1) && !(this.trenchAt(a.x, a.z)!.kind > 1 && this.sim.ter.done(this.trenchAt(a.x, a.z)!) >= 1)) { this.assign(this.trenchAt(a.x, a.z)!, [...this.sel], true); this.armed = null; }
+        else if (k === "move" && !ev.shiftKey && this.trenchAt(a.x, a.z) && !(this.trenchAt(a.x, a.z)!.kind > 1 && this.sim.ter.done(this.trenchAt(a.x, a.z)!) >= 1)) { this.assign(this.trenchAt(a.x, a.z)!, [...this.sel], a); this.armed = null; }
         else this.issue(k, a.x, a.z, { tc: k === "attack" ? foe ?? undefined : undefined }, ev.shiftKey);
         return;
       }
@@ -707,6 +718,7 @@ export class Game {
       const w = this.over ? this.world(this.mouse.x, this.mouse.y) : null; if (!w) continue; if (this.gunAim) continue; if (this.gunMove) { ring(w.x, w.z, 2, PAPER); continue; } const p = S.art.path(g, w.x, w.z); if (!p) { ring(w.x, w.z, 3, RED); continue; }
       for (const q of p.P) M.dot(q.x, q.y - 0.14, q.z, 0.14 * k, p.s.miss < 6 ? 0xffd35c : RED); ring(p.end.x, p.end.z, 4, p.s.miss < 6 ? 0xffd35c : RED);
     }
+    for (const p of this.previa()) M.dot(p.x, y(p.x, p.z), p.z, (p.f > 1 ? 0.15 : 0.22) * clamp(this.dist / 55, 0.8, 2.6), p.f > 1 ? 0xf0a24a : p.f ? 0xffdf8a : PAPER); // vala sob o cursor: parapeito, segunda fileira e reserva
     if (this.sel.size) for (const c of this.sel) for (const s of c.men) if (s.off && s.st === "ok") M.dot(s.x, T.at(s.x, s.z), s.z, clamp(this.dist * 0.006, 0.22, 0.8), s.off.k === "dormir" ? 0x9db8ff : s.off.k === "comer" ? 0xf0a24a : s.off.k === "obra" ? 0xd9d2b0 : s.off.k === "recado" ? 0xffd35c : 0x9fd08a); // dorme: azul; come: laranja; ajeita a vala: palha; leva recado: amarelo; convive: verde
     for (const p of this.combinados()) { // carga combinada: linha fina das duas companhias ao alvo; com a companhia escolhida, o mensageiro e o rumo dele
       const cor = p.lado === this.side ? 0xffd35c : RED, fio = (a: { x: number; z: number }, b: { x: number; z: number }, r: number, passo: number) => { const n = Math.floor(Math.hypot(b.x - a.x, b.z - a.z) / passo); for (let i = 1; i < n; i++) { const x = a.x + ((b.x - a.x) * i) / n, z = a.z + ((b.z - a.z) * i) / n; M.dot(x, y(x, z), z, r * k, cor); } }, aro = (x: number, z: number, r: number, g: number) => { for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.283, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; M.dot(X, y(X, Z), Z, g * k, cor); } };

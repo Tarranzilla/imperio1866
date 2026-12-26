@@ -94,7 +94,8 @@ export class Terrain {
   veg = new Float32Array(GW * GD); // opacidade por metro
   mud = new Float32Array(GW * GD);
   navCost = new Float32Array(NW * ND); // trocada inteira a cada buildNav: os mapas já pedidos seguem com a sua
-  smoke = new Float32Array(NW * ND); fire = new Uint8Array(NW * ND); // quadras em chamas, que as rotas contornam
+  smoke = new Float32Array(NW * ND); fire = new Float32Array(NW * ND); // quadras em chamas (1) e perto delas (menos), que as rotas contornam
+  private navBase = new Float32Array(NW * ND);
   obst = new Float32Array(GW * GD).fill(1); // estacas e barricadas travam o passo
   covers: Cover[] = []; private cgrid = new Map<number, Cover[]>();
   props: Prop[] = [];
@@ -263,7 +264,7 @@ export class Terrain {
     for (let z = 0; z < ND; z++) for (let x = 0; x < NW; x++) {
       const X = x * NC, Z = z * NC, i = Z * GW + X, H = this.H, c = 1 / this.passo(i + GW + 1) + 1 / this.passo(i + GW + 3) + 1 / this.passo(i + 3 * GW + 1) + 1 / this.passo(i + 3 * GW + 3); // pontos inteiros: lê a malha direto, sem interpolar
       const s = x < NW - 1 && z < ND - 1 ? Math.abs(H[i + 2 * GW] - H[i + 2 * GW + 4]) + Math.abs(H[i + 2] - H[i + 4 * GW + 2]) : Math.abs(this.at(X, Z + 2) - this.at(X + 4, Z + 2)) + Math.abs(this.at(X + 2, Z) - this.at(X + 2, Z + 4));
-      this.navCost[z * NW + x] = c / 4 + s * 0.4 + this.fire[z * NW + x] * 14;
+      this.navCost[z * NW + x] = c / 4 + s * 0.4;
     }
     for (const t of this.trenches) if (t.kind < 2 && !t.raze && this.done(t) > 0.5 && (t.dois || Math.cos(t.face) * (t.side ? 1 : -1) > 0.4)) for (const v of t.dois ? [1, -1] : [1]) {
       const fx = Math.sin(t.face) * v, fz = Math.cos(t.face) * v, L = hypot(t.b.x - t.a.x, t.b.z - t.a.z);
@@ -272,9 +273,12 @@ export class Terrain {
     // valas prontas atraem: andar por dentro delas custa menos da metade
     for (const t of this.trenches) if ((t.kind === 0 || t.kind === 3) && this.done(t) > 0.95) {
       const L = hypot(t.b.x - t.a.x, t.b.z - t.a.z), seen = new Set<number>();
-      for (let q = 0; q <= L; q += 1) { const i = clamp(((t.a.z + ((t.b.z - t.a.z) * q) / L) / NC) | 0, 0, ND - 1) * NW + clamp(((t.a.x + ((t.b.x - t.a.x) * q) / L) / NC) | 0, 0, NW - 1); if (!seen.has(i)) { seen.add(i); if (!this.fire[i]) this.navCost[i] = 0.45; } }
+      for (let q = 0; q <= L; q += 1) { const i = clamp(((t.a.z + ((t.b.z - t.a.z) * q) / L) / NC) | 0, 0, ND - 1) * NW + clamp(((t.a.x + ((t.b.x - t.a.x) * q) / L) / NC) | 0, 0, NW - 1); if (!seen.has(i)) { seen.add(i); this.navCost[i] = 0.45; } }
     }
+    this.navBase = this.navCost; this.queima();
   }
+  /** Põe o fogo desta hora nos custos das rotas, sem refazer o resto do mapa. */
+  queima() { const b = this.navBase, f = this.fire, n = (this.navCost = new Float32Array(b)); for (let i = 0; i < n.length; i++) if (f[i]) n[i] += f[i] * 14; }
 
   /** Trecho que passa diante dos canos de uma vala amiga. */
   crosses(ax: number, az: number, bx: number, bz: number, side: number) { const L = hypot(bx - ax, bz - az); let n = 0; for (let q = 0; q < L; q += 2) if (this.front[side][(((az + ((bz - az) * q) / L) / NC) | 0) * NW + (((ax + ((bx - ax) * q) / L) / NC) | 0)]) n += 2; return n; }

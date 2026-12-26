@@ -6,6 +6,7 @@ import { sorte } from "./sim/gente";
 import { OBRADA, aCoisa, type Base } from "./sim/canto";
 import type { Aviso, Marca } from "./sim/noticia";
 import { art, chefe } from "./sim/planos";
+import { RESERVA } from "./sim/guarnicao";
 import { formaDe, type Forma } from "./sim/retirada";
 import type { Posto } from "./sim/postos";
 import type { Company, Soldier } from "./sim/types";
@@ -188,7 +189,7 @@ export function porque(s: Soldier, sim: Sim): string {
   if (s.rank === 2) return "segura a bandeira à vista de todos";
   if (s.rank === 1) return c.cd < 230 ? "comanda: o inimigo está perto" : "comanda: nenhum inimigo perto";
   if (N?.vigias.has(s.id)) return c.asleep > 0 ? "vigia enquanto os outros dormem" : "vigia: dá o alarme se vir o inimigo";
-  if (s.back) return "espera atrás da vala: não há lugar na frente";
+  if (s.back > RESERVA) return "espera atrás da vala: não há lugar na frente";
   const t = s.target; if (t && s.load >= 1) { const A = arm(c), d = Math.hypot(t.x - s.x, t.z - s.z); return Math.exp(-d / A.fall) * A.p0 <= 0.008 * (0.5 + sim.mente.paciencia(s)) ? "não atira: longe demais para acertar" : "procura uma brecha para atirar"; }
   if (c.cd >= 230) return "de folga no posto: nenhum inimigo perto";
   return c.fire === "perto" ? "espera: ordem de só atirar de perto" : "vigia: não vê ninguém em quem atirar";

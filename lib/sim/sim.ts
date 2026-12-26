@@ -16,6 +16,8 @@ import { Band } from "./band.ts";
 import { CAV, Cavalry, RIDE, gait } from "./cavalry.ts";
 import { Wild } from "./wild.ts";
 import { feitio } from "./gente.ts";
+import { Medo } from "./medo.ts";
+import { RESERVA, SEGUNDA, conserva, reparte, vagas, type Parte, type Trecho } from "./guarnicao.ts";
 import { Mente } from "./mente.ts";
 import { Retirada, VOLTA } from "./retirada.ts";
 import { art } from "./planos.ts";
@@ -59,7 +61,7 @@ export class Sim {
   player: Side | -1; commanders: Commander[] = [];
   med: [MedCorps, MedCorps]; camp: [Camp, Camp]; homes: Homes; prison: [Prison, Prison]; supply: [Supply, Supply]; wild: Wild; readonly retirada = new Retirada(this); art: Artillery; cav: Cavalry; band: Band;
   private bullets: { t: number; hit: Soldier | null; by: Soldier; x: number; y: number; z: number; nx: number; nz: number; dx: number; dz: number; on: Surface }[] = [];
-  readonly goal = 1000;
+  medo: Medo; readonly goal = 1000;
   private grid: Soldier[][] = Array.from({ length: HW * HD }, () => []); private cheias: Soldier[][] = [];
   private slowT = 0; private jobs: (() => void)[] = []; finished = 0; crawledIn = 0;
 
@@ -107,7 +109,7 @@ export class Sim {
     }
     this.prison = [new Prison(this, 0), new Prison(this, 1)]; this.homes = new Homes(this, seed);
     this.cav = new Cavalry(this); this.band = new Band(this);
-    for (const s of this.men) this.lados[s.side].push(s); this.mente = new Mente(this);
+    for (const s of this.men) this.lados[s.side].push(s); this.mente = new Mente(this); this.medo = new Medo(this);
     for (const s of [0, 1] as Side[]) if (s !== player) this.commanders.push(new Commander(this, s));
     molda(this.men); molda(this.cos); molda(this.cav.horses);
   }
@@ -123,7 +125,7 @@ export class Sim {
       const c: Company = {
         id: this.cos.length, side, b, name: band ? "Banda" : cav ? `${k + 1}º Esq.` : `${k + 1}ª Cia.`, men: [], n0: per, order: { k: "hold", x: gx, z: gz, face, width: 0, tc: null, via: null }, role: "",
         form: "linha", cur: "linha", fire: "livre", volleyT: 0, gx, gz, h: face, flow: null, moving: false, lag: 0, stage: "", sec: [0, 0], boundT: 0, stageT: 0,
-        trench: null, layoutN: -1, tickT: r.next(), cx: gx, cz: gz, active: per, routing: 0, sup: 0, loaded: 1, cd: 1e9, tx: 0, tz: 0, threats: [], flank: 0, ratio: 1, eSup: 0, officer: true, cap: null, leadT: 0, mor: ARMS[side].mor, fat: 0, shaky: false, warnT: -99, past: [], alarm: -99, rallyT: -99, rallyN: 0, watch: "turnos", sleep: 0.8, food: 0.8, asleep: 0, eating: 0, nap: false, queue: [], works: [], status: "Em posição", orderT: 0, chargeT: -99, noTrench: 0, route: null, used: [], trail: [], tail: 0, dug: false, resume: null, flowReq: null, direct: false, dirT: 0, trav: 0, eng, cav, band, music: 0, up: cav, from: { x: gx, z: gz }, gunT: null, vx: 0, vz: 0, hot: false,
+        trench: null, em: null, trecho: null, layoutN: -1, tickT: r.next(), cx: gx, cz: gz, active: per, routing: 0, sup: 0, loaded: 1, cd: 1e9, tx: 0, tz: 0, threats: [], flank: 0, ratio: 1, eSup: 0, officer: true, cap: null, leadT: 0, mor: ARMS[side].mor, fat: 0, shaky: false, warnT: -99, past: [], alarm: -99, rallyT: -99, rallyN: 0, watch: "turnos", sleep: 0.8, food: 0.8, asleep: 0, eating: 0, nap: false, queue: [], works: [], status: "Em posição", orderT: 0, chargeT: -99, noTrench: 0, route: null, used: [], trail: [], tail: 0, dug: false, resume: null, flowReq: null, direct: false, dirT: 0, trav: 0, eng, cav, band, music: 0, up: cav, from: { x: gx, z: gz }, gunT: null, vx: 0, vz: 0, hot: false,
       };
       for (let i = 0; i < per; i++) {
         const s: Soldier = {
@@ -159,13 +161,13 @@ export class Sim {
     if (this.later !== null && !o.seg && this.busy(c)) { if (c.queue.length < 8) c.queue.push({ k, x: clamp(x, 6, W - 6), z: clamp(z, 6, D - 6), task: this.later, o: { face: o.face, width: o.width, tc: o.tc, via: o.via, form: o.form, role: o.role } }); return; }
     c.gunT = null; if (c.band && (k === "attack" || k === "charge" || k === "entrench")) { const L = hypot(x - c.cx, z - c.cz) || 1, q = k === "entrench" ? 1 : Math.max(0, L - 55) / L; x = c.cx + (x - c.cx) * q; z = c.cz + (z - c.cz) * q; k = "move"; } // sem armas: acompanha de longe
     if (c.cav && c.up && k === "entrench") this.cav.ride(c, false); // a cavalo não se cava
-    const left = c.trench;
+    const left = c.trench, em = c.em;
     x = clamp(x, 6, W - 6); z = clamp(z, 6, D - 6);
     if (c.cav && c.up && (k === "move" || k === "retreat")) for (const t of this.ter.trenches) if (t.kind < 3 && this.ter.onTrench(t, x, z, 13)) { const fx = Math.sin(t.face), fz = Math.cos(t.face), m = t.a, q = (x - m.x) * fx + (z - m.z) * fz, w = (q > 1.5 ? 14 : -14) - q; x = clamp(x + fx * w, 6, W - 6); z = clamp(z + fz * w, 6, D - 6); } // forma ao lado da vala, não em cima dela
     if (k !== "hold" && c.id >= 0) this.camp[c.side].recall(c); else if (c.id >= 0) for (const s of c.men) if (s.off?.k === "espia" || s.off?.k === "licao" || s.off?.k === "rancho" || s.off?.k === "canto") this.camp[c.side].back(s); // ordem de firmar também chama o curioso
     const ord: Order = { k, x, z, face: o.face ?? null, width: o.width ?? 0, tc: o.tc ?? null, via: o.via ?? null };
     c.order = ord; c.role = o.role ?? ""; if (o.form) c.form = o.form;
-    c.stage = k === "attack" ? "approach" : ""; c.stageT = 0; c.sec = [0, 0]; c.boundT = 3; c.orderT = this.t; c.trench = null; c.route = null; c.used = []; c.trail = []; c.tail = 0; c.resume = null;
+    c.stage = k === "attack" ? "approach" : ""; c.stageT = 0; c.sec = [0, 0]; c.boundT = 3; c.orderT = this.t; c.trench = null; c.em = c.trecho = null; c.route = null; c.used = []; c.trail = []; c.tail = 0; c.resume = null;
     for (const s of c.men) { s.station = -1; s.cvx = NaN; s.coverT = 0; s.rest = 0; s.box = null; if (s.help && k !== "hold" && k !== "entrench" && !(s.act === "ampara" && hypot(s.x - c.cx, s.z - c.cz) > 25)) this.dropHelp(s); }
     if (k === "charge") {
       c.moving = false; c.direct = false; c.chargeT = this.t; c.from = { x: c.cx, z: c.cz }; this.events.push({ k: "horn", side: c.side, x: c.cx, z: c.cz });
@@ -181,7 +183,7 @@ export class Sim {
         const m = t.st[t.st.length >> 1];
         return hypot(m.x - x, m.z - z) < (o.seg ? 4 : 9) && Math.abs(angDiff(t.face, face)) < 1 && !this.cos.some((q) => q !== c && q.trench === t && q.active > 0);
       });
-      if (old) c.trench = old;
+      if (old) { c.trench = old; if (k === "hold" && em?.t === old) c.em = em; } // firmar não desfaz o lugar que lhe deram na vala
       else if (k === "entrench") {
         const n = clamp(c.active, 8, 28);
         if (o.seg) c.trench = this.ter.addSeg(c.side, o.seg.a, o.seg.b, face, o.seg.n, kind, o.dois); else
@@ -214,6 +216,8 @@ export class Sim {
       c.trail = []; for (let k = lo; k <= hi; k += 0.5) c.trail.push({ x: R.a.x + ux * k, z: R.a.z + uz * k }); c.gx = R.a.x + ux * hi; c.gz = R.a.z + uz * hi; R.in = true; c.h = Math.atan2(ux, uz); c.flow = null; c.flowReq = null; c.moving = true; c.cur = "fila"; this.layout(c); return;
     }
     if (!R && !c.order.via && c.order.k !== "charge" && this.straight(c, x, z, stealth && c.threats.length ? 40 : 75)) { this.goDirect(c, x, z); return; }
+    if (!R && !stealth && c.threats.length && c.cd < 230 && this.medo.barra(c.cx, c.cz, x, z)) stealth = true; // já que tem de dar a volta no fogo, dá pelo lado que o inimigo não vê
+    if (this.wild.alight) this.ter.queima();
     c.flow = null; c.flowReq = R ? { x: R.a.x, z: R.a.z, stealth } : { x, z, stealth };
     c.moving = hypot(x - c.gx, z - c.gz) > 2.5;
     if (!c.moving && c.order.face !== null) c.h = c.order.face;
@@ -221,7 +225,7 @@ export class Sim {
   private inside(c: Company, t: Trench) { let n = 0, k = 0; for (const s of c.men) if (s.st === "ok" && !s.away) { k++; if (this.ter.onTrench(t, s.x, s.z)) n++; } return k > 0 && n > k * 0.6; }
   /** Perto e sem brejo nem mata fechada no meio: não é preciso formar coluna. */
   private straight(c: Company, x: number, z: number, max: number) {
-    const L = hypot(x - c.cx, z - c.cz); if (L > max) return false;
+    const L = hypot(x - c.cx, z - c.cz); if (L > max || (L > 12 && this.medo.barra(c.cx, c.cz, x, z))) return false;
     if (c.up && c.order.k !== "attack" && L > 8) { const m = this.shy(c); for (let q = 4; q < L; q += 3) if (m[(((c.cz + ((z - c.cz) * q) / L) / NC) | 0) * NW + (((c.cx + ((x - c.cx) * q) / L) / NC) | 0)] > 1) return false; } // contorna valas e tropa a pé
     for (let q = 4; q < L; q += 4) if (this.ter.speedAt(c.cx + ((x - c.cx) * q) / L, c.cz + ((z - c.cz) * q) / L) < 0.5) return false;
     return c.order.k === "attack" || this.ter.crosses(c.cx, c.cz, x, z, c.side) < 18; // não desfila diante dos canos da própria linha
@@ -287,13 +291,52 @@ export class Sim {
     return (dig ? by(free.filter((c) => c.eng && d(c) < 160)) : by(free.filter((c) => !c.eng))) ?? by(free) ?? null;
   }
   holder(t: Trench) { return this.cos.find((c) => c.trench === t && c.active > 0) ?? null; }
-  /** Entrega uma obra a uma companhia: termina o que falta e, se for abrigo, guarnece. Quem estava lá cede o lugar; com `share`, fica onde está e a que chega ocupa o espaço que sobra. */
-  assign(t: Trench, side: Side, pick: Company[] = [], share = false): Company | null {
+  /** Entrega uma obra a uma companhia: termina o que falta e, se for abrigo, guarnece. Quem estava lá cede o lugar; com `share`, fica, e as duas se arrumam. `u`: metro da vala em que ela deve ficar. */
+  assign(t: Trench, side: Side, pick: Company[] = [], share = false, u: number | null = null): Company | null {
     const was = this.holder(t), dig = this.ter.done(t) < 1; if ((was && was.side !== side) || (!dig && t.kind > 1)) return null; const c = this.hand(t, side, pick, dig); if (!c) return null;
-    t.raze = false; if (was === c && !c.moving) { c.order.k = dig ? "entrench" : c.order.k; return c; }
-    if (share && was) { if (c.trench === t && !c.moving) return c; this.post(c, t, dig); return c; }
-    const out = this.cos.filter((q) => q !== c && q.trench === t && q.active > 0); for (const q of out) { q.trench = null; q.noTrench = this.t + 30; } this.post(c, t, dig);
+    t.raze = false; if (c.trench === t && !c.moving && (was === c || share)) { if (dig) c.order.k = "entrench"; else if (u !== null) this.finca(c, t, u); return c; }
+    if (share) { this.post(c, t, dig, u ?? (was && !dig ? this.vao(t, side) : null)); return c; }
+    const out = this.cos.filter((q) => q !== c && q.trench === t && q.active > 0); for (const q of out) { q.trench = null; q.noTrench = this.t + 30; } this.post(c, t, dig, u);
     for (const q of out) this.order(q, "hold", q.cx - Math.sin(t.face) * 9, q.cz - Math.cos(t.face) * 9, { face: t.face }); return c;
+  }
+  /** Valas prontas emendadas nesta, de ponta a ponta: para quem olha, é uma trincheira só. */
+  private emenda(t: Trench, side: Side): Trench[] {
+    const R = [t], junto = (p: { x: number; z: number }, q: { x: number; z: number }) => hypot(p.x - q.x, p.z - q.z) < 3; if (t.dois) return R;
+    for (let i = 0; i < R.length; i++) for (const q of this.ter.trenches) if (!R.includes(q) && q.kind === 0 && !q.dois && !q.raze && this.ter.done(q) >= 1 && Math.cos(q.face - t.face) > 0.9 && (this.holder(q)?.side ?? side) === side && (junto(q.a, R[i].b) || junto(q.b, R[i].a) || junto(q.a, R[i].a) || junto(q.b, R[i].b))) R.push(q); return R;
+  }
+  /** Onde vai cada companhia mandada para a vala `t`, em volta do metro `u`. Uma só vai aonde se clicou; várias tomam também os pedaços vizinhos antes de dobrar as fileiras. */
+  private destinos(t: Trench, side: Side, L: Company[], u: number): { c: Company; t: Trench; u: number }[] {
+    const px = t.a.x + t.ux * u, pz = t.a.z + t.uz * u, ao = (x: number, z: number) => x * t.ux + z * t.uz, G = L.filter((c) => c.side === side && !c.band && !(c.cav && c.up) && c.active > 0 && (c.eng || t.kind === 0 || this.ter.done(t) >= 1)).sort((a, b) => ao(a.cx, a.cz) - ao(b.cx, b.cz)), V = G.length > 1 && t.kind === 0 && this.ter.done(t) >= 1 ? this.emenda(t, side) : [t];
+    const perto = (q: Trench) => { const k = this.ao(q, px, pz); return q === t ? -1 : hypot(q.a.x + q.ux * k - px, q.a.z + q.uz * k - pz); }, vaga = V.map((q) => ({ q, d: perto(q), n: Math.max(1, Math.floor(q.L / 20)) - this.cos.filter((c) => c.trench === q && c.active > 0 && !G.includes(c)).length })).sort((a, b) => a.d - b.d), R: Trench[] = []; let dobra = 0;
+    while (R.length < G.length) { const v = vaga.find((o) => o.n > 0); if (v) { v.n--; R.push(v.q); } else R.push(vaga[dobra++ % vaga.length].q); }
+    const meio = (q: Trench) => ao((q.a.x + q.b.x) / 2, (q.a.z + q.b.z) / 2); R.sort((a, b) => meio(a) - meio(b)); return G.map((c, i) => ({ c, t: R[i], u: clamp((R[i] === t ? u : R[i].L / 2) + (R[i].ux * t.ux + R[i].uz * t.uz > 0 ? 1 : -1) * (i - (G.length - 1) / 2) * 0.01, 0, R[i].L) }));
+  }
+  /** Várias companhias para a mesma vala, lado a lado em volta do metro `u`, na ordem em que já estão no campo. Ninguém sai. */
+  guarnece(t: Trench, side: Side, L: Company[], u: number | null = null): Company[] {
+    if (u === null) u = this.holder(t) ? this.vao(t, side) : t.L / 2; const R: Company[] = []; for (const d of this.destinos(t, side, L, u)) { const q = this.assign(d.t, side, [d.c], true, d.u); if (q) R.push(q); } return R;
+  }
+  /** Metro da vala diante do ponto (x, z). */
+  ao(t: Trench, x: number, z: number) { return clamp((x - t.a.x) * t.ux + (z - t.a.z) * t.uz, 0, t.L); }
+  private finca(c: Company, t: Trench, u: number) { c.em = { t, u: clamp(u, 0, t.L), p: this.peso(c, t), d: this.t }; for (const s of c.men) if (s.off && s.off.k !== "dormir") this.camp[c.side].back(s); /* ordem nova: larga a obra, a conversa e o rancho */ c.layoutN = -1; c.tickT = Math.min(c.tickT, 0.1); }
+  /** Quem já estava custa o dobro para tirar do lugar. */
+  private peso(c: Company, t: Trench) { return this.cos.some((q) => q !== c && q.trench === t && q.active > 0) ? 1 : 2; }
+  /** O meio do maior trecho sem ninguém no parapeito. */
+  private vao(t: Trench, side: Side) { const Q = this.trechos(t, side).sort((a, b) => a.x - b.x); let u = 0, b = 0, m = t.L / 2; for (const q of [...Q, null]) { const fim = q ? q.x - q.w / 2 : t.L; if (fim - u > b) { b = fim - u; m = (u + fim) / 2; } if (q) u = q.x + q.w / 2; } return m; }
+  /** Como a vala se reparte entre as companhias que estão nela, chegam a ela, ou são indicadas em `mais` (com o metro que teriam). */
+  trechos(t: Trench, side: Side, mais: { c: Company; u: number }[] = [], fixa = true): Trecho[] {
+    const P: Parte[] = []; for (const c of this.cos) {
+      const m = mais.find((q) => q.c === c); if (c.side !== side || !c.active || (!m && (c.trench !== t || (c.moving && this.ter.done(t) >= 1 && hypot(c.cx - t.a.x - t.ux * this.ao(t, c.cx, c.cz), c.cz - t.a.z - t.uz * this.ao(t, c.cx, c.cz)) > 35)))) continue;
+      const n = Math.max(1, m ? c.active : c.men.reduce((a, s) => a + (s.st === "ok" && !s.gun ? 1 : 0), 0)); const u = m ? m.u : c.em?.t === t ? c.em.u : this.meio(c, t); const p = m ? this.peso(c, t) : c.em?.t === t ? c.em.p : 2; if (fixa && !m && c.em?.t !== t) c.em = { t, u, p, d: -99 };
+      P.push({ id: c.id, n: Math.min(Math.ceil(n / 3) * 3, Math.max(n, c.n0)), a: u, peso: p, f: !m && c.dug && !c.moving && c.trecho ? c.trecho.f : undefined });
+    }
+    return reparte(t.L, P, !!t.dois);
+  }
+  private meio(c: Company, t: Trench) { let v = 0, n = 0; for (const s of c.men) if (s.st === "ok" && !s.gun && !s.off) { v += s.station >= 0 && s.back < RESERVA && c.dug && !c.moving ? s.at : this.ao(t, s.x, s.z); n++; } return n ? v / n : t.L / 2; }
+  /** Lugares que estas companhias teriam na vala, para mostrar antes da ordem: no parapeito (0), na segunda fileira (1) ou na reserva, atrás (2). */
+  previa(t: Trench, side: Side, L: Company[], u: number): { x: number; z: number; f: 0 | 1 | 2 }[] {
+    const D = this.destinos(t, side, L, u), R: { x: number; z: number; f: 0 | 1 | 2 }[] = [];
+    for (const v of new Set(D.map((d) => d.t))) { const G = D.filter((d) => d.t === v), Q = this.trechos(v, side, G, false), at = (q: number, d: number, f: 0 | 1 | 2) => R.push({ x: v.a.x + v.ux * q - v.fx * d, z: v.a.z + v.uz * q - v.fz * d, f });
+      for (const { c } of G) { const q = Q.find((o) => o.id === c.id); if (!q) continue; const V = vagas(q, c.active, v.L); for (const p of V) at(p.u, v.dois ? (p.f ? FILA : -FILA) : p.f ? SEGUNDA : 0, p.f); for (let i = V.length; i < c.active; i++) at(clamp(q.x + ((((i - V.length) % 12) + 0.5) / Math.min(12, c.active - V.length) - 0.5) * q.w, 0, v.L), 3.4 + (((i - V.length) / 12) | 0) * 1.4, 2); } } return R;
   }
   /** Esquece as obras traçadas que ainda não saíram do papel. */
   dropWorks(c: Company, keep?: Trench) { const L = c.works; c.works = []; for (const t of L) if (t !== keep && this.ter.trenches.includes(t) && this.ter.done(t) < 0.02 && !this.holder(t)) this.removeTrench(t); }
@@ -302,7 +345,7 @@ export class Sim {
     for (let t = c.works.shift(); t; t = c.works.shift()) { if (!this.ter.trenches.includes(t) || this.ter.done(t) >= 1 || t.raze || this.holder(t)) continue; const m = t.st[t.st.length >> 1]; c.b.task = "entrench"; this.order(c, "entrench", m.x, m.z, { face: t.face, on: t, kind: t.kind }); return true; }
     return false;
   }
-  private post(c: Company, t: Trench, dig: boolean) { this.dropWorks(c, t); c.queue = []; const m = t.st[t.st.length >> 1]; this.order(c, dig ? "entrench" : "hold", m.x, m.z, { face: t.face, on: t, kind: t.kind }); }
+  private post(c: Company, t: Trench, dig: boolean, u: number | null = null) { this.dropWorks(c, t); c.queue = []; const m = u === null || dig ? t.st[t.st.length >> 1] : { x: t.a.x + t.ux * clamp(u, 0, t.L), z: t.a.z + t.uz * clamp(u, 0, t.L) }; this.order(c, dig ? "entrench" : "hold", m.x, m.z, { face: t.face, on: t, kind: t.kind }); if (u !== null && c.trench === t) c.em = { t, u: clamp(u, 0, t.L), p: this.peso(c, t), d: this.t }; }
   /** O Fosso de Mallet já estava lá: não se desmancha. */
   fixed(t: Trench) { return t.st.every((q) => !q.cells.length); }
   /** Manda tapar a vala ou desfazer a obra. O que ainda não saiu do papel some na hora. */
@@ -374,33 +417,28 @@ export class Sim {
 
   // ---------- formação ----------
   /** Vagas de reserva atrás de uma vala: `n` lugares a 1,3 m um do outro, em fileiras a partir de `de` metros, sem cair no dormitório. */
-  private atras(t: Trench, n: number, de: number): [number, number][] {
+  private atras(t: Trench, n: number, de: number, mates: Soldier[] = []): [number, number][] {
     const L = hypot(t.b.x - t.a.x, t.b.z - t.a.z), per = Math.max(1, Math.floor(L / 1.3)), e = Math.min(1.3, L / per), V: [number, number][] = [], at = (q: number, b: number) => this.homes.ocupado(t.a.x + ((t.b.x - t.a.x) * q) / L - Math.sin(t.face) * b, t.a.z + ((t.b.z - t.a.z) * q) / L - Math.cos(t.face) * b, 0.8);
-    if (t.dois) de += 1.4; for (let k = 0; V.length < n && k < 40; k++) for (let i = 0; i < per && V.length < n; i++) { const q = (i + 0.5) * e + Math.max(0, (L - Math.min(per, n) * 1.3) / 2), b = de + k * 1.4; if (!at(q, b)) V.push([q, b]); } return V;
+    if (t.dois) de += 1.4; for (let k = 0; V.length < n && k < 40; k++) for (let i = 0; i < per && V.length < n; i++) { const q = (i + 0.5) * e + Math.max(0, (L - Math.min(per, n) * 1.3) / 2), b = de + k * 1.4; if (!at(q, b) && !mates.some((s) => s.back > RESERVA && Math.abs(s.at - q) < 0.9 && Math.abs(s.back - b) < 0.9)) V.push([q, b]); } return V;
   }
   private layout(c: Company) {
     const ok = c.men.filter((s) => s.st === "ok" && !s.gun && (!c.up || s.up)), m = ok.filter((s) => s.rank !== 1), off = ok.find((s) => s.rank === 1), n = m.length;
     c.layoutN = ok.length; for (const s of c.men) if (s.st !== "ok" || s.gun || (c.up && !s.up)) s.station = -1; // ninguém guarda lugar de uma vala antiga
     if (c.cur === "fila") { const key = new Map(ok.map((s) => [s, this.behind(c, s.x, s.z)])); ok.sort((a, b) => key.get(a)! - key.get(b)!); ok.forEach((s, i) => { s.ox = i * 1.15; s.oz = 0; s.sec = (i % 2) as 0 | 1; }); return; }
     if (c.trench) {
-      const lx = Math.cos(c.trench.face), lz = -Math.sin(c.trench.face), st = c.trench.st;
+      const lx = c.trench.ux, lz = c.trench.uz, st = c.trench.st;
       ok.sort((a, b) => a.x * lx + a.z * lz - (b.x * lx + b.z * lz));
       const t = c.trench, L = hypot(t.b.x - t.a.x, t.b.z - t.a.z), ux = (t.b.x - t.a.x) / L, uz = (t.b.z - t.a.z) / L, was = c.dug, mates = this.men.filter((q) => q.c !== c && q.c.trench === t && q.side === c.side && q.st === "ok" && !q.gun && q.station >= 0); c.dug = this.ter.done(t) >= 1 && t.kind < 2 && !t.raze;
       if (!c.dug) ok.forEach((s, i) => { s.station = ok.length <= st.length ? Math.floor(((i + 0.5) * st.length) / ok.length) : i % st.length; s.back = 0; s.sec = i < ok.length / 2 ? 0 : 1; if (t.dois) s.tras = i % 2 > 0; });
       else if (t.dois) this.filas(c, t, ok, mates);
-      else if (mates.length) { // vala dividida com outra companhia: quem já tem lugar não se mexe, e os outros entram nos vãos
-        const put = (s: Soldier, q: number, back: number) => { s.at = q; s.back = back; s.station = clamp(Math.floor((q / L) * st.length), 0, st.length - 1); }, taken = mates.filter((q) => !q.back).map((q) => q.at), stay = new Set<Soldier>();
-        if (was) for (const s of ok) if (s.station >= 0 && !s.back && taken.every((q) => Math.abs(q - s.at) > 0.5)) { stay.add(s); taken.push(s.at); }
-        const rest = ok.filter((s) => !stay.has(s)), mid = rest.reduce((a, s) => a + (s.x - t.a.x) * ux + (s.z - t.a.z) * uz, 0) / Math.max(1, rest.length), open: number[] = [];
-        while (open.length < rest.length) { let best = -1, bs = -1e9; for (let q = 0.4; q <= L - 0.4; q += 0.2) { let gap = 9; for (const k of taken) gap = Math.min(gap, Math.abs(k - q)); if (gap < 0.58) continue; const v = Math.min(gap, 1.05) * 30 - Math.abs(q - mid) * 0.25; if (v > bs) { bs = v; best = q; } } if (best < 0) break; open.push(best); taken.push(best); }
-        if (open.length < rest.length) { // não há vão: os da vala se apertam, cada um no máximo meio metro, até 62 cm por homem
-          const own = mates.filter((q) => !q.back).sort((p, q) => p.at - q.at), N = Math.min(Math.floor(L / 0.62), own.length + stay.size + rest.length), g = L / N, used = new Set<number>(); let k = 0;
-          for (const q of [...own, ...stay].sort((p, r) => p.at - r.at)) { let j = Math.max(k, Math.round(q.at / g - 0.5)); while (used.has(j)) j++; if (j >= N || Math.abs((j + 0.5) * g - q.at) > 0.5) continue; used.add(j); k = j + 1; put(q, (j + 0.5) * g, 0); }
-          open.length = 0; for (let j = 0; j < N; j++) if (!used.has(j)) open.push((j + 0.5) * g); if (open.length > rest.length) { open.sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid)); open.length = rest.length; }
-        }
-        open.sort((a, b) => a - b); const near = [...rest].sort((a, b) => hypot(a.x - t.a.x - ux * mid, a.z - t.a.z - uz * mid) - hypot(b.x - t.a.x - ux * mid, b.z - t.a.z - uz * mid)).slice(0, open.length), front = rest.filter((s) => near.includes(s)), late = rest.filter((s) => !near.includes(s));
-        front.forEach((s, i) => put(s, open[i], 0)); const V = this.atras(t, late.length, Math.max(2, ...mates.map((q) => q.back)) + 1.4); late.forEach((s, i) => put(s, ...V[i])); ok.forEach((s, i) => { s.sec = i < ok.length / 2 ? 0 : 1; });
-      } else { // vala pronta: um lugar para cada homem, a pelo menos 85 cm do vizinho; quem não cabe espera em reserva, atrás
+      else if (mates.length || c.em?.t === t) { // vala dividida, ou lugar marcado nela: cada companhia no seu trecho, em uma ou duas fileiras
+        const antes = c.trecho, Q = this.trechos(t, c.side, c.moving ? [{ c, u: c.em?.t === t ? c.em.u : this.meio(c, t) }] : []).find((q) => q.id === c.id)!, put = (s: Soldier, q: number, back: number) => { s.at = q; s.back = back; s.station = clamp(Math.floor((q / L) * st.length), 0, st.length - 1); }, limpa = (V: ReturnType<typeof vagas>) => V.filter((v) => !this.known[c.side].some((e) => hypot(e.x - t.a.x - ux * v.u, e.z - t.a.z - uz * v.u) < 4)); c.trecho = Q;
+        const senta = was && !c.moving && antes && antes.f === Q.f && antes.e === Q.e && Math.abs(antes.x - Q.x) < 0.6 && ok.filter((s) => s.station >= 0 && s.back < RESERVA).length > ok.length * 0.4;
+        if (senta) { const T = vagas(Q, Q.cabem, L), l = limpa(T), W = l.length >= Math.min(ok.length, T.length) * 0.6 ? l : T, H = conserva(W, ok.map((s) => ({ u: s.station >= 0 && s.back < RESERVA ? s.at : -1, f: s.back > 0.5 ? 1 : 0 })), Q.e), fora = ok.filter((_, i) => !H[i]), R = this.atras(t, fora.length, 3.4, mates); ok.forEach((s, i) => { const v = H[i]; if (v) put(s, v.u, v.f ? SEGUNDA : 0); s.sec = i < ok.length / 2 ? 0 : 1; }); fora.forEach((s, i) => put(s, ...R[i])); }
+        else {
+        const V = vagas(Q, ok.length, L), livre = limpa(V), U = livre.length >= V.length * 0.6 ? livre : V, fora = ok.length - U.length, resto = new Set<Soldier>(); for (let k = 0; k < fora; k++) resto.add(ok[Math.floor(((k + 0.5) * ok.length) / fora)]); // onde há inimigo perto fica para a baioneta
+        ok.filter((s) => !resto.has(s)).forEach((s, i) => put(s, U[i].u, U[i].f ? SEGUNDA : 0)); const R = this.atras(t, resto.size, 3.4, mates); [...resto].forEach((s, i) => put(s, ...R[i])); ok.forEach((s, i) => { s.sec = i < ok.length / 2 ? 0 : 1; }); }
+      } else { c.trecho = null; // vala pronta: um lugar para cada homem, a pelo menos 85 cm do vizinho; quem não cabe espera em reserva, atrás
         const m = Math.max(1, Math.min(Math.floor(L / 0.85), Math.max(st.length, ok.length))), P = Array.from({ length: m }, (_, k) => { const q = ((k + 0.5) * L) / m; return { k, q, x: t.a.x + ux * q, z: t.a.z + uz * q, e: 0 }; });
         const open = P.filter((p) => !this.known[c.side].some((e) => hypot(e.x - p.x, e.z - p.z) < 4)); let use = open.length >= ok.length ? open : P; // onde há inimigo perto fica para a baioneta, se sobrar lugar
         if (use.length > ok.length && c.threats.length) { for (const p of use) p.e = this.exposure(c, p.x, p.z, 1.15) + Math.abs(p.q / L - 0.5) * 0.1; use = [...use].sort((a, b) => a.e - b.e).slice(0, ok.length).sort((a, b) => a.q - b.q); }
@@ -420,14 +458,14 @@ export class Sim {
   }
   /** Vala de dois lados: duas fileiras de costas uma para a outra. A companhia pende para o lado de onde vem o inimigo, mas nunca deixa o outro sem ninguém. */
   private filas(c: Company, t: Trench, ok: Soldier[], mates: Soldier[]) {
-    const { L } = t, n = t.st.length, m = Math.max(1, Math.floor(L / 0.85)), vaos = [false, true].map((v) => Array.from({ length: m }, (_, k) => ((k + 0.5) * L) / m).filter((q) => !mates.some((o) => !o.back && !!o.tras === v && Math.abs(o.at - q) < 0.6))),
+    const { L } = t, n = t.st.length, Q = mates.length || c.em?.t === t ? (c.trecho = this.trechos(t, c.side, c.moving ? [{ c, u: c.em?.t === t ? c.em.u : this.meio(c, t) }] : []).find((q) => q.id === c.id)!) : null, m = Math.max(1, Math.floor(Q ? Q.w / 0.64 + 0.01 : L / 0.85 + 0.01)), vaos = [false, true].map(() => Array.from({ length: m }, (_, k) => (Q ? clamp(Q.x + ((k + 0.5) / m - 0.5) * Q.w, 0.3, L - 0.3) : ((k + 0.5) * L) / m))),
       livre = vaos.map((V) => V.filter((q) => !this.known[c.side].some((e) => hypot(e.x - t.a.x - t.ux * q, e.z - t.a.z - t.uz * q) < 4))), [F, T] = livre[0].length + livre[1].length >= ok.length ? livre : vaos; // onde há inimigo perto fica para a baioneta, se sobrar lugar
     const entre = <X,>(V: X[], k: number) => Array.from({ length: k }, (_, i) => V[Math.floor(((i + 0.5) * V.length) / k)]), sobra = Math.max(0, ok.length - F.length - T.length), fora = new Set(entre(ok, sobra)), gente = ok.filter((s) => !fora.has(s));
     c.fatia = this.pende(c, t); c.fatiaT = this.t; const quer = clamp(Math.round(gente.length * c.fatia), Math.max(0, gente.length - F.length), T.length), tras = new Set(gente.filter((s, i) => (s.station >= 0 && !s.back ? s.tras : i % 2 > 0)));
     if (tras.size > quer) for (const s of entre([...tras], tras.size - quer)) tras.delete(s); else for (const s of entre(gente.filter((s) => !tras.has(s)), quer - tras.size)) tras.add(s); // muda de lado só quem precisa
     const put = (s: Soldier, q: number, back: number) => { s.at = q; s.back = back; s.station = clamp(Math.floor((q / L) * n), 0, n - 1); };
     for (const [V, atras] of [[F, false], [T, true]] as const) { const G = gente.filter((s) => tras.has(s) === atras); entre(V, G.length).forEach((q, i) => { G[i].tras = atras; put(G[i], q, 0); }); }
-    const V = this.atras(t, fora.size, Math.max(3.4, ...mates.map((q) => q.back + 1.4))); [...fora].forEach((s, i) => { s.tras = false; put(s, ...V[i]); }); ok.forEach((s, i) => { s.sec = i < ok.length / 2 ? 0 : 1; });
+    const V = this.atras(t, fora.size, 3.4, mates); [...fora].forEach((s, i) => { s.tras = false; put(s, ...V[i]); }); ok.forEach((s, i) => { s.sec = i < ok.length / 2 ? 0 : 1; });
   }
   /** Parte da companhia que deve guardar as costas da vala, pelo que ela sabe do inimigo: metade, se não há ninguém. */
   private pende(c: Company, t: Trench) {
@@ -527,7 +565,7 @@ export class Sim {
     const F = this.wild; F.step(0.5, this.t, (x, z) => this.near(x, z, 0.7, (o) => { if (o.st !== "dead" && this.rng.next() < 0.45) this.maim(o, null, 0.2); }));
     for (const s of this.men) {
       if (s.lift > 0.05 || (s.st !== "ok" && s.st !== "rout" && s.st !== "down" && s.st !== "dead")) continue;
-      const h = F.warmth(s.x, s.z); if (h <= 0.2) { if (s.burn > 0 && s.st !== "dead") s.burn = Math.max(0, s.burn - 0.012); continue; }
+      const h = F.warmth(s.x, s.z); if (F.alight && s.st === "ok") { const m = F.receio(s.x, s.z) - this.medo.tol(s); if (m > 0) { s.mor -= 1.4 * m; s.sup = Math.min(1, s.sup + 0.04 * m); } } if (h <= 0.2) { if (s.burn > 0 && s.st !== "dead") s.burn = Math.max(0, s.burn - 0.012); continue; }
       if (s.st === "dead") { s.char = Math.min(1, s.char + h * 0.05); continue; }
       // nas chamas: ferido em 1,5 s, cai em 4 e morre em 5 ou 6; ao lado delas, o dobro do tempo
       const was = s.burn; s.burn = Math.min(1, s.burn + h / 11); s.sup = Math.min(1, s.sup + 0.1 * h); s.mor -= 2 * h; s.fat = Math.min(1, s.fat + 0.02);
@@ -544,13 +582,10 @@ export class Sim {
     for (let k = 0; k < 24; k++) { const a = (k / 8) * 6.283 + s.seed, r = k < 8 ? 4 : k < 16 ? 8 : 13, ux = Math.sin(a), uz = Math.cos(a), x = clamp(s.x + ux * r, 2, W - 2), z = clamp(s.z + uz * r, 2, D - 2), v = F.warmth(x, z) * 30 + F.warmth(s.x + ux * r * 0.5, s.z + uz * r * 0.5) * 9 + r * 0.45 + (x < s.x ? 1.5 : 0) + Math.max(0, -this.ter.at(x, z)) * 4 + hypot(x - s.gx, z - s.gz) * 0.06; if (v < b) { b = v; bx = x; bz = z; } }
     return { x: bx, z: bz };
   }
-  /** Com calor no próprio lugar, foge dele; com fogo no caminho, espera de longe. */
+  /** Quem leva alguém e se queima também, larga e se salva; quem dormia ou descansava, levanta. O resto do medo do fogo está em `medo.ts`. */
   private heat(s: Soldier) {
     const F = this.wild; if (s.help && s.act !== "ampara" && s.burn > 0.5 && F.warmth(s.x, s.z) > 0.2) this.dropHelp(s); // queimando também, larga e se salva
-    if (s.help && s.act === "drag") return; // já o leva para longe das chamas
-    if (s.help && s.act !== "ampara" && F.warmth(s.x, s.z) < 0.6 && s.burn < 0.4 && hypot(s.help.x - s.x, s.help.z - s.z) < 5 && F.warmth(s.help.x, s.help.z) < 0.6) return; // agüenta o calor da beira do fogo para alcançar o camarada
-    if (F.warmth(s.x, s.z) > 0.2) { const p = this.cool(s); s.gx = p.x; s.gz = p.z; s.pace = 4.2; s.pose = 0; s.rest = 0; if (s.act !== "drag") s.act = "idle"; return; }
-    const d = hypot(s.gx - s.x, s.gz - s.z) || 1, ux = (s.gx - s.x) / d, uz = (s.gz - s.z) / d; for (const r of [1.5, 3, 4.5]) { const q = Math.min(d, r); if (F.warmth(s.x + ux * q, s.z + uz * q) > 0.2) { s.gx = s.x; s.gz = s.z; return; } }
+    if (s.rest && this.medo.teme(s)) { s.rest = 0; if (s.act === "rest") s.act = "idle"; }
   }
 
   /** Cada companhia vigia o campo inteiro, não só quem está perto: tropa em terreno aberto é vista de longe e por inteiro. */
@@ -681,6 +716,12 @@ export class Sim {
   }
   strength(side: Side) { let a = 0, n = 0; for (const c of this.cos) if (c.side === side) { a += c.active; n += c.n0; } return a / n; }
 
+  /** O fogo e a companhia: no caminho, refaz a rota, encoberta se há inimigo à vista; em cima dela, cede o terreno e volta depois. */
+  private incendio(c: Company) {
+    const M = this.medo, q = M.cede(c); if (q) { if (!q.volta && this.t - c.warnT > 20) { c.warnT = this.t; this.msg(c.side, `${c.name} do ${c.b.short} se afasta do fogo`, c.cx, c.cz); } this.goDirect(c, q.x, q.z); return; }
+    if (!M.refaz(c)) return; const o = c.order, via = o.via, go = via ?? o; this.ter.queima(); this.march(c, go.x, go.z, !!via || (c.threats.length > 0 && c.cd < 220));
+  }
+
   private batTick(b: Battalion) {
     if (b.task !== "attack" || this.t - b.taskT < 4) return;
     const res = b.co.find((c) => c.role === "reserva"); if (!res || res.active < 5) return;
@@ -737,7 +778,7 @@ export class Sim {
     if (c.shaky && this.t - c.warnT > 45) { c.warnT = this.t; this.msg(c.side, `${c.name} do ${c.b.short} vacila: ${this.why(c)}`, c.cx, c.cz); }
     if (this.mode !== "treino" && c.cap && c.cd > 50 && this.t >= c.rallyN && this.strays(c) > 2 && c.order.k !== "charge") this.rally(c); // longe do inimigo, o capitão chama sem esperar ordem
     if (this.mente.on.planos) { this.mente.planos.precisa(c); if (nx) { this.mente.planos.pensa(c, nd); this.mente.planos.cruza(c, nd); } }
-    if (this.advance(c)) return;
+    if (this.advance(c)) return; this.incendio(c);
     this.room(c);
 
     const A = arm(c), o = c.order;
@@ -803,7 +844,7 @@ export class Sim {
         if (c.up && c.stageT > 4 && ((!close && c.stageT > 14) || c.stageT > RIDE.last || c.fat > 0.75)) { // passou a carga: volta, recompõe e só então carrega de novo
           const a = Math.atan2(c.from.x - c.cx, c.from.z - c.cz), L = Math.min(RIDE.back, hypot(c.from.x - c.cx, c.from.z - c.cz) + 10); this.msg(c.side, `${c.name} do ${c.b.short} volta para se recompor`, c.cx, c.cz); this.order(c, "retreat", c.cx + Math.sin(a) * L, c.cz + Math.cos(a) * L, { form: "linha" }); return;
         }
-        if (c.stageT > 4 && (!close || c.stageT > 50) && c.resume) { const r = c.resume; this.order(c, r.k, r.x, r.z, { face: r.face, width: r.width, tc: r.tc, via: r.via, role: r.role, form: r.form }); return; }
+        if (c.stageT > 4 && (!close || c.stageT > 50) && c.resume) { const r = c.resume, v = r.vala, volta = r.k === "hold" && v && !v.raze && this.ter.trenches.includes(v) && (this.holder(v)?.side ?? c.side) === c.side ? v : undefined; this.order(c, r.k, r.x, r.z, { face: r.face, width: r.width, tc: r.tc, via: r.via, role: r.role, form: r.form, on: volta }); if (volta && c.trench === volta && r.em) c.em = r.em; return; }
         if (!c.up && c.stageT > 4 && (!close || c.stageT > 50)) { this.order(c, "hold", c.cx, c.cz, { face: nx ? Math.atan2(c.tx - c.cx, c.tz - c.cz) : c.h, form: "atiradores" }); return; }
         break;
       }
@@ -843,6 +884,8 @@ export class Sim {
     if (c.flank > 0.35) c.status += " · cercada"; else if (ok.filter((s) => s.ammo <= 0).length > ok.length * 0.4) c.status += " · sem munição";
     if (dois && this.t - (c.fatiaT ?? 0) > 6 && ok.some((s) => s.back > 0) && ok.filter((s) => !s.back).length < Math.min(ok.length, 2 * Math.floor(c.trench!.L / 0.85)) && !this.cos.some((q) => q !== c && q.trench === c.trench && q.active > 0)) c.layoutN = -1; // a outra companhia saiu: a reserva entra na vala
     if (dois && this.t - (c.fatiaT ?? 0) > 6 && Math.abs(this.pende(c, c.trench!) - (c.fatia ?? 0.5)) > 0.15) c.layoutN = -1; // o inimigo mudou de lado: parte da gente vira-se para ele
+    if (c.trench && c.dug && !c.moving && c.trecho && (c.em?.t === c.trench || this.cos.some((q) => q !== c && q.side === c.side && q.active > 0 && q.trench === c.trench))) { const q = this.trechos(c.trench, c.side).find((o) => o.id === c.id); if (q && (Math.abs(q.x - c.trecho.x) > 0.6 || q.f !== c.trecho.f || Math.abs(q.e - c.trecho.e) > 0.05)) c.layoutN = -1; } // chegou ou saiu gente: todos se rearrumam
+    else if (c.trench && c.dug && !c.moving && !c.trecho && this.cos.some((q) => q !== c && q.side === c.side && q.active > 0 && q.trench === c.trench && (!q.moving || hypot(q.cx - c.cx, q.cz - c.cz) < 35))) c.layoutN = -1;
     if (c.trench && c.trench.kind < 2 && c.dug !== (this.ter.done(c.trench) >= 1 && !c.trench.raze)) c.layoutN = -1; // obra terminada: cada um toma o seu lugar
     const file = c.moving && (c.tail > 0 || (c.route && (c.route.in || hypot(c.route.a.x - c.gx, c.route.a.z - c.gz) < 15)));
     if (c.route?.in && c.moving) c.status = c.route?.t.kind ? "Pela ponte" : "Pela trincheira";
@@ -875,13 +918,13 @@ export class Sim {
   }
   private why(c: Company) { return [...(c.cd < 20 ? ["inimigo à baioneta"] : []), ...this.mood(c).filter((q) => q.v < 0).map((q) => q.k)].slice(0, 2).join(" e ") || "gente fugindo por perto"; }
   private grip(c: Company) { return c.id < 0 ? 1 : !c.cap ? 0.86 : c.cap === c.men[0] ? 1 : 0.94; }
-  private leave(c: Company) { if (!c.trench) return; c.trench = null; c.layoutN = -1; c.gx = c.cx; c.gz = c.cz; for (const s of c.men) { s.station = -1; s.cvx = NaN; } }
+  private leave(c: Company) { if (!c.trench) return; c.trench = c.em = c.trecho = null; c.layoutN = -1; c.gx = c.cx; c.gz = c.cz; for (const s of c.men) { s.station = -1; s.cvx = NaN; } }
   /** Inimigo dentro da mesma trincheira: quem tem força varre a vala à baioneta; quem não tem segura o seu pedaço a tiro. */
   private trenchFight(c: Company, t: Trench) {
-    const o = c.order, keep = { ...o, role: c.role, form: c.form };
+    const o = c.order, keep = { ...o, role: c.role, form: c.form, vala: t, em: c.em };
     const e = this.known[c.side].filter((q) => q.st === "ok" && this.ter.onTrench(t, q.x, q.z)).sort((a, b) => hypot(a.x - c.cx, a.z - c.cz) - hypot(b.x - c.cx, b.z - c.cz))[0]; if (!e) return;
     if (c.ratio > 0.6 && this.fresh(c)) { this.msg(c.side, `${c.name} do ${c.b.short}: luta dentro da trincheira!`, c.cx, c.cz); this.order(c, "charge", e.x, e.z, { tc: e.c, role: c.role }); c.resume = keep; }
-    else { this.msg(c.side, `${c.name} do ${c.b.short} disputa a trincheira`, c.cx, c.cz); this.order(c, "hold", c.cx, c.cz, { face: Math.atan2(e.x - c.cx, e.z - c.cz) }); this.takeTrench(c, t); }
+    else { this.msg(c.side, `${c.name} do ${c.b.short} disputa a trincheira`, c.cx, c.cz); this.order(c, "hold", c.cx, c.cz, { face: Math.atan2(e.x - c.cx, e.z - c.cz), on: t }); this.takeTrench(c, t); }
   }
   /** Parada perto de uma trincheira livre, a companhia entra nela sem precisar de ordem. */
   private seekTrench(c: Company, threat: boolean) {
@@ -892,7 +935,7 @@ export class Sim {
       const e = Math.abs(angDiff(t.face, a)), v = d + (t.dois ? Math.min(e, Math.PI - e) : e) * 4 - t.up * 6; if (v >= bs || this.known[c.side].some((e) => this.ter.onTrench(t, e.x, e.z)) || t.st.reduce((p, q) => p + q.p, 0) / t.st.length < 0.6 || this.cos.some((q) => q !== c && q.trench === t && q.active > 0)) continue; bs = v; best = t;
     }
     if (!best) return; const m = best.st[best.st.length >> 1];
-    c.trench = best; c.gx = m.x; c.gz = m.z; c.h = threat ? a : best.face; c.layoutN = -1; for (const s of c.men) { s.station = -1; s.cvx = NaN; }
+    c.trench = best; c.em = c.trecho = null; c.gx = m.x; c.gz = m.z; c.h = threat ? a : best.face; c.layoutN = -1; for (const s of c.men) { s.station = -1; s.cvx = NaN; }
     this.msg(c.side, `${c.name} do ${c.b.short} ocupa a trincheira`, m.x, m.z);
   }
   /** Tropa com fôlego para carregar: descansada e fora do intervalo da última carga. */
@@ -940,12 +983,13 @@ export class Sim {
   }
   /** Um passo em direção a (gx, gz). Devolve falso quando já chegou. `segue`: vai aonde o da frente for, com fogo ou sem. */
   walk(s: Soldier, dt: number, segue = false): boolean {
-    if (s.medic && this.wild.alight && !segue) this.heat(s); // padioleiros, carregadores e artilheiros também fogem do fogo
-    const dx = s.gx - s.x, dz = s.gz - s.z, d = hypot(dx, dz), livre = !s.foe && s.st !== "rout", P = livre ? this.homes.passa(s, s.gx, s.gz) : null, dp = P ? hypot(P.x - s.x, P.z - s.z) : 0; // perto de um dormitório: pela porta ou em volta
+    if (s.medic && this.wild.alight && !segue) this.heat(s);
+    const Q = segue || !this.wild.alight || (s.help && s.act !== "drag" && s.act !== "ampara" && hypot(s.help.x - s.x, s.help.z - s.z) < 5 && s.burn < 0.4 && this.wild.warmth(s.help.x, s.help.z) < 0.6) ? null : this.medo.passo(s, s.gx, s.gz); // para alcançar o camarada caído, agüenta o calor da beira do fogo
+    const dx = s.gx - s.x, dz = s.gz - s.z, d = hypot(dx, dz), livre = !s.foe && s.st !== "rout", P = Q ?? (livre ? this.homes.passa(s, s.gx, s.gz) : null), dp = P ? hypot(P.x - s.x, P.z - s.z) : 0; // perto de um dormitório: pela porta ou em volta
     if (P ? dp > 0.02 : d > (s.v > 0.1 ? 0.18 : 0.55)) {
       if (s.act !== "drag") s.act = "idle";
       if (s.pose === 1 && !s.low) s.pose = 0;
-      const [wx, wz] = d > 1.7 && !s.foe && s.act !== "drag" ? this.skirt(s, P?.x ?? s.gx, P?.z ?? s.gz) : [P?.x ?? s.gx, P?.z ?? s.gz], wd = hypot(wx - s.x, wz - s.z) || 1, ux = (wx - s.x) / wd, uz = (wz - s.z) / wd;
+      const [wx, wz] = !Q && d > 1.7 && !s.foe && s.act !== "drag" ? this.skirt(s, P?.x ?? s.gx, P?.z ?? s.gz) : [P?.x ?? s.gx, P?.z ?? s.gz], wd = hypot(wx - s.x, wz - s.z) || 1, ux = (wx - s.x) / wd, uz = (wz - s.z) / wd;
       const T = this.ter, up = T.at(s.x + ux * 0.8, s.z + uz * 0.8) - T.at(s.x, s.z);
       let sp = s.pose === 2 ? 0.75 : (s.up ? gait(s.pace) : s.pace) * vigor(s) * (1 - s.fat * 0.35) * (0.7 + 0.3 * s.hp) * (s.low && s.pose === 1 ? 0.85 : 1);
       sp *= T.speedAt(s.x, s.z) * clamp(1 - Math.max(0, up) * 0.8, 0.36, 1);
@@ -978,7 +1022,7 @@ export class Sim {
       if (s.bleed <= 0) { s.st = "dead"; this.retirada.limpa(s); return; } if (s.anda && !this.retirada.rasteja(s)) return this.retirada.passo(s, dt, v0);
       if (s.crawl && !s.helper && s.lift < 0.05 && !(s.carrier && hypot(s.carrier.a.x - s.x, s.carrier.a.z - s.z) < 7)) {
         const m = this.med[s.side], P = m.destino(s), h = P ?? HOSPITAL[s.side], dh = hypot(h.x - s.x, h.z - s.z), rota = P?.flow ?? m.casa; if (dh < (P ? 3.4 : 7) && m.admit(s)) { this.crawledIn++; return; }
-        let gx: number = h.x, gz: number = h.z; if (dh > 12) { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) { const n = rota.de(i); if (n >= 0) i = n; } const p = this.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); gx = p.x; gz = p.z; } if (this.wild.alight && this.wild.warmth(s.x, s.z) > 0) { const p = this.cool(s); gx = p.x; gz = p.z; }
+        let gx: number = h.x, gz: number = h.z; if (dh > 12) { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) { const n = rota.de(i); if (n >= 0) i = n; } const p = this.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); gx = p.x; gz = p.z; } { const p = this.wild.alight ? this.medo.passo(s, gx, gz) : null; if (p) { if (hypot(p.x - s.x, p.z - s.z) < 0.3) return; gx = p.x; gz = p.z; } }
         const v = (0.3 + 0.7 * Math.abs(Math.sin(this.t * CRAWL + s.seed * 40))) * 0.95 * this.ter.speedAt(s.x, s.z) * dt;
         s.face += clamp(angDiff(s.face, Math.atan2(gx - s.x, gz - s.z)), -0.8 * dt, 0.8 * dt); s.x = clamp(s.x + Math.sin(s.face) * v, 2, W - 2); s.z = clamp(s.z + Math.cos(s.face) * v, 2, D - 2);
       }
@@ -1027,7 +1071,7 @@ export class Sim {
     }
     if (this.walk(s, dt)) return;
     if (s.act !== "treat" && s.act !== "finish" && s.act !== "take" && ((this.t / DT + s.id) | 0) % 4 === 0) { const x0 = s.x, z0 = s.z; this.near(s.x, s.z, 0.6, (o, q) => { if (o !== s && o.side === s.side && o.st === "ok" && !o.v && (o.c === s.c || o.c.orderT < s.c.orderT)) { const k = 0.03 / (q + 0.05); s.x += (s.x - o.x) * k + (q < 0.02 ? (s.id < o.id ? 0.02 : -0.02) : 0); s.z += (s.z - o.z) * k; } }); if (this.homes.barra(s, x0, z0)) { s.x = x0; s.z = z0; } } // parados, não ocupam o mesmo palmo de chão; entre companhias, cede quem chegou depois
-    const want = s.act === "rest" && c.trench ? this.frente(s) + Math.PI : s.act === "take" && s.box ? Math.atan2(s.box.x - s.x, s.box.z - s.z) : s.act === "finish" && s.fin ? Math.atan2(s.fin.x - s.x, s.fin.z - s.z) : s.act === "bag" && c.trench ? this.frente(s) : s.act === "aim" && s.target ? Math.atan2(s.target.x - s.x, s.target.z - s.z) : s.act === "dig" && c.trench ? this.frente(s) : c.trench?.dois && c.dug && s.station >= 0 && !s.back && !c.moving && (c.cd >= 220 || Math.cos(Math.atan2(c.tx - s.x, c.tz - s.z) - this.frente(s)) < 0.2) ? this.frente(s) : c.cd < 220 ? Math.atan2(c.tx - s.x, c.tz - s.z) : c.h;
+    const brasa = this.wild.alight && s.act === "idle" && c.cd > 120 ? this.medo.olha(s) : null, want = brasa ?? (s.act === "rest" && c.trench ? this.frente(s) + Math.PI : s.act === "take" && s.box ? Math.atan2(s.box.x - s.x, s.box.z - s.z) : s.act === "finish" && s.fin ? Math.atan2(s.fin.x - s.x, s.fin.z - s.z) : s.act === "bag" && c.trench ? this.frente(s) : s.act === "aim" && s.target ? Math.atan2(s.target.x - s.x, s.target.z - s.z) : s.act === "dig" && c.trench ? this.frente(s) : c.trench?.dois && c.dug && s.station >= 0 && !s.back && !c.moving && (c.cd >= 220 || Math.cos(Math.atan2(c.tx - s.x, c.tz - s.z) - this.frente(s)) < 0.2) ? this.frente(s) : c.cd < 220 ? Math.atan2(c.tx - s.x, c.tz - s.z) : c.h); // quem recuou do fogo o vigia
     s.face += clamp(angDiff(s.face, want), -4 * dt, 4 * dt);
 
     if (s.act === "take") { s.workT -= dt; return; }
@@ -1136,7 +1180,7 @@ export class Sim {
     if (s.help) return this.rescue(s);
     if (!c.moving && this.resupply(s)) return;
     if (s.away) { const [x, z] = this.slot(s); if (hypot(x - s.x, z - s.z) > 9) { this.via(s, x, z); s.pace = 2.5; s.low = this.below(s); s.pose = s.low ? 1 : 0; return; } s.away = false; }
-    const [sx, sz] = this.slot(s), contact = c.cd < 230 && !c.moving, settle = !c.moving && !contact && o.k === "hold" && c.role !== "reserva" && c.cur !== "coluna" && this.t - c.orderT > 6;
+    const [sx, sz] = this.wild.alight && !c.moving ? this.medo.lugar(s, ...this.slot(s)) : this.slot(s), contact = c.cd < 230 && !c.moving, settle = !c.moving && !contact && o.k === "hold" && c.role !== "reserva" && c.cur !== "coluna" && this.t - c.orderT > 6;
 
     if (contact && s.sup < 0.45 && s.brave > 0.4 && s.rank === 0 && c.cd > 18 && r.next() < 0.35) {
       let w: Soldier | null = null, wd = 16;
@@ -1169,7 +1213,7 @@ export class Sim {
     if (this.resting(s, sx, sz)) return;
     if (c.trench && s.station >= 0) { s.gx = sx; s.gz = sz; s.pace = 2.4; }
     else if (contact || settle) {
-      s.coverT -= 0.5;
+      s.coverT -= 0.5; if (this.wild.alight && this.wild.receio(s.cvx, s.cvz) > this.medo.tol(s)) s.cvx = NaN;
       if (s.coverT <= 0 || Number.isNaN(s.cvx)) { s.coverT = settle ? r.range(15, 30) : r.range(2.5, 6) / (1 + s.sup * 2); this.findCover(s, sx, sz, settle ? 4 : c.cur === "linha" && c.stage !== "fight" ? (c.sup > 0.08 ? 7 : 4.5) : 9); }
       s.gx = s.cvx; s.gz = s.cvz;
       if (s.peek && contact && s.load >= 1 && s.sup < 0.6 && Math.exp(-c.cd / A.fall) * A.p0 > 0.006) { // arma pronta: sai de lado, atira e volta para trás do tronco
@@ -1192,7 +1236,7 @@ export class Sim {
       }
     }
     if (hypot(s.gx - s.x, s.gz - s.z) > 0.55) { s.low = !!c.trench && this.below(s); if (s.low) s.pose = 1; else if (s.sup < 0.6) s.pose = 0; return; }
-    const line = c.cur === "linha", p = c.trench && s.station >= 0 && !s.back ? c.trench.st[s.station].p : 0, ditch = p > 0.5;
+    const line = c.cur === "linha", p = c.trench && s.station >= 0 && s.back < RESERVA ? c.trench.st[s.station].p : 0, ditch = p > 0.5;
     const bags = !!c.trench?.want && o.k !== "attack" && this.ter.done(c.trench) >= 1;
     if (bags && s.sup < 0.45 && c.cd > 60 && (c.cd > 150 || s.station % 2 === 0)) { s.act = "bag"; s.pose = 0; return; }
     if (s.load < 1 && s.ammo > 0) { s.act = "load"; s.pose = ditch ? 1 : contact && s.cover > 0.5 ? s.hide : s.sup > 0.4 && !line ? 2 : line && s.sup < 0.2 && s.oz < 0 ? 0 : 1; return; }
@@ -1226,7 +1270,7 @@ export class Sim {
   }
   /** De vez em quando alguém senta no fundo da vala: fuma, cochila ou fica em choque. Sob fogo, levanta na hora. */
   private resting(s: Soldier, sx: number, sz: number): boolean {
-    const c = s.c, t = c.trench, r = this.rng; if (!t || s.station < 0 || s.back || s.rank) { s.rest = 0; return false; }
+    const c = s.c, t = c.trench, r = this.rng; if (!t || s.station < 0 || s.back > RESERVA || s.rank) { s.rest = 0; return false; }
     const attacked = s.sup > 0.07 || c.sup > 0.14 || c.cd < 60 || this.t - s.hitT < 6 || t.want || t.st[s.station].p < 1 || (c.order.k !== "hold" && c.order.k !== "entrench");
     if (s.rest > 0) { if (attacked || this.t > s.rest) { s.rest = 0; if (s.act === "rest") s.act = "idle"; return false; } }
     else {
@@ -1240,10 +1284,10 @@ export class Sim {
   }
 
   private findCover(s: Soldier, sx: number, sz: number, R: number) {
-    const c = s.c, r = this.rng, T = this.ter, eyes = this.eyes(c); let best = 1e9, bx = sx, bz = sz;
+    const c = s.c, r = this.rng, T = this.ter, eyes = this.eyes(c), tol = this.wild.alight ? this.medo.tol(s) : 9; let best = 1e9, bx = sx, bz = sz;
     const tr = (x: number, z: number, stay = 0) => {
       x = clamp(x, 2, W - 2); z = clamp(z, 2, D - 2);
-      const i = T.idx(x, z); if (T.H[i] < -0.5 || T.cov[i] > 0.7) return;
+      const i = T.idx(x, z); if (T.H[i] < -0.5 || T.cov[i] > 0.7 || (tol < 9 && this.wild.receio(x, z) > tol)) return;
       const longe = hypot(x - sx, z - sz) * (R < 3 ? 0.25 : 0.07); if (longe - stay >= best + 1e-9) return; // as outras parcelas só somam
       const lo = this.exposed(eyes, x, z, 1.15) + (T.H[i] < -0.1 ? 0.12 : 0); if (lo * 2.6 + longe - stay >= best + 1e-9) return;
       const t = eyes[0], hi = t ? T.vis(x, z, T.at(x, z) + 1.55, t.x, t.z, T.at(t.x, t.z), 1.5) : 1;

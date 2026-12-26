@@ -1,3 +1,4 @@
+import type { Trecho } from "./guarnicao";
 import type { Mapa, Trench } from "./terrain.ts";
 import type { Gun } from "./artillery.ts";
 import type { Item } from "./homes.ts";
@@ -70,9 +71,10 @@ export interface Company {
   gx: number; gz: number; h: number; flow: Mapa | null; moving: boolean; lag: number;
   stage: "approach" | "fight" | ""; sec: [number, number]; boundT: number; stageT: number;
   trench: Trench | null; layoutN: number; tickT: number;
+  em: { t: Trench; u: number; /** Quanto custa tirá-la dali. */ p: number; /** Quando recebeu a ordem. */ d: number } | null; trecho: Trecho | null; // lugar marcado numa vala (o metro dela) e o trecho que lhe coube
   cx: number; cz: number; active: number; routing: number; sup: number; loaded: number;
   cd: number; tx: number; tz: number; threats: { x: number; z: number }[]; flank: number; ratio: number; eSup: number; officer: boolean;
-  status: string; orderT: number; route: Route | null; used: number[]; trail: { x: number; z: number }[]; tail: number; resume: (Order & { role: Role; form: Form }) | null;
+  status: string; orderT: number; route: Route | null; used: number[]; trail: { x: number; z: number }[]; tail: number; resume: (Order & { role: Role; form: Form; vala?: Trench; em?: Company["em"] }) | null;
   fatia?: number; fatiaT?: number; // vala de dois lados: parte da companhia que guarda as costas, e quando se decidiu
   dug: boolean; // lugares da vala pronta já repartidos
   eng: boolean; // engenheiros: atiram pouco, constroem depressa

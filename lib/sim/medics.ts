@@ -86,7 +86,7 @@ export class MedCorps {
     const gap = hypot(a.x - b.x, a.z - b.z), leva = t.st === "carry" || t.st === "go"; if (gap > 3.2) a.pace *= 0.45; // não deixa o de trás
     if (leva && gap > 4) { a.gx = a.x; a.gz = a.z; } // separados a caminho do ferido ou com ele: espera o outro
     t.longe = leva && gap > 3.2 ? (t.longe ?? 0) + dt : 0;
-    this.sim.walk(a, dt);
+    const S = this.sim, w = t.w, junto = t.st === "go" && w && S.wild.alight && hypot(w.x - a.x, w.z - a.z) < 8 && a.burn < 0.2 && S.wild.warmth(w.x, w.z) <= 0.2; this.sim.walk(a, dt, !!junto); // chega ao ferido mesmo perto das chamas, se dá para ficar ali
     b.gx = a.x - Math.sin(a.face) * 2.1; b.gz = a.z - Math.cos(a.face) * 2.1; if (leva && gap > 4) { b.gx = a.x; b.gz = a.z; } b.pace = pace * (gap > 2.4 ? 1.35 : 1); this.sim.walk(b, dt, leva); // em serviço, quem escolhe o caminho em volta do fogo é só o da frente
     return d;
   }
@@ -109,7 +109,7 @@ export class MedCorps {
         if (hypot(w.x - t.fx, w.z - t.fz) > 8) this.aim(t, w); // o ferido se arrastou: refaz o caminho
         if (this.danger(a.x, a.z, 8)) { this.drop(t); continue; }
         if (t.longe! > 25 || (t.t = a.v < 0.2 ? t.t + dt : 0) > 5) { this.quit(t); continue; } // o outro não vem, ou o fogo no capim fecha a passagem
-        if (this.lead(t, w.x, w.z, t.flow, 3.9, dt) < 1.5) { if (w.st === "evac") this.postos.entrega(w); t.st = "load"; t.t = 3; }
+        if (this.lead(t, w.x, w.z, t.flow, 3.9, dt) < 1.5) { if (w.st === "evac") this.postos.entrega(w); t.st = "load"; t.t = w.helper?.act === "drag" ? 6.5 : 3; } // das mãos de quem o arrasta: espera que o pouse
       } else if (t.st === "hide") {
         t.hideT += dt; const d = hypot(t.fx - a.x, t.fz - a.z); if (d > 0.8 && t.hideT < 7 && !t.still) { this.lead(t, t.fx, t.fz, null, 4.3, dt); }
         else { t.still = true; for (const m of [a, b]) { m.v = 0; m.act = "cower"; m.pose = S.ter.dig[S.ter.idx(m.x, m.z)] < -0.5 ? 1 : 2; } }

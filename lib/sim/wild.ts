@@ -3,10 +3,12 @@ import { Rng, clamp, fbm, smooth, hypot } from "./rng.ts";
 import { D, DEPOT, GD, GW, HOSPITAL, NC, NW, W, woodDensity, type PropType, type Terrain } from "./terrain.ts";
 
 export const FC = 2, FW = W / FC, FD = D / FC;
-/** Vento fraco de leste para oeste, o mesmo que leva a fumaça. */
 /** A quantos metros das chamas um homem pode ficar parado. */
 const SEGURO = 7;
+/** Vento fraco de leste para oeste, o mesmo que leva a fumaça. */
 export const WIND = { x: -1, z: 0.15 } as const;
+/** Até onde as chamas metem medo: casas em volta de um foco e quanto cada uma pesa. A favor do vento, mais longe. */
+const ALCANCE = 10, MEDO = (() => { const L: { a: number; b: number; v: number }[] = []; for (let b = -7; b <= 7; b++) for (let a = -7; a <= 7; a++) { const d = hypot(a, b) * FC, w = d ? (a * FC * WIND.x + b * FC * WIND.z) / d : 0, v = 1 - Math.max(0, d - 1) / (ALCANCE * (1 + 0.35 * Math.max(0, w))); if (v > 0.03) L.push({ a, b, v }); } return L; })();
 const TALLNESS = { tree: 6, palm: 4.6 } as const;
 export interface Tree {
   p: number; t: PropType; x: number; z: number; s: number;
@@ -20,6 +22,8 @@ export class Wild {
   heat = new Float32Array(FW * FD); fuel = new Float32Array(FW * FD); ash = new Uint8Array(FW * FD);
   /** Calor sentido em cada ponto: 1 dentro das chamas, menos em volta. */
   glow = new Float32Array(FW * FD); private lit: number[] = [];
+  /** Medo que o fogo mete em cada ponto: 1 nas chamas, 0 a uns 10 metros delas. */
+  medo = new Float32Array(FW * FD); private assusta: number[] = []; versao = 0;
   burning: number[] = []; blazing: Tree[] = []; burned = 0; felled = 0; scorched = 0;
   /** O que mudou desde o último quadro, para o desenho. */
   fresh: number[] = []; touched: Tree[] = [];
@@ -45,13 +49,21 @@ export class Wild {
     for (let b = -n; b <= n; b++) for (let a = -n; a <= n; a++) { const i = X + a, j = Z + b; if (i < 0 || j < 0 || i >= FW || j >= FD || this.glow[j * FW + i] < 0.4) continue; const dx = x - (i * FC + 1), dz = z - (j * FC + 1), d = hypot(dx, dz), w = d > 0.1 ? (dx * WIND.x + dz * WIND.z) / d : 0; v = Math.max(v, 1 - d / (SEGURO * (1 + 0.3 * Math.max(0, w)))); }
     return v;
   }
+  /** O medo do fogo em (x, z). No fundo da vala as chamas passam por cima; no chão já queimado, nada mais vai pegar. */
+  receio(x: number, z: number) { const i = this.id(x, z), m = this.medo[i]; return m && this.ter.dig[this.ter.idx(x, z)] < -0.3 ? m * 0.35 : m; }
+  private teme() {
+    const M = this.medo, L = this.assusta, H = this.heat; for (const k of L) M[k] = 0; L.length = 0; this.versao++;
+    const foco = (X: number, Z: number, f: number) => { for (const { a, b, v } of MEDO) { const x = X + a, z = Z + b; if (x < 0 || z < 0 || x >= FW || z >= FD) continue; const k = z * FW + x, q = v * f * (this.ash[k] ? 0.92 : 1); if (q > M[k]) { if (!M[k]) L.push(k); M[k] = q; } } };
+    for (const i of this.burning) { const X = i % FW, Z = (i / FW) | 0; if (X && Z && X < FW - 1 && Z < FD - 1 && H[i - 1] > 0 && H[i + 1] > 0 && H[i - FW] > 0 && H[i + FW] > 0) { if (!M[i]) L.push(i); M[i] = 1; continue; } foco(X, Z, 0.78 + 0.22 * Math.min(1, H[i] / 4)); } // no miolo do incêndio basta a própria casa
+    for (const t of this.blazing) foco((t.x / FC) | 0, (t.z / FC) | 0, (t.t === "bush" ? 0.85 : 1) * Math.min(1, 0.5 + t.fire / 10)); for (const q of this.hearths) foco((q.x / FC) | 0, (q.z / FC) | 0, 0.75);
+  }
   private shine() {
     const G = this.glow, L = this.lit, set = (X: number, Z: number, v: number) => { if (X < 0 || Z < 0 || X >= FW || Z >= FD) return; const k = Z * FW + X; if (!G[k]) L.push(k); if (v > G[k]) G[k] = v; };
     for (const k of L) G[k] = 0; L.length = 0;
     for (const i of this.burning) { const X = i % FW, Z = (i / FW) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) set(X + a, Z + b, a || b ? 0.45 : 1); }
     for (const t of this.blazing) { const X = (t.x / FC) | 0, Z = (t.z / FC) | 0, r = t.t === "bush" ? 1 : 2; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const d = hypot((X + a) * FC + 1 - t.x, (Z + b) * FC + 1 - t.z); if (t.t === "bush" ? d < 2.4 : d < 4) set(X + a, Z + b, d < (t.t === "bush" ? 1.4 : 2.3) ? 1 : 0.45); } }
     for (const q of this.hearths) set((q.x / FC) | 0, (q.z / FC) | 0, 1);
-    const N = this.ter.fire; N.fill(0); for (const k of L) if (G[k] > 0.2) N[(((k / FW) | 0) * FC / NC | 0) * NW + ((k % FW) * FC / NC | 0)] = 1;
+    this.teme(); const N = this.ter.fire, M = this.medo; N.fill(0); for (const k of this.assusta) { const i = (((k / FW) | 0) * FC / NC | 0) * NW + ((k % FW) * FC / NC | 0), v = G[k] > 0.2 ? 1 : M[k] > 0.3 ? M[k] * 0.6 : 0; if (v > N[i]) N[i] = v; }
   }
   /** Calor sem o abrigo da vala: o que sente uma peça de pano ou madeira. */
   glowAt(x: number, z: number) { return this.glow[this.id(x, z)]; }
@@ -99,7 +111,7 @@ export class Wild {
       const f = this.falls[k]; if (f.t > now) continue; this.falls.splice(k, 1); const t = f.tree, L = TALLNESS[t.t as "tree"] * t.s * (t.t === "tree" ? 0.62 : 0.95), ux = Math.sin(t.dir), uz = Math.cos(t.dir);
       for (let q = 0.9; q <= L; q += 0.7) { const x = t.x + ux * q, z = t.z + uz * q; if (x < 1 || z < 1 || x > W - 1 || z > D - 1) break; crush(x, z); if (T.cov[T.idx(x, z)] < 0.5) { T.cov[T.idx(x, z)] = 0.5; T.addCover(Math.round(x), Math.round(z), 0.5); } }
     }
-    if (!this.burning.length && !this.blazing.length) { if (this.lit.length || this.hearths.length) this.shine(); if (this.moved && (this.nav -= dt) <= 0) { this.moved = false; this.nav = 6; T.navDirty = true; } return; }
+    if (!this.burning.length && !this.blazing.length) { if (this.lit.length || this.hearths.length) { this.shine(); if (!this.lit.length) T.navDirty = true; } /* apagou tudo: as rotas esquecem o fogo */ if (this.moved && (this.nav -= dt) <= 0) { this.moved = false; this.nav = 6; T.navDirty = true; } return; }
     const damp = 1 / (1 + this.burning.length / 220), B = this.burning; let n = 0;
     for (let k = 0, m = B.length; k < m; k++) {
       const i = B[k], cx = i % FW, cz = (i / FW) | 0, x = cx * FC + 1, z = cz * FC + 1; this.heat[i] -= dt;
