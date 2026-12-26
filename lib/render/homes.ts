@@ -8,9 +8,10 @@ import type { Sim } from "../sim/sim";
 import type { Terrain } from "../sim/terrain";
 import { mergeGeometries, paint } from "./ground";
 import type { Particles } from "./fx";
+import type { Foco, Fumaca } from "./fumaca";
+import { FC, FD, FW, WIND } from "../sim/wild";
 import { Shards, type Burst, type Part } from "./shards";
 
-const COAL = new THREE.Color(0.055, 0.05, 0.046);
 const WOOD = 0x7a5c3a, DARK = 0x54402a, CLOTH = 0xcdc2a2, ROPE = 0x9a865c, IRON = 0x2b2926;
 type G = THREE.BufferGeometry;
 /** Cada parte guarda a sua forma, para poder se quebrar depois. */
@@ -78,17 +79,33 @@ const palha = () => [...armacao(), ...lanco(-1.02, 1.24, 0.035, 0x8a7645, 0), ..
 type Forma = Piece | "palha" | "fogo"; // fogo: a fogueira da área de descanso, sem os troncos de sentar
 const FORMAS: Forma[] = [...PIECES, "palha", "fogo"], forma = (o: Item): Forma => (o.k === "telhado" && o.side === 1 ? "palha" : o.k === "fogueira" && o.com ? "fogo" : o.k), faz = (k: Forma) => (k === "palha" ? palha() : k === "fogo" ? MAKE.fogueira().slice(0, -2) : MAKE[k]());
 
-/** Pano que queima: abre buracos irregulares, com a beira em brasa. `aB`: quanto já queimou. */
+/** Peça que pega fogo por um ponto e é tomada a partir dele: depressa para cima, devagar para baixo. `aQ`: o ponto, no espaço da peça, e a quantos metros dele a queima já chegou. `aB`: quanta brasa resta. */
+const ARDE_V = "attribute vec4 aQ; attribute float aB; varying vec4 vQ; varying vec3 vP0; varying float vB;", ARDE_V2 = "vP0=position; vQ=vec4(0.); vB=0.;\n#ifdef USE_INSTANCING\nvQ=aQ; vB=aB;\n#endif\n";
+const RUIDO = /* glsl */ `varying vec4 vQ; varying vec3 vP0; varying float vB; float h3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
+      float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+      float longe(vec3 p){ vec3 d=p-vQ.xyz; d.y*=d.y>0.?.45:2.2; return length(d); }`;
+/** A mesma distância do shader: subir custa menos da metade, descer custa o dobro. */
+const longe = (x: number, y: number, z: number) => Math.hypot(x, y * (y > 0 ? 0.45 : 2.2), z);
+/** Madeira: tosta, passa uma linha de brasa e fica carvão, com gretas acesas enquanto está quente. */
+const lenhoso = () => {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }); m.customProgramCacheKey = () => "lenha";
+  m.onBeforeCompile = (h) => {
+    h.vertexShader = h.vertexShader.replace("#include <common>", "#include <common>\n" + ARDE_V).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + ARDE_V2);
+    h.fragmentShader = h.fragmentShader.replace("#include <common>", "#include <common>\n" + RUIDO + " float linha=0., greta=0.;").replace("#include <color_fragment>", `#include <color_fragment>
+      if(vQ.w>0.){ float r=n3(vP0*vec3(5.,5.,5.)+vQ.xyz)*.6+n3(vP0*17.)*.4, e=vQ.w-longe(vP0)+(r-.5)*.5, c=smoothstep(0.,.16,e); diffuseColor.rgb*=mix(vec3(1.),vec3(.55,.38,.25),smoothstep(-.35,0.,e)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.026,.024)*(.6+r),c); linha=smoothstep(-.04,.02,e)*smoothstep(.16,.05,e); greta=c*smoothstep(.6,.85,n3(vP0*31.)*.55+r*.45); }`)
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=(vec3(3.,.68,.07)*linha+vec3(1.1,.17,.018)*greta)*vB;");
+  }; return m;
+};
+/** Pano que queima: abre buracos irregulares a partir do ponto onde pegou, com a beira em brasa. */
 const burning = (vaza = false) => { // `vaza`: vista de cima e de perto, a cobertura se pontilha e deixa ver quem dorme; a sombra continua inteira
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }); m.customProgramCacheKey = () => "pano" + vaza;
   m.onBeforeCompile = (h) => {
-    h.vertexShader = h.vertexShader.replace("#include <common>", "#include <common>\nattribute float aB; varying float vB; varying vec3 vL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvB=aB; vL=position+fract(instanceMatrix[3].xyz*.37)*9.;" + (vaza ? "vP=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;" : "")); if (vaza) { h.vertexShader = "varying vec3 vP;\n" + h.vertexShader; h.fragmentShader = "varying vec3 vP;\n" + h.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+    h.vertexShader = h.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vL;\n" + ARDE_V).replace("#include <begin_vertex>", "#include <begin_vertex>\n" + ARDE_V2 + "vL=position+fract(instanceMatrix[3].xyz*.37)*9.;" + (vaza ? "vP=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;" : "")); if (vaza) { h.vertexShader = "varying vec3 vP;\n" + h.vertexShader; h.fragmentShader = "varying vec3 vP;\n" + h.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       { vec3 d=cameraPosition-vP; float L=length(d), k=smoothstep(45.,32.,L)*smoothstep(.22,.5,d.y/L)*.74; vec2 g=mod(floor(gl_FragCoord.xy),4.), a=mod(g,2.), b=floor(g*.5); float x=a.x+a.y-2.*a.x*a.y, y=b.x+b.y-2.*b.x*b.y; if((x*2.+a.y)*.25+(y*2.+b.y)*.0625+.03<k) discard; }`); }
     h.fragmentShader = h.fragmentShader.replace("#include <common>", `#include <common>
-      varying float vB; varying vec3 vL; float h3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
-      float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+      varying vec3 vL; ${RUIDO}`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-      if(vB>.001){ float e=n3(vL*2.1)*.62+n3(vL*6.3)*.28+n3(vL*17.)*.1-vB*1.75+.12; if(e<0.) discard; diffuseColor.rgb*=mix(.12,1.,smoothstep(.03,.3,e)); totalEmissiveRadiance+=vec3(3.2,.75,.08)*(1.-smoothstep(0.,.035,e)); }`);
+      if(vQ.w>0.){ float r=n3(vL*2.1)*.62+n3(vL*6.3)*.28+n3(vL*17.)*.1, e=longe(vP0)-vQ.w+(r-.5)*.9; if(e<0.) discard; diffuseColor.rgb*=mix(vec3(.1,.08,.07),vec3(1.),smoothstep(.02,.38,e)); totalEmissiveRadiance+=vec3(3.2,.75,.08)*(1.-smoothstep(0.,.05,e))*vB; }`);
   }; return m;
 };
 const CLOTH_END = 0.5;
@@ -108,8 +125,11 @@ class Marcacao {
   }
 }
 
+interface Brasa { o: Item; x: number; y: number; z: number; /** Distância até a ponta mais longe. */ fim: number; /** Quanto já queimou, sem degraus. */ v: number; em: { im: THREE.InstancedMesh; i: number; pano: boolean }[] }
+const COM_PANO = new Set<Piece>(["toldo", "barraca", "varal", "esteira", "tarimba"]);
+
 export class HomesView {
-  group = new THREE.Group(); private pools = new Map<string, THREE.InstancedMesh>(); private mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }); private fabric = burning(); private teto = burning(true); private marca: Marcacao; private glow: THREE.InstancedMesh; private lampC = new THREE.MeshBasicMaterial({ color: 0xffb35c }); private raw = new Map<Forma, G[]>(); private bare = new Set<number>(); shards: Shards; private seen = -1; private dug = -1; private spark = 0; private yaw = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private v = new THREE.Vector3(); private list: Item[] = [];
+  group = new THREE.Group(); private pools = new Map<string, THREE.InstancedMesh>(); private mat = lenhoso(); private fabric = burning(); private teto = burning(true); private marca: Marcacao; private glow: THREE.InstancedMesh; private lampC = new THREE.MeshBasicMaterial({ color: 0xffb35c }); private raw = new Map<Forma, G[]>(); private bare = new Set<number>(); shards: Shards; private seen = -1; private dug = -1; private spark = 0; private yaw = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private v = new THREE.Vector3(); private list: Item[] = [];
   private sim: Sim;
   constructor(sim: Sim) { this.sim = sim; this.shards = new Shards(sim.ter); this.group.add(this.shards.group); this.glow = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 8, 6), this.lampC, 256); this.glow.count = 0; this.glow.frustumCulled = false; this.group.add(this.glow); this.marca = new Marcacao(this.mat); this.group.add(this.marca.group); }
   private y(o: Item) { const T = this.sim.ter; if (o.com) return o.com.chao + (o.k === "telhado" ? this.beira(o.com, true) + (o.com.tipo === "descanso" ? 0.3 : 0) + o.look * 0.07 : 0); return o.k === "toldo" || o.k === "alcova" ? T.base[T.idx(o.x, o.z)] : T.at(o.x, o.z); } // o teto se apoia na borda, não no fundo
@@ -132,21 +152,42 @@ export class HomesView {
   update(chao = this.sim.ter.digVersion) {
     const S = this.sim, H = S.homes; if (this.seen !== H.version || this.dug !== chao) {
       this.seen = H.version; this.dug = chao; this.list = H.items; this.camas = this.list.filter((o) => o.k === "tarimba" && o.p >= 1 && o.char < CLOTH_END); this.marca.faz(H.comodos().map((q) => q.com).filter((c) => !this.list.some((o) => o.com === c && o.e! > 1)), S.ter); const by = new Map<Forma, Item[]>(); for (const o of this.list) if (o.p > 0) { const k = forma(o), l = by.get(k); if (l) l.push(o); else by.set(k, [o]); }
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(), v = new THREE.Vector3(), s = new THREE.Vector3(), tip = new THREE.Quaternion(), ax = new THREE.Vector3();
+      for (const [id, b] of this.brasas) { b.em.length = 0; if (!this.list.includes(b.o)) this.brasas.delete(id); } const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(), v = new THREE.Vector3(), s = new THREE.Vector3(), tip = new THREE.Quaternion(), ax = new THREE.Vector3();
       for (const k of FORMAS) for (const cloth of [false, true]) { // pano à parte: queima antes da armação
         const L = (by.get(k) ?? []).filter((o) => !cloth || o.char < CLOTH_END), key = k + (cloth ? "~" : ""); let im = this.pools.get(key); if (!L.length) { if (im) im.count = 0; continue; }
-        if (!im || im.instanceMatrix.count < L.length) { const P = this.parts(k).filter((g) => (partOf(g).m === 1) === cloth); if (!P.length) continue; const g = im?.geometry ?? join(P); if (im) { this.group.remove(im); im.dispose(); } im = new THREE.InstancedMesh(g, cloth ? (L[0].com && (k === "telhado" || k === "palha") ? this.teto : this.fabric) : this.mat, Math.max(16, L.length * 2)); if (cloth) g.setAttribute("aB", new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count), 1)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.setColorAt(0, c); this.pools.set(key, im); this.group.add(im); }
+        if (!im || im.instanceMatrix.count < L.length) { const P = this.parts(k).filter((g) => (partOf(g).m === 1) === cloth); if (!P.length) continue; const g = im?.geometry ?? join(P); if (im) { this.group.remove(im); im.dispose(); } im = new THREE.InstancedMesh(g, cloth ? (L[0].com && (k === "telhado" || k === "palha") ? this.teto : this.fabric) : this.mat, Math.max(16, L.length * 2)); g.setAttribute("aB", new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count), 1)); g.setAttribute("aQ", new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count * 4), 4)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.setColorAt(0, c); this.pools.set(key, im); this.group.add(im); }
         L.forEach((o, i) => { // avariada ou queimada, a peça entorta e cede
           const e = (0.15 + 0.85 * o.p) * (1 - 0.14 * o.rot), a = o.look * 40, l = (1 - o.hp) * 0.24 + o.char * 0.05 + o.rot * 0.2; im!.setMatrixAt(i, m.compose(v.set(o.x, this.y(o), o.z), q.setFromAxisAngle(up, o.f).premultiply(tip.setFromAxisAngle(ax.set(Math.cos(a), 0, Math.sin(a)), l)), s.set((0.6 + 0.4 * o.p) * (o.w ?? 1), o.com && o.k === "escora" ? e * this.beira(o.com, false, o.x + Math.sin(o.f) * 0.9, o.z + Math.cos(o.f) * 0.9) : e, 0.6 + 0.4 * o.p)));
-          const w = 0.78 + o.look * 0.3; if (o.side) c.setRGB(w * 1.05, w * 0.93, w * 0.8); else c.setRGB(w, w * 0.99, w * 0.95); im!.setColorAt(i, c.lerp(COAL, Math.min(1, o.char * (cloth ? 1 : 1.2)))); if (cloth) im!.geometry.attributes.aB.setX(i, o.char); });
-        if (cloth) im.geometry.attributes.aB.needsUpdate = true;
+          const w = 0.78 + o.look * 0.3; if (o.side) c.setRGB(w * 1.05, w * 0.93, w * 0.8); else c.setRGB(w, w * 0.99, w * 0.95); im!.setColorAt(i, c); if (o.char) { const b = this.brasa(o); b.em.push({ im: im!, i, pano: cloth }); this.tinge(b, b.em[b.em.length - 1]); } else im!.geometry.attributes.aQ.setW(i, 0); });
+        im.geometry.attributes.aB.needsUpdate = im.geometry.attributes.aQ.needsUpdate = true;
         im.count = L.length; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true;
       }
       for (const o of this.list) if (o.char >= CLOTH_END && !this.bare.has(o.id)) { this.bare.add(o.id); this.shards.burst(this.pieces(forma(o)), { ...this.aim(o, 0.05), char: 0.8 }, "pano"); } // o pano se solta em trapos
     }
-    const dark = 1 - S.light, lamps = this.lamps(), m = new THREE.Matrix4(); this.glow.visible = dark > 0.25; this.glow.count = Math.min(256, lamps.length); const at = (o: Item) => this.wick(o);
+    this.avanca(S.t); const dark = 1 - S.light, lamps = this.lamps(), m = new THREE.Matrix4(); this.glow.visible = dark > 0.25; this.glow.count = Math.min(256, lamps.length); const at = (o: Item) => this.wick(o);
     if (this.glow.visible) { lamps.slice(0, 256).forEach((o, i) => this.glow.setMatrixAt(i, m.makeTranslation(...at(o)))); this.glow.instanceMatrix.needsUpdate = true; this.lampC.color.setRGB(5 * dark, 2.7 * dark, 0.9 * dark); }
   }
+  /** Onde cada peça queimada pegou fogo, até onde a queima já chegou e em que malhas ela está agora. */
+  private brasas = new Map<number, Brasa>(); private agora = 0;
+  private brasa(o: Item): Brasa {
+    let b = this.brasas.get(o.id); if (b) return b; const S = this.sim, F = S.wild, B = new THREE.Box3(); for (const g of this.parts(forma(o))) { if (!g.boundingBox) g.computeBoundingBox(); B.union(g.boundingBox!); }
+    // de onde veio: da peça vizinha que já ardia, do capim aceso ou de uma árvore; se foi granada, um lado qualquer
+    let dx = 0, dz = 0, alto = 0.35, d = 1e9; const de = (x: number, z: number, lim: number, h: number) => { const e = Math.hypot(x - o.x, z - o.z); if (e < d && e < lim && e > 0.05) { d = e; dx = x - o.x; dz = z - o.z; alto = h; } };
+    for (const q of this.list) if (q !== o && q.fire > 0 && q.char > o.char) de(q.x, q.z, (q.r + o.r) * 0.8 + 2, 0.45);
+    const X = (o.x / FC) | 0, Z = (o.z / FC) | 0; for (let b2 = -2; b2 <= 2; b2++) for (let a = -2; a <= 2; a++) { const i = X + a, j = Z + b2; if (i >= 0 && j >= 0 && i < FW && j < FD && F.heat[j * FW + i] > 0) de(i * FC + 1, j * FC + 1, 4, 0.05); } for (const t of F.blazing) de(t.x, t.z, 5, 0.8);
+    if (d > 1e8) { const a = o.look * 6.28 + 1; dx = Math.sin(a) - WIND.x * 0.5; dz = Math.cos(a); } const L = Math.hypot(dx, dz) || 1, c = Math.cos(o.f), s = Math.sin(o.f), lx = (dx * c - dz * s) / L, lz = (dx * s + dz * c) / L;
+    const x = clamp(lx * 9, B.min.x, B.max.x) * 0.92, z = clamp(lz * 9, B.min.z, B.max.z) * 0.92, y = B.min.y + (B.max.y - B.min.y) * alto; let fim = 0; for (const a of [B.min.x, B.max.x]) for (const e of [B.min.y, B.max.y]) for (const g of [B.min.z, B.max.z]) fim = Math.max(fim, longe(a - x, e - y, g - z));
+    this.brasas.set(o.id, (b = { o, x, y, z, fim: fim + 0.5, v: o.char > 0.06 ? o.char : 0, em: [] })); return b;
+  }
+  /** Até onde a queima chegou, em metros a partir do ponto. O pano tem de sumir todo quando os trapos caem. */
+  private raio(b: Brasa, pano: boolean) { return b.v <= 0 ? 0 : b.fim * Math.min(1, b.v / (pano ? CLOTH_END * 0.94 : 0.62)); }
+  private tinge(b: Brasa, e: Brasa["em"][0]) { const A = e.im.geometry.attributes; A.aQ.setXYZW(e.i, b.x, b.y, b.z, this.raio(b, e.pano)); A.aB.setX(e.i, b.o.fire > 0 ? 1 : 0.45 * Math.max(0, 1 - b.o.rot * 4)); }
+  /** A simulação queima as peças de segundo em segundo; o desenho anda a cada quadro. */
+  private avanca(t: number) {
+    const dt = clamp(t - this.agora, 0, 1); this.agora = t; if (dt <= 0) return; for (const b of this.brasas.values()) { if (b.v >= b.o.char) continue; b.v = Math.min(b.o.char, Math.max(b.v + (1.15 / Math.max(1, STUFF[b.o.k].burn)) * dt, b.o.char - 0.08)); for (const e of b.em) { this.tinge(b, e); e.im.geometry.attributes.aQ.needsUpdate = true; } }
+  }
+  /** Peças em chamas, para a coluna de fumaça. */
+  focos(out: Foco[]) { for (const o of this.list) if (o.fire > 0) { const v = Math.min(1, 0.08 + o.char * 4) * Math.min(1, o.fire / 7 + 0.2); out.push({ x: o.x, y: this.y(o) + STUFF[o.k].hi * 0.8, z: o.z, q: (0.35 + 0.7 * o.r) * v, tom: o.char < CLOTH_END && COM_PANO.has(o.k) ? 0.92 : 0.7 }); } }
   private lamps() { return this.list.filter((o) => o.k === "poste" && o.p >= 1 && !o.char && this.sim.homes.all.get(o.t)?.lit); }
   private wick(o: Item): [number, number, number] { return [o.x + Math.cos(o.f) * 0.4, this.y(o) + 1.76, o.z - Math.sin(o.f) * 0.4]; }
   /** Lampiões, fogueiras e peças em chamas, para iluminar em volta. */
@@ -156,16 +197,16 @@ export class HomesView {
   }
   private fires() { return this.list.filter((o) => o.k === "fogueira" && o.p >= 1 && this.sim.homes.all.get(o.t)?.lit); }
   /** Chama baixa e fio de fumaça das fogueiras acesas perto da câmera. */
-  burn(dt: number, t: number, flames: Particles, focus: THREE.Vector3) {
-    this.shards.burn(dt, t, flames, focus); if ((this.spark -= dt) > 0) return; this.spark = 0.1; const R = Math.random;
+  burn(dt: number, t: number, flames: Particles, fumaca: Fumaca, focus: THREE.Vector3) {
+    this.shards.burn(dt, t, flames, fumaca, focus); if ((this.spark -= dt) > 0) return; this.spark = 0.1; const R = Math.random;
     for (const o of this.list) { // peças em chamas, e o fio de fumaça das ruínas
       if (!o.char || Math.hypot(o.x - focus.x, o.z - focus.z) > 160) continue; const y = this.y(o), q = STUFF[o.k], c = Math.cos(o.f), s = Math.sin(o.f), at = () => { const a = (R() - 0.5) * o.r * 1.5, b = (R() - 0.5) * o.r * 0.9; return [o.x + a * c + b * s, o.z - a * s + b * c]; };
       if (o.fire > 0) { // as chamas nascem na madeira e no pano que ainda existem
-        const h = Math.min(1, 0.3 + o.char * 4) * Math.min(1, o.fire / 7 + 0.2), P = this.pieces(forma(o)).filter((p) => p.m === 0 || (p.m === 1 && o.char < CLOTH_END)), sum = P.reduce((v, p) => v + p.d.x + p.d.z, 0), n = 2.5 + o.r * 3.5, yaw = this.yaw.setFromAxisAngle(this.up, o.f), v = this.v;
-        for (let k = 0; k < n; k++) { let w = R() * sum, i = 0; while (i < P.length - 1 && (w -= P[i].d.x + P[i].d.z) > 0) i++; const p = P[i]; if (!p) break; v.set((R() - 0.5) * p.d.x, 0, (R() - 0.5) * p.d.z).applyQuaternion(p.q).add(p.p).applyQuaternion(yaw); const S0 = (0.4 + R() * 0.6) * (p.m ? 1.15 : 0.8) * h; flames.add(t + R() * 0.1, 7, o.x + v.x, y + v.y - 0.04, o.z + v.z, S0, 0.4 + R() * 0.35, (R() - 0.5) * 0.25, 0.4 + R() * 0.7, (R() - 0.5) * 0.25); }
-        if (R() < 0.5) { const [x, z] = at(); flames.add(t, 8, x, y + q.hi + 0.4, z, 0.8 + 0.4 * o.r, 5 + R() * 3, 0, 1.3, 0); } if (R() < 0.7) { const [x, z] = at(); flames.add(t, 10, x, y + q.hi * R(), z, 0.025 + R() * 0.03, 1.3 + R() * 1.5, R() - 0.5, 1.2 + R() * 2, R() - 0.5); }
-      } else if (R() < 0.05 * (1 - o.rot)) { const [x, z] = at(); flames.add(t, 8, x, y + q.hi * 0.6, z, 0.25, 4, 0, 0.7, 0); }
+        const h = Math.min(1, 0.3 + o.char * 4) * Math.min(1, o.fire / 7 + 0.2), P = this.pieces(forma(o)).filter((p) => p.m === 0 || (p.m === 1 && o.char < CLOTH_END)), sum = P.reduce((v, p) => v + p.d.x + p.d.z, 0), b = this.brasa(o), ate = this.raio(b, false), ja = Math.min(1, ate / b.fim), n = (2.5 + o.r * 3.5) * (0.3 + 0.7 * ja), yaw = this.yaw.setFromAxisAngle(this.up, o.f), v = this.v;
+        for (let k = 0, erra = 0; k < n; k++) { let w = R() * sum, i = 0; while (i < P.length - 1 && (w -= P[i].d.x + P[i].d.z) > 0) i++; const p = P[i]; if (!p) break; v.set((R() - 0.5) * p.d.x, 0, (R() - 0.5) * p.d.z).applyQuaternion(p.q).add(p.p); if (ja < 1) { const e = ate - longe(v.x - b.x, v.y - b.y, v.z - b.z); if ((e < -0.1 || (e > 0.9 && R() < 0.55)) && ++erra < 40) { k--; continue; } if (erra >= 40) break; } /* mais onde a linha de fogo está passando, nunca onde ela não chegou */ v.applyQuaternion(yaw); const S0 = (0.4 + R() * 0.6) * (p.m ? 1.15 : 0.8) * h; flames.add(t + R() * 0.1, 7, o.x + v.x, y + v.y - 0.04, o.z + v.z, S0, 0.4 + R() * 0.35, (R() - 0.5) * 0.25, 0.4 + R() * 0.7, (R() - 0.5) * 0.25); }
+        if (R() < 0.7 * ja + 0.1) { const [x, z] = at(); flames.add(t, 10, x, y + q.hi * R(), z, 0.025 + R() * 0.03, 1.3 + R() * 1.5, R() - 0.5, 1.2 + R() * 2, R() - 0.5); }
+      } else if (R() < 0.05 * (1 - o.rot)) { const [x, z] = at(); fumaca.fio(t, x, y + q.hi * 0.5, z, 0.25, 6 + R() * 3, 0.12, q.hi * 0.5, 0.8, 0.3); }
     }
-    for (const o of this.fires()) { if (Math.hypot(o.x - focus.x, o.z - focus.z) > 130) continue; const y = this.y(o); if (R() < 0.85) flames.add(t, 7, o.x + (R() - 0.5) * 0.25, y + 0.1, o.z + (R() - 0.5) * 0.25, 0.24 + R() * 0.14, 0.5, 0, 0.3, 0); if (R() < 0.05) flames.add(t, 10, o.x, y + 0.3, o.z, 0.02, 1.2, (R() - 0.5) * 0.4, 0.8 + R(), (R() - 0.5) * 0.4); if (R() < 0.07) flames.add(t, 8, o.x, y + 0.9, o.z, 0.2, 4, 0, 0.8, 0); }
+    for (const o of this.fires()) { if (Math.hypot(o.x - focus.x, o.z - focus.z) > 130) continue; const y = this.y(o); if (R() < 0.85) flames.add(t, 7, o.x + (R() - 0.5) * 0.25, y + 0.1, o.z + (R() - 0.5) * 0.25, 0.24 + R() * 0.14, 0.5, 0, 0.3, 0); if (R() < 0.05) flames.add(t, 10, o.x, y + 0.3, o.z, 0.02, 1.2, (R() - 0.5) * 0.4, 0.8 + R(), (R() - 0.5) * 0.4); if (R() < 0.07) fumaca.fio(t, o.x, y + 0.9, o.z, 0.2, 5, 0.25, 0.9, 0.9, 0.34); }
   }
 }

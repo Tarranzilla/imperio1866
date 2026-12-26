@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import type { Terrain } from "../sim/terrain";
 import type { Particles } from "./fx";
+import type { Fumaca } from "./fumaca";
 
 /** Uma parte da peça, no espaço dela. `m`: 0 madeira, 1 pano, 2 pedra ou ferro. `s`: 0 tábua, 1 vara, 2 trapo, 3 pedra. Tamanhos: comprido, fino, médio, nos eixos x, y, z de `q`. */
 export interface Part { s: 0 | 1 | 2 | 3; m: 0 | 1 | 2; c: THREE.Color; p: THREE.Vector3; q: THREE.Quaternion; d: THREE.Vector3 }
@@ -80,8 +81,8 @@ export class Shards {
   }
   private lean(b: Bit, from: THREE.Vector3, to: THREE.Vector3, k: number) { this.Q.setFromUnitVectors(from, to); this.B.set(this.Q.x, this.Q.y, this.Q.z).multiplyScalar(k); b.q.premultiply(this.Q.set(this.B.x, this.B.y, this.B.z, 1 - k + k * this.Q.w).normalize()).normalize(); }
   /** Pedaços em chamas: ardem alguns segundos, viram carvão e soltam fumaça. */
-  burn(dt: number, t: number, fx: Particles, focus: THREE.Vector3) {
+  burn(dt: number, t: number, fx: Particles, fumaca: Fumaca, focus: THREE.Vector3) {
     if (!this.hot.length || (this.clock -= dt) > 0) return; this.clock = 0.12; let n = 0;
-    for (const b of this.hot) { b.burn -= 0.12; b.char = Math.min(1, b.char + 0.02); this.tint(b); if (Math.hypot(b.p.x - focus.x, b.p.z - focus.z) < 130) { if (R() < 0.6) fx.add(t, 7, b.p.x, b.p.y, b.p.z, 0.16 + R() * 0.2 + b.d.x * 0.2, 0.45, 0, 0.35, 0); if (R() < 0.05) fx.add(t, 8, b.p.x, b.p.y + 0.2, b.p.z, 0.25, 3, 0, 0.6, 0); } if (b.burn > 0) this.hot[n++] = b; } this.hot.length = n;
+    for (const b of this.hot) { b.burn -= 0.12; b.char = Math.min(1, b.char + 0.02); this.tint(b); if (Math.hypot(b.p.x - focus.x, b.p.z - focus.z) < 130) { if (R() < 0.6) fx.add(t, 7, b.p.x, b.p.y, b.p.z, 0.16 + R() * 0.2 + b.d.x * 0.2, 0.45, 0, 0.35, 0); if (R() < 0.05) fumaca.fio(t, b.p.x, b.p.y + 0.2, b.p.z, 0.2, 3.5, 0.6, 0.25, 0.7); } if (b.burn > 0) this.hot[n++] = b; } this.hot.length = n;
   }
 }

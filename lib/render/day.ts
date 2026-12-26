@@ -4,6 +4,7 @@ import { smooth } from "../sim/rng";
 import type { Sim } from "../sim/sim";
 import { mergeGeometries, paint } from "./ground";
 import type { Particles } from "./fx";
+import type { Fumaca } from "./fumaca";
 import type { Flame } from "./firelight";
 import { Ceu } from "./ceu";
 
@@ -11,8 +12,8 @@ const C = (h: number) => new THREE.Color(h), NOON = C(0xffe0b4), LOW = C(0xff8a3
 /** Luz do campo conforme a hora. A noite é de lua: escura, mas legível. */
 export class Day {
   /** De onde vem a luz agora: do sol ou da lua. */
-  dir = new THREE.Vector3(0.5, 0.5, -0.62).normalize(); group = new THREE.Group(); ceu: Ceu; private sim: Sim; private p: { scene: THREE.Scene; r: THREE.WebGLRenderer; noise: THREE.Texture; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; fx: Particles[] };
-  constructor(sim: Sim, p: { scene: THREE.Scene; r: THREE.WebGLRenderer; noise: THREE.Texture; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; fx: Particles[] }) { this.sim = sim; this.p = p; this.ceu = new Ceu(p.scene, p.r, p.noise); this.group.add(this.ceu.group); this.kitchens(); }
+  dir = new THREE.Vector3(0.5, 0.5, -0.62).normalize(); group = new THREE.Group(); ceu: Ceu; private sim: Sim; private p: { scene: THREE.Scene; r: THREE.WebGLRenderer; noise: THREE.Texture; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; fx: { u: Record<string, THREE.IUniform> }[] };
+  constructor(sim: Sim, p: { scene: THREE.Scene; r: THREE.WebGLRenderer; noise: THREE.Texture; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; fx: { u: Record<string, THREE.IUniform> }[] }) { this.sim = sim; this.p = p; this.ceu = new Ceu(p.scene, p.r, p.noise); this.group.add(this.ceu.group); this.kitchens(); }
   /** Panelão sobre a fogueira, tripé, lenha, mesa e sacos de mantimento. */
   private kitchens() {
     const cyl = (a: number, b: number, h: number, x: number, y: number, z: number, c: number, rx = 0, rz = 0, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).rotateX(rx).rotateZ(rz).translate(x, y, z), c, 0.2), box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c, 0.2);
@@ -22,8 +23,8 @@ export class Day {
   }
   private spark = 0;
   /** Chama e fumaça das cozinhas acesas. */
-  burn(dt: number, t: number, flames: Particles) {
-    if ((this.spark -= dt) > 0) return; this.spark = 0.09; for (const c of this.sim.camp) c.kitchens.forEach((k, i) => { if (!c.cooks.some((s) => s.st === "ok" && s.kit === i)) return; const y = this.sim.ter.at(k.x, k.z); for (const o of [-0.55, 0.55]) if (Math.random() < 0.8) flames.add(t, 7, k.x + o + (Math.random() - 0.5) * 0.35, y + 0.12, k.z + (Math.random() - 0.5) * 0.35, 0.36 + Math.random() * 0.2, 0.55, 0, 0.35, 0); if (Math.random() < 0.08) flames.add(t, 10, k.x + (Math.random() - 0.5) * 1.2, y + 0.3, k.z, 0.025, 1.2 + Math.random(), (Math.random() - 0.5) * 0.4, 0.9 + Math.random(), (Math.random() - 0.5) * 0.4); if (Math.random() < 0.12) flames.add(t, 8, k.x, y + 1.1, k.z, 0.35, 5, 0, 1, 0); });
+  burn(dt: number, t: number, flames: Particles, fumaca: Fumaca) {
+    if ((this.spark -= dt) > 0) return; this.spark = 0.09; for (const c of this.sim.camp) c.kitchens.forEach((k, i) => { if (!c.cooks.some((s) => s.st === "ok" && s.kit === i)) return; const y = this.sim.ter.at(k.x, k.z); for (const o of [-0.55, 0.55]) if (Math.random() < 0.8) flames.add(t, 7, k.x + o + (Math.random() - 0.5) * 0.35, y + 0.12, k.z + (Math.random() - 0.5) * 0.35, 0.36 + Math.random() * 0.2, 0.55, 0, 0.35, 0); if (Math.random() < 0.08) flames.add(t, 10, k.x + (Math.random() - 0.5) * 1.2, y + 0.3, k.z, 0.025, 1.2 + Math.random(), (Math.random() - 0.5) * 0.4, 0.9 + Math.random(), (Math.random() - 0.5) * 0.4); if (Math.random() < 0.12) fumaca.fio(t, k.x, y + 1.1, k.z, 0.3, 6, 0.3, 1.1, 1.1, 0.36); });
   }
   /** Fogo das cozinhas acesas, para iluminar em volta. */
   flames(out: Flame[]) { for (const c of this.sim.camp) c.kitchens.forEach((k, i) => { if (c.cooks.some((s) => s.st === "ok" && s.kit === i)) out.push({ x: k.x, y: this.sim.ter.at(k.x, k.z) + 1.5, z: k.z, i: 46, dance: 1 }); }); }

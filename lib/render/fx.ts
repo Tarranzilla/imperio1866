@@ -14,7 +14,7 @@ export class Particles {
     this.u = { uGlow: { value: 0 }, uL: { value: 1 }, uT: { value: 0 }, uN: { value: noise }, uHi: { value: 0 }, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.5, 0.5, 0.5) } };
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: this.u, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      // tipos: 0 fumaça de pólvora, 1 clarão, 2 terra, 3 sangue, 4 água, 5 poeira, 6 lascas, 7 chama, 8 fumaça de incêndio, 10 brasa, 11 cinza, 12 folha, 13 coluna de terra, 14 coluna d'água
+      // tipos: 0 fumaça de pólvora, 1 clarão, 2 terra, 3 sangue, 4 água, 5 poeira, 6 lascas, 7 chama, 8 fumaça escura de estouro (a de incêndio está em fumaca.ts), 10 brasa, 11 cinza, 12 folha, 13 coluna de terra, 14 coluna d'água
       vertexShader: /* glsl */ `attribute vec4 pA,pB,pV; uniform float uT; varying vec2 vU; varying vec4 vC; varying float vK; varying float vS; varying float vA; varying float vR;
         void main(){ float age=uT-pB.x, k=age/pB.y; vK=pV.w; vU=uv; vS=pA.w; vA=k;
           if(k<0.||k>=1.){ gl_Position=vec4(2.,2.,2.,1.); return; }

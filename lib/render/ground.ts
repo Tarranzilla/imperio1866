@@ -7,6 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { D, GD, GW, W, esteroZ, woodDensity, type Terrain } from "../sim/terrain";
 import { clamp, fbm, noise as ruido, smooth, Rng } from "../sim/rng";
 import type { Wear } from "./tracks";
+import { forca } from "./incendio";
 import { FD, FW } from "../sim/wild";
 
 /** Terra batida do acampamento: mancha irregular, gasta no meio e rala nas bordas. Some antes do limite do mapa. */
@@ -78,7 +79,7 @@ vec4 solta(sampler2D t, vec2 uv, float n){
 
 export class Ground {
   mesh: THREE.Mesh; group = new THREE.Group(); agua: Agua; private ter: Terrain; private pos: THREE.BufferAttribute; private nor: THREE.BufferAttribute; private spl: THREE.BufferAttribute;
-  private wear: Wear; private cav: THREE.BufferAttribute; private relevo: Relevo; /** Calor do fogo no chão: R arde agora, G brasa que esfria. */ calor: { value: THREE.Texture | null } = { value: null };
+  private wear: Wear; private cav: THREE.BufferAttribute; private relevo: Relevo; /** Fogo no chão, casa a casa: R chama agora, G brasa que esfria, B capim tostado pelo calor da vizinha, A quanto já queimou. */ calor: { value: THREE.Texture | null } = { value: null };
   constructor(ter: Terrain, noise: THREE.Texture, wear: Wear) {
     this.ter = ter; this.wear = wear;
     const n = GW * GD, p = new Float32Array(n * 3), nr = new Float32Array(n * 3), sp = new Float32Array(n * 4), idx = new Uint32Array(W * D * 6);
@@ -120,11 +121,12 @@ export class Ground {
     const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; return m;
   }
   private lume: Uint8Array | null = null; private bra = new Map<number, number>(); private lumeT = 0;
-  /** Leva o fogo do capim para o chão: o que arde agora e a brasa que demora a apagar. */
-  fogo(w: { burning: number[]; fresh: number[]; heat: Float32Array }, dt: number) {
+  /** Leva o fogo do capim para o chão e para os tufos. `parte`: quanto da queima da casa já passou. A borda queimada anda porque a vizinha de trás já está em 1 quando a da frente ainda cresce. */
+  fogo(w: { burning: number[]; fresh: number[]; heat: Float32Array; ash: Uint8Array; fuel: Float32Array }, dt: number, parte: (i: number) => number) {
     for (const i of w.fresh) this.bra.set(i, 1); if (!w.burning.length && !this.bra.size) return; if ((this.lumeT += dt) < 0.25) return; const e = this.lumeT; this.lumeT = 0;
     if (!this.lume) { this.lume = new Uint8Array(FW * FD * 4); const t = new THREE.DataTexture(this.lume, FW, FD); t.magFilter = t.minFilter = THREE.LinearFilter; this.calor.value = t; }
-    const L = this.lume; for (const i of w.burning) { L[i * 4] = Math.min(1, w.heat[i] / 5) * 255; L[i * 4 + 1] = Math.min(255, L[i * 4 + 1] + e * 40); } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
+    const L = this.lume; for (const i of w.burning) { const k = parte(i), o = i * 4, X = i % FW, Z = (i / FW) | 0; L[o] = forca(k) * 255; L[o + 1] = Math.min(255 * smooth(0.1, 0.6, k), L[o + 1] + e * 70); L[o + 3] = Math.max(L[o + 3], Math.min(255, k * 330)); if (k < 0.08 || k > 0.8) continue;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = X + a, z = Z + b, j = z * FW + x; if ((a || b) && x >= 0 && z >= 0 && x < FW && z < FD && !w.ash[j] && w.fuel[j] > 0.04) L[j * 4 + 2] = Math.min(200, L[j * 4 + 2] + e * (a && b ? 14 : 24)); } } for (const [i, v] of this.bra) { const n = v - e / 32; L[i * 4 + 3] = 255; L[i * 4] = Math.max(0, L[i * 4] - e * 200); L[i * 4 + 1] = Math.max(0, n) * 255; if (n <= 0) { L[i * 4] = 0; this.bra.delete(i); } else this.bra.set(i, n); } this.calor.value!.needsUpdate = true;
   }
   get finos() { return this.relevo.count; }
   /** Sobe quando o chão que se vê muda. */ get vez() { return this.relevo.vez; }
@@ -171,9 +173,9 @@ function groundMaterial(noise: THREE.Texture, wear: THREE.Texture, calor: { valu
         // terra aberta: camada escura em cima, subsolo avermelhado, argila clara no fundo
         float kz = smoothstep(.1,.6, vS.z + (g2.b-.5)*.3 + (dt.g-.5)*.4*step(.02,vS.z)); vec3 aberta = mix(vec3(.265,.165,.095), vec3(.36,.26,.17), smoothstep(.0,.12,vC + (g2.r-.5)*.12)); aberta = mix(aberta, vec3(.15,.1,.06), smoothstep(-.01,-.07,vC)*.7);
         aberta *= (.42+1.05*dt.g)*(.75+.5*g2.g); aberta = mix(aberta, vec3(.4,.35,.28)*(.6+.6*dt.b), smoothstep(.42,.7,dt.b)*.4); col = mix(col, aberta, kz); terra = max(terra, kz);
-        float queima = 0.; vec2 wuv = w/vec2(520.,400.); if(wuv.x>0.&&wuv.y>0.&&wuv.x<1.&&wuv.y<1.){ vec4 wr=texture2D(uW,wuv);
+        float queima = 0.; vec4 qf = vec4(0.); vec2 wuv = w/vec2(520.,400.); if(wuv.x>0.&&wuv.y>0.&&wuv.x<1.&&wuv.y<1.){ vec4 wr=texture2D(uW,wuv); qf=texture2D(uQ,wuv); col=mix(col, col*vec3(1.35,1.02,.6)+vec3(.05,.03,0.), qf.b*(1.-terra)*.8);
           float tr=smoothstep(.1,.85,wr.r+(f.g-.5)*.25*step(.02,wr.r)); col=mix(col, mix(vec3(.25,.18,.105),vec3(.12,.09,.055),clamp(vS.x*1.4,0.,1.))*(.6+.7*g2.r)*(.6+.8*dt.g), tr*.72); terra = max(terra, tr*.8);
-          float bu=smoothstep(.12,.55,wr.g+(f.r-.5)*.5*step(.02,wr.g)+(g2.b-.5)*.2*step(.02,wr.g)); col=mix(col, mix(vec3(.02,.017,.015),vec3(.085,.08,.075),smoothstep(.4,.85,f.b*.75+mF.r*.25))*(.8+.4*g2.g)*(.55+.9*dt.r), bu*.92); queima = bu;
+          float bu=max(smoothstep(.12,.55,wr.g+(f.r-.5)*.5*step(.02,wr.g)+(g2.b-.5)*.2*step(.02,wr.g)), smoothstep(.42,.6,qf.a+(f.r-.5)*.55+(g2.b-.5)*.3)*step(.02,qf.a)); col=mix(col, mix(vec3(.02,.017,.015),vec3(.085,.08,.075),smoothstep(.4,.85,f.b*.75+mF.r*.25))*(.8+.4*g2.g)*(.55+.9*dt.r), bu*.92); queima = bu;
           col*=1.-.75*smoothstep(.05,.8,wr.a+(g2.r-.5)*.3*step(.02,wr.a)); }
         col *= mix(1., .45, smoothstep(0., -.9, vW.y - .05) * step(.2, vS.x)) ;
         col *= 1. - clamp(vC*2.4, 0., .5)*step(.02,vS.z) + clamp(-vC*1.4, 0., .22);
@@ -190,7 +192,7 @@ function groundMaterial(noise: THREE.Texture, wear: THREE.Texture, calor: { valu
 }
 /** Brasas do capim que acabou de arder, e o clarão da chama no chão. */
 const LUME = /* glsl */ `#include <emissivemap_fragment>
-        { vec2 huv=vW.xz/vec2(520.,400.); if(huv.x>0.&&huv.y>0.&&huv.x<1.&&huv.y<1.){ vec4 q=texture2D(uQ,huv); if(q.r+q.g>.01){ float gr=smoothstep(.66,.95,dt.r*.6+g2.g*.38+f0.g*.22+q.g*.12-.08); totalEmissiveRadiance += vec3(1.7,.3,.03)*gr*q.g*q.g*(1.-q.r) + vec3(.22,.05,.006)*q.r*(.3+dt.r); } } }`;
+        { { vec4 q=qf; if(q.r+q.g>.01){ float beira=qf.a+(f.r-.5)*.55+(g2.b-.5)*.3; beira=smoothstep(.36,.46,beira)*smoothstep(.62,.5,beira); totalEmissiveRadiance+=vec3(2.6,.62,.06)*beira*q.r*(.35+.9*dt.r); /* a linha de fogo rente ao chão */ float gr=smoothstep(.66,.95,dt.r*.6+g2.g*.38+f0.g*.22+q.g*.12-.08); totalEmissiveRadiance += vec3(1.7,.3,.03)*gr*q.g*q.g*(1.-q.r) + vec3(.22,.05,.006)*q.r*(.3+dt.r); } } }`;
 
 const paint = (g: THREE.BufferGeometry, c: number, j = 0) => {
   const col = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3);
