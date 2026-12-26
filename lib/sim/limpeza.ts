@@ -49,6 +49,7 @@ export class Limpeza {
   private miudos(at: number) {
     const S = this.S, nada = () => 0; for (const m of S.med) for (const p of m.postos.L) if (this.andou(p, p.obra > 0 ? 1 : 0)) this.raspa(p.x, p.z, (x, z, r) => hypot(Math.max(Math.abs(x - p.x) - TOLDO[0], 0), Math.max(Math.abs(z - p.z) - TOLDO[1], 0)) < r, nada, at, MIUDO);
     for (const q of S.supply) for (const b of q.boxes) if (this.andou(b, 1)) this.raspa(b.x, b.z, (x, z, r) => hypot(x - b.x, z - b.z) < r + CAIXA, nada, at, MIUDO);
+    for (const L of S.barris.todos) for (const b of L) if (!b.posto) this.avanco.delete(b); else if (this.andou(b, 1)) this.raspa(b.x, b.z, (x, z, r) => hypot(x - b.x, z - b.z) < r + CAIXA, nada, at, MIUDO);
   }
   /** A cada meio segundo. Se nenhuma obra andou, não há o que ver. Cada vaga é revista a cada doze avos que ganha, que é quando o chão muda; aterrada de todo, volta ao começo. */
   tick(at = this.S.t) {

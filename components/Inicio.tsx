@@ -87,6 +87,7 @@ export default function Inicio({ onPick, opt, change, opcoes }: { onPick: (s: Si
           <div><dt>Quadro do exército</dt><dd>Tab mostra todas as companhias, a munição, os feridos, o rancho e o diário. Tab de novo fecha.</dd></div>
           <div><dt>Grupos</dt><dd>Alt com 7, 8 ou 9 guarda as companhias escolhidas; a tecla sozinha chama o grupo de volta.</dd></div>
           <div><dt>Munição</dt><dd>Cada soldado leva 20 cartuchos. M põe uma caixa de munição, K cria um carregador que a abastece, L um entregador que leva cartuchos até a linha.</dd></div>
+          <div><dt>Fogo e água</dt><dd>M duas vezes põe um barril de água; você tem oito. Com um deles ao lado, a tropa da trincheira apaga sozinha o fogo que chega perto. Clique no barril para devolvê-lo à reserva.</dd></div>
           <div><dt>Trincheira</dt><dd>V e arraste: o azul mostra a obra, R passa a barreira para o outro lado e, de novo, a põe nos dois; pontas próximas se unem. U põe sacos de areia. Clique numa obra para entregá-la a uma companhia (H) ou desmanchá-la (Del).</dd></div>
           <div><dt>Banda de música</dt><dd>Só no Brasil, tecla vírgula. Não combate: quem está a até 95 m dela tem menos medo. O batuque segura a moral, a marcha poupa o fôlego, os tambores ajudam sob fogo. Deixe-a logo atrás da linha. Para ouvi-la, aproxime a câmera.</dd></div>
           <div><dt>Engenheiros</dt><dd>Tecla 6. Atiram pouco, mas cavam três vezes mais depressa e fazem barricadas, estacas e pontes.</dd></div>

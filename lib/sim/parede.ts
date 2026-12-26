@@ -8,8 +8,8 @@ import type { Company, Side, Soldier } from "./types";
 
 /** Altura do parapeito, em metros acima do chão da vala: abaixo de `rompe` não é mais posto; volta a valer acima de `volta`. Agachado se cobre com `joelho`; deitado, com `chao`. */
 export const PARAPEITO = { rompe: 0.65, volta: 0.8, joelho: 0.9, chao: 0.38 } as const;
-/** Metros entre dois homens da mesma fileira; até onde se procura lugar na vala, noutra vala e em cratera; segundos sem susto para pegar na pá; parte da companhia que conserta; quanto trabalho dá um parapeito, de uma vaga inteira. */
-const JUNTO = 0.62, LONGE = 34, OUTRA = 22, COVA = 9, SOSSEGO = 15, PAS = 0.3, REFAZ = 0.35;
+/** Metros entre dois homens da mesma fileira, no aperto e à vontade (quem se muda anda mais uns passos para não se espremer); até onde se procura lugar na vala, noutra vala e em cratera; segundos sem susto para pegar na pá; parte da companhia que conserta; quanto trabalho dá um parapeito, de uma vaga inteira. */
+const JUNTO = 0.62, FOLGA = 1.15, LONGE = 34, OUTRA = 22, COVA = 9, SOSSEGO = 15, PAS = 0.3, REFAZ = 0.35;
 const falta = (s: Station) => s.p < 1 || !!s.pede;
 type Vaga = { u: number; f: 0 | 1; custo: number };
 /** Quem já ocupa a vala, em metros: no parapeito (ou na frente) e na segunda fileira (ou nas costas). */
@@ -64,8 +64,8 @@ export class Parede {
     for (let d = 0; d <= max && d < b; d += 0.2) for (const s of d ? [1, -1] : [1]) {
       const u = u0 + d * s; if (u < 0.3 || u > L - 0.3) continue; const l = tr && Math.abs(u - tr.x) > tr.w / 2 + 0.5 ? 2 : 0;
       for (const f of [0, 1] as const) {
-        if ((so && f) || this.rota(t, u, f)) continue; const c0 = d + l + (t.dois ? (f === f0 ? 0 : 2) : f ? 2.5 : 0); if (c0 >= b) continue; const g = perto(G[f], u); if (g < JUNTO || (!t.dois && perto(G[1 - f], u) < 0.25)) continue;
-        const c = c0 + (g < 0.8 ? 0.8 : 0); if (c >= b) continue; const x = t.a.x + t.ux * u, z = t.a.z + t.uz * u; if (foes.some((e) => Math.abs(e.x - x) < 4 && Math.abs(e.z - z) < 4)) continue; const k = t.dois ? (f ? -FILA : FILA) : f ? -SEGUNDA : 0, fr = t.face + (t.dois && f ? Math.PI : 0); if ([0, -0.35, 0.35].some((e) => this.altura(x + t.fx * k + t.ux * e, z + t.fz * k + t.uz * e, fr) < PARAPEITO.rompe + 0.05)) continue; /* nem na beirada do rombo */ b = c; r = { u, f, custo: c };
+        if ((so && f) || this.rota(t, u, f)) continue; const c0 = d + l + (t.dois ? (f === f0 ? 0 : 2) : f ? 5 : 0); if (c0 >= b) continue; const g = perto(G[f], u); if (g < JUNTO || (!t.dois && perto(G[1 - f], u) < 0.25)) continue;
+        let n = 0; for (const O of G) for (const o of O) if (Math.abs(o - u) < 2) n++; const c = c0 + Math.max(0, FOLGA - g) * 7 + Math.max(0, n - 4) * 1.5; if (c >= b) continue; const x = t.a.x + t.ux * u, z = t.a.z + t.uz * u; if (foes.some((e) => Math.abs(e.x - x) < 4 && Math.abs(e.z - z) < 4)) continue; const k = t.dois ? (f ? -FILA : FILA) : f ? -SEGUNDA : 0, fr = t.face + (t.dois && f ? Math.PI : 0); if ([0, -0.35, 0.35].some((e) => this.altura(x + t.fx * k + t.ux * e, z + t.fz * k + t.uz * e, fr) < PARAPEITO.rompe + 0.05)) continue; /* nem na beirada do rombo */ b = c; r = { u, f, custo: c };
       }
     }
     return r;

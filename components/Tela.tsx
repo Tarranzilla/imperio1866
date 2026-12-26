@@ -8,10 +8,11 @@ import { SOUND, TUNES, type Tune } from "@/lib/sim/band";
 import { LEAD } from "@/lib/sim/sim";
 import { clock, enfermeiroDe, esta, fatoEm, feridaDe, jeitoDe, nameOf, porque, postoEm, pracaDe, situacao, stateOf, statusOf, story } from "@/lib/names";
 import { POSTOS } from "@/lib/sim/postos";
+import { BARRIS, type Barril } from "@/lib/sim/barril";
 import { antesDe } from "@/lib/sim/oficios";
 import { famaDe, nivelDe } from "@/lib/sim/vida";
 import { ROTINA } from "@/lib/sim/gente";
-import type { Company, FireMode, Form, OrderKind, Side } from "@/lib/sim/types";
+import type { Box, Company, FireMode, Form, OrderKind, Side } from "@/lib/sim/types";
 
 export type Click = (f: () => void) => (e: MouseEvent<HTMLElement>) => void;
 type P = { g: Game; click: Click };
@@ -70,7 +71,8 @@ export function Dica({ g }: { g: Game }) {
     {g.paused && S.winner < 0 && <p>Em pausa. As ordens dadas agora começam quando você continuar.</p>}
     {g.armed && <p>{g.armed === "entrench" && g.kind ? `${WORKS[g.kind]}: arraste o traçado.${g.kind < 3 ? "" : " Vá de uma margem à outra."}` : g.armed === "entrench" ? "Trincheira: clique e arraste. Trace quantas quiser." : ORDERS.find((o) => o.k === g.armed)?.tip}{g.armed === "entrench" && g.kind < 3 && <> Barreira <b>{BARREIRA[g.lado]}</b>; <kbd>R</kbd> {g.kind === 2 && g.lado ? R_FAZ[2] : R_FAZ[g.lado]}.</>}{g.armed === "entrench" && g.kind < 2 ? " Shift traça sem engatar." : ""} <kbd>Esc</kbd> cancela.</p>}
     {g.giving && <p>Clique na companhia que vai assumir esta obra, no campo ou na faixa de baixo. <kbd>Esc</kbd> cancela.</p>}
-    {g.placing && <p>Clique onde quer a caixa. Perto de uma trincheira, ela encosta sozinha. Shift põe várias. <kbd>Esc</kbd> cancela.</p>}
+    {g.placing === "caixa" && <p>Clique onde quer a caixa. Perto de uma trincheira, ela encosta sozinha. Shift põe várias. <kbd>M</kbd> troca por barril de água, <kbd>Esc</kbd> cancela.</p>}
+    {g.placing === "barril" && <p>Clique onde quer o barril de água ({conta(g.sim.barris.resta(g.side), "resta #", "restam #")}). Perto de uma trincheira, ele encosta sozinho. Shift põe vários. <kbd>Esc</kbd> cancela.</p>}
     {g.gunAim && <p>Clique no centro da área, ou arraste para escolher o tamanho. <kbd>Esc</kbd> cancela.</p>}
     {g.mudando && <p>Clique com o botão direito no novo lugar do posto. <kbd>Esc</kbd> cancela.</p>}
     {g.gunMove && <p>Clique onde quer assentar o canhão. <kbd>Esc</kbd> cancela.</p>}
@@ -150,7 +152,7 @@ const Medida = ({ n, v, t, mal }: { n: string; v: number; t: string; mal?: boole
 export function Escolhido({ g, click }: P) {
   const sel = [...g.sel].filter((c) => c.active > 0), homem = g.man && (g.ficha || !sel.length) && (!sel.length || g.sel.has(g.man.s.c));
   if (g.gunSel.size) return <Battery g={g} click={click} />; if (g.prize) return <Prize g={g} click={click} />; if (g.medSel) return <Saude g={g} click={click} />;
-  if (g.box) return <Caixa g={g} click={click} />; if (g.trench) return <Obra g={g} click={click} />; if (homem) return <Man g={g} click={click} volta={sel.length > 0} />; return sel.length ? <Troop g={g} click={click} L={sel} /> : null;
+  if (g.box) return "barril" in g.box ? <Agua g={g} b={g.box} click={click} /> : <Caixa g={g} b={g.box} click={click} />; if (g.trench) return <Obra g={g} click={click} />; if (homem) return <Man g={g} click={click} volta={sel.length > 0} />; return sel.length ? <Troop g={g} click={click} L={sel} /> : null;
 }
 
 function Troop({ g, click, L }: P & { L: Company[] }) {
@@ -260,8 +262,15 @@ function Postinhos({ g, click }: P) {
 }
 const Duplas = ({ g, click }: P) => <><button title="Dois padioleiros a mais saem do hospital" onClick={click(() => g.duplas(1))}>Mais uma dupla <kbd>;</kbd></button><button aria-label="Mais três duplas de padioleiros" onClick={click(() => g.duplas(3))}>+3</button></>;
 
-function Caixa({ g, click }: P) {
-  const S = g.sim.supply[g.side], b = g.box!, k = S.crew.filter((p) => p.box === b).length;
+/** O barril de água escolhido. */
+function Agua({ g, b, click }: P & { b: Barril }) {
+  const n = Math.floor(b.n), k = [...g.sim.balde.fainas.values()].filter((f) => f.a.dono === b).length;
+  return <Barra rotulo="Barril de água" titulo="Barril de água" sub={conta(n, "# balde de água", "# baldes de água")} mal={n < 1 ? ["vazio"] : []}>
+    <p>{k ? `${conta(k, "# homem leva", "# homens levam")} água daqui para o fogo.` : "A tropa da trincheira ao lado o usa sozinha se o fogo chegar perto. Ele se enche devagar."}</p>
+    <div className="extra"><button onClick={click(() => g.removeBox())}>Devolver à reserva</button></div></Barra>;
+}
+function Caixa({ g, b, click }: P & { b: Box }) {
+  const S = g.sim.supply[g.side], k = S.crew.filter((p) => p.box === b).length;
   return <Barra rotulo="Caixa de munição" titulo="Caixa de munição" sub={`${b.n} de ${CAP} cartuchos`} mal={b.n <= 0 ? ["vazia"] : []}>
     <p>{k ? `${conta(k, "# carregador", "# carregadores")} a caminho com mais.` : S.alive ? "Ninguém a caminho agora." : "Sem carregadores: crie alguns para abastecê-la."}</p>
     <div className="extra">{!S.alive && <button onClick={click(() => g.recruit(1))}>Criar carregador <kbd>K</kbd></button>}<button onClick={click(() => g.removeBox())}>Retirar a caixa</button></div></Barra>;
@@ -318,10 +327,11 @@ function Retaguarda({ g, click }: P) {
       <section><h3>Saúde</h3>{L([M.waiting && conta(M.waiting, "# caído à espera de socorro", "# caídos à espera de socorro"), M.inBed && `${M.inBed} no hospital`, M.walking && conta(M.walking, "# ferido voltando a pé", "# feridos voltando a pé"), voltaram && conta(voltaram, "# já voltou à tropa", "# já voltaram à tropa"), `${conta(M.vivas, "# dupla de padioleiros", "# duplas de padioleiros")}${M.onWay ? `, ${M.onWay} em socorro` : ""}`], "")}<Postinhos g={g} click={click} />
         <div className="acao"><button disabled={M.postos.L.length >= POSTOS} title={M.postos.L.length >= POSTOS ? `Limite de ${POSTOS} postos` : POSTO} onClick={click(() => { g.abre(null); g.selectMed(); })}>Abrir posto avançado <kbd>5</kbd></button></div>
         <div className="acao"><Duplas g={g} click={click} /></div></section>
-      <section><h3>Munição</h3>{L([P.alive ? `${conta(P.alive, "# carregador", "# carregadores")}${P.busy ? `, ${P.busy} em viagem` : ""}` : "Nenhum carregador", P.handing ? conta(P.handing, "# entregador de cartuchos", "# entregadores de cartuchos") : "Nenhum entregador", P.boxes.length > 0 && `${conta(P.boxes.length, "# caixa no campo", "# caixas no campo")}${vazias ? `, ${conta(vazias, "# vazia", "# vazias")}` : ""}`, seco && conta(seco, "# soldado sem cartuchos", "# soldados sem cartuchos")], "")}
+      <section><h3>Munição e água</h3>{L([P.alive ? `${conta(P.alive, "# carregador", "# carregadores")}${P.busy ? `, ${P.busy} em viagem` : ""}` : "Nenhum carregador", P.handing ? conta(P.handing, "# entregador de cartuchos", "# entregadores de cartuchos") : "Nenhum entregador", P.boxes.length > 0 && `${conta(P.boxes.length, "# caixa no campo", "# caixas no campo")}${vazias ? `, ${conta(vazias, "# vazia", "# vazias")}` : ""}`, seco && conta(seco, "# soldado sem cartuchos", "# soldados sem cartuchos")], "")}
         <div className="acao"><button onClick={click(() => g.recruit(1))} title="Leva cartuchos do paiol até as caixas">Mais um carregador <kbd>K</kbd></button><button onClick={click(() => g.recruit(5))} aria-label="Mais cinco carregadores">+5</button></div>
         <div className="acao"><button onClick={click(() => g.hire(1))} title="Leva cartuchos da caixa até cada homem">Mais um entregador <kbd>L</kbd></button><button onClick={click(() => g.hire(5))} aria-label="Mais cinco entregadores">+5</button></div>
-        <div className="acao"><button onClick={click(() => { g.abre(null); g.placeBox(); })}>Pôr caixa de munição <kbd>M</kbd></button></div></section>
+        <div className="acao"><button onClick={click(() => { g.abre(null); g.placeBox(); })}>Pôr caixa de munição <kbd>M</kbd></button></div>
+        <div className="acao"><button disabled={!g.sim.barris.resta(g.side)} title="Para apagar o fogo que chega às trincheiras" onClick={click(() => { g.abre(null); g.placeBox("barril"); })}>Pôr barril de água ({g.sim.barris.resta(g.side)} de {BARRIS}) <kbd>M M</kbd></button></div></section>
       <section><h3>Rancho e sono</h3>{L([`${conta(C.rations, "# porção pronta", "# porções prontas")}, ${conta(C.cooking, "# cozinheiro", "# cozinheiros")}`, C.bearing > 0 ? conta(C.bearing, "# rancheiro", "# rancheiros") : "Nenhum rancheiro", C.sleeping > 0 && conta(C.sleeping, "# homem dormindo", "# homens dormindo")], "")}
         <div className="acao"><button onClick={click(() => g.feed(false))} title="Leva 24 porções da cozinha até a companhia com mais fome">Mais um rancheiro <kbd>.</kbd></button></div><div className="acao"><button onClick={click(() => g.feed(true))} title="Cada cozinheiro prepara umas 15 porções por hora do jogo">Mais um cozinheiro</button></div></section>
     </div>);

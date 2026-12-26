@@ -8,7 +8,7 @@ import type { Company, Side } from "./types.ts";
 export interface Pt { x: number; z: number }
 export interface Seg { c: Company; a: Pt; b: Pt; n: number }
 export interface TrenchPlan { segs: Seg[]; face: number; joins: Pt[]; len: number; cut: boolean; kind: Kind; dois: boolean }
-export interface BoxPlan { x: number; z: number; face: number; trench: Trench | null; ok: boolean }
+export interface BoxPlan { x: number; z: number; face: number; trench: Trench | null; ok: boolean; barril?: boolean }
 const GAP = 1.9; // metros por homem, no máximo
 
 export function enemyDir(S: Sim, side: Side, x: number, z: number) {
@@ -67,7 +67,8 @@ export function planTrench(S: Sim, side: Side, cos: Company[], from: Pt, to: Pt 
 }
 
 /** A caixa encosta atrás da trincheira mais próxima, ou na ponta dela. */
-export function planBox(S: Sim, side: Side, x: number, z: number): BoxPlan {
+/** `barril`: é um barril de água, que cabe mais perto de uma caixa. */
+export function planBox(S: Sim, side: Side, x: number, z: number, barril = false): BoxPlan {
   const T = S.ter; let r: BoxPlan = { x, z, face: enemyDir(S, side, x, z), trench: null, ok: true }, bd = 7;
   for (const t of T.trenches) {
     if (t.kind || !usable(S, t, side)) continue; const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z, L = hypot(dx, dz), ux = dx / L, uz = dz / L, fx = Math.sin(t.face), fz = Math.cos(t.face), k = (x - t.a.x) * ux + (z - t.a.z) * uz;
@@ -76,6 +77,6 @@ export function planBox(S: Sim, side: Side, x: number, z: number): BoxPlan {
     for (const [e, s] of [[t.a, -1], [t.b, 1]] as const) if (!T.trenches.some((o) => o !== t && T.onTrench(o, e.x, e.z, 1.5))) tr(e.x + ux * s * 1.9, e.z + uz * s * 1.9);
   }
   r.x = clamp(r.x, 4, W - 4); r.z = clamp(r.z, 4, D - 4); const i = T.idx(r.x, r.z), dp = S.supply[side].depot;
-  r.ok = T.base[i] > 0.3 && T.cov[i] < 0.5 && !S.homes?.ocupado(r.x, r.z, 1) && !S.supply.some((q) => q.boxes.some((b) => hypot(b.x - r.x, b.z - r.z) < 3)) && hypot(dp.x - r.x, dp.z - r.z) > 9;
+  r.ok = T.base[i] > 0.3 && T.cov[i] < 0.5 && !S.homes?.ocupado(r.x, r.z, 1) && !S.supply.some((q) => q.boxes.some((b) => hypot(b.x - r.x, b.z - r.z) < (barril ? 1.8 : 3))) && !S.barris?.todos.some((L) => L.some((b) => b.posto && hypot(b.x - r.x, b.z - r.z) < (barril ? 3 : 1.8))) && hypot(dp.x - r.x, dp.z - r.z) > 9; if (barril) r.barril = true;
   return r;
 }

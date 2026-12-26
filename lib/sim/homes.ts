@@ -59,7 +59,7 @@ export class Homes {
     for (const H of this.all.values()) for (const { com: o } of H.salas) if (o) { const [a, v] = local(o, x, z); if (ocupa(o, x, z, inside ? r + 0.3 : 2.1 + r * 0.4) || noCorredor(o, a, v, r + 0.2, -0.5)) return false; }
     for (const h of this.all.values()) for (const o of h.L) if (hypot(o.x - x, o.z - z) < o.r + r + 0.25 && !((k === "toldo" && o.k === "esteira") || (k === "esteira" && o.k === "toldo"))) return false;
     if (S.mente.canto.ocupa(x, z, r)) return false; for (const o of T.trenches) if (o !== t && T.onTrench(o, x, z, r + 2.4)) return false;
-    if (HOSPITAL.some((q) => hypot(q.x - x, q.z - z) < 14) || S.art.guns.some((g) => hypot(g.x - x, g.z - z) < 4) || S.supply.some((q) => q.boxes.some((b) => hypot(b.x - x, b.z - z) < r + 1.2))) return false;
+    if (HOSPITAL.some((q) => hypot(q.x - x, q.z - z) < 14) || S.art.guns.some((g) => hypot(g.x - x, g.z - z) < 4) || S.supply.some((q) => q.boxes.some((b) => hypot(b.x - x, b.z - z) < r + 1.2)) || S.barris?.todos.some((L) => L.some((b) => b.posto && hypot(b.x - x, b.z - z) < r + 1))) return false;
     let lo = 1e9, hi = -1e9; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const X = x + a * r * 0.8, Z = z + b * r * 0.8, i = T.idx(X, Z); if (T.cov[i] > 0.25 || T.base[i] < 0.55) return false; if (!inside && T.dig[i] < -0.2) return false; lo = Math.min(lo, T.base[i]); hi = Math.max(hi, T.base[i]); } return hi - lo < 0.55 + r * 0.25;
   }
   private place(h: Home, k: Piece, side: Side): Item | null {

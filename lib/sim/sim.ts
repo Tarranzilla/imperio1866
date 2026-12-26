@@ -19,7 +19,7 @@ import { Wild } from "./wild.ts";
 import { feitio } from "./gente.ts";
 import { Medo } from "./medo.ts";
 import { DEITA, assenta, emLanco, levanta } from "./deita.ts";
-import { Balde } from "./balde.ts";
+import { Balde } from "./balde.ts"; import { Barris } from "./barril.ts";
 import { RESERVA, SEGUNDA, conserva, reparte, vagas, type Parte, type Trecho } from "./guarnicao.ts";
 import { Mente } from "./mente.ts";
 import { REPOUSO, Repouso } from "./repouso.ts";
@@ -66,7 +66,7 @@ export class Sim {
   player: Side | -1; commanders: Commander[] = [];
   med: [MedCorps, MedCorps]; camp: [Camp, Camp]; homes: Homes; prison: [Prison, Prison]; supply: [Supply, Supply]; wild: Wild; readonly retirada = new Retirada(this); readonly repouso = new Repouso(this); art: Artillery; cav: Cavalry; band: Band;
   private bullets: { t: number; hit: Soldier | null; by: Soldier; x: number; y: number; z: number; nx: number; nz: number; dx: number; dz: number; on: Surface }[] = [];
-  medo: Medo; limpeza: Limpeza; balde: Balde; parede: Parede; readonly goal = 1000;
+  medo: Medo; limpeza: Limpeza; balde: Balde; barris: Barris; parede: Parede; readonly goal = 1000;
   private grid: Soldier[][] = Array.from({ length: HW * HD }, () => []); private cheias: Soldier[][] = [];
   private slowT = 0; private jobs: (() => void)[] = []; finished = 0; crawledIn = 0;
 
@@ -114,7 +114,7 @@ export class Sim {
     }
     this.prison = [new Prison(this, 0), new Prison(this, 1)]; this.homes = new Homes(this, seed);
     this.cav = new Cavalry(this); this.band = new Band(this);
-    for (const s of this.men) this.lados[s.side].push(s); this.mente = new Mente(this); this.medo = new Medo(this); this.limpeza = new Limpeza(this); this.balde = new Balde(this); this.parede = new Parede(this);
+    for (const s of this.men) this.lados[s.side].push(s); this.mente = new Mente(this); this.medo = new Medo(this); this.barris = new Barris(this); this.limpeza = new Limpeza(this); this.balde = new Balde(this); this.parede = new Parede(this);
     for (const s of [0, 1] as Side[]) if (s !== player) this.commanders.push(new Commander(this, s));
     molda(this.men); molda(this.cos); molda(this.cav.horses);
   }
@@ -361,7 +361,7 @@ export class Sim {
     if (was !== c) { if (was) { was.trench = null; was.layoutN = -1; was.noTrench = this.t + 30; } this.post(c, t, true); } else c.order.k = "entrench"; return c;
   }
   removeTrench(t: Trench) {
-    this.ter.remove(t); for (const c of this.cos) if (c.works.includes(t)) c.works = c.works.filter((q) => q !== t); for (const q of this.supply) for (const b of q.boxes) if (b.trench === t) b.trench = null;
+    this.ter.remove(t); for (const c of this.cos) if (c.works.includes(t)) c.works = c.works.filter((q) => q !== t); for (const q of this.supply) for (const b of q.boxes) if (b.trench === t) b.trench = null; for (const L of this.barris.todos) for (const b of L) if (b.trench === t) b.trench = null;
     for (const c of this.cos) {
       if (c.trench === t) { c.trench = null; c.layoutN = -1; c.gx = c.cx; c.gz = c.cz; for (const s of c.men) { s.station = -1; s.cvx = NaN; } if (c.active) { c.order.k = "hold"; c.order.x = c.cx; c.order.z = c.cz; c.moving = c.direct = false; } }
       if (c.route?.t === t) { c.route = null; if (c.moving) this.march(c, c.order.x, c.order.z); }
@@ -566,7 +566,7 @@ export class Sim {
     for (const s of this.men) if ((!s.medic || s.st === "down") && !(s.gun && s.st === "ok")) this.soldier(s, dt);
     for (const m of this.med) m.tick(dt);
     for (const q of this.supply) q.tick(dt); for (const q of this.camp) q.tick(dt); this.homes.tick(dt); for (const q of this.prison) q.tick(dt);
-    this.art.tick(dt); this.cav.tick(dt); this.band.tick(dt); this.mente.tick(); this.balde.tick(dt);
+    this.art.tick(dt); this.cav.tick(dt); this.band.tick(dt); this.mente.tick(); this.barris.tick(dt); this.balde.tick(dt);
   }
   /** Fogo no mato: corre, queima quem alcança e mata quem não consegue sair. */
   private fire() {

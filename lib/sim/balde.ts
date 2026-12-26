@@ -1,4 +1,4 @@
-// Baldes d'água: homens da vala apagam o fogo que ameaça o que é deles, com a água dos dormitórios, das áreas de descanso, dos postos de enfermaria e do hospital.
+// Baldes d'água: homens da vala apagam o fogo que ameaça o que é deles, com a água dos barris de campanha, dos dormitórios, das áreas de descanso, dos postos de enfermaria e do hospital.
 // Só chama gente o fogo que está perto de uma trincheira ocupada (ou de um posto montado) e que tem por onde chegar lá: pelo vento e pelo mato no caminho. O da mata e o do campo ardem sozinhos.
 // O balde apaga ou esfria poucas casas e deixa a terra molhada; quem o leva joga a uns três ou quatro metros, do lado de cá, e larga tudo se o inimigo aparece.
 import { clamp, hypot } from "./rng.ts";
@@ -15,12 +15,15 @@ import { FC, FW, WIND } from "./wild.ts";
 export const PERTO = 11, PERTO_POSTO = 16, LIMIAR = 0.38, SEGURA = 0.24;
 /** Distância da água ao fogo, do homem à água e, se o ameaçado é um posto, da companhia mais próxima até ele; inimigo conhecido a menos de `LIVRE` m da companhia: ninguém sai. A menos de `LARGA`: quem saiu volta. */
 const AGUA = 45, HOMEM = 32, POSTO = 55, LIVRE = 200, LARGA = 130;
+/** Com o barril ao pé da vala a ida é curta e quase toda coberta: o inimigo pode estar mais perto, e os outros podem estar atirando nele de longe. */
+const AO_PE = 6, LIVRE_PE = 120, LARGA_PE = 75;
 /** Metros à frente da vala: até onde se busca água, até onde se pisa para jogar, e onde quem está na faina larga tudo. E o receio que fecha o caminho entre a água e o que se defende. */
 const BUSCA = 2.5, PISA = 3.4, FRENTE = 4, FECHA = 0.66;
 /** A vala nua é de terra: o fogo que vai para um cômodo ou um móvel pesa mais. */
 const VALA = 0.9;
 /** Cada barril: baldes de água que cabem, segundos para voltar um, e baldes de madeira ao lado. */
-const BARRIL = { comodo: { cabe: 8, volta: 28, baldes: 4 }, posto: { cabe: 6, volta: 24, baldes: 3 }, hospital: { cabe: 14, volta: 9, baldes: 4 } } as const;
+export const CABE_BARRIL = 8;
+const BARRIL = { barril: { cabe: CABE_BARRIL, volta: 40, baldes: 3 }, comodo: { cabe: 8, volta: 28, baldes: 4 }, posto: { cabe: 6, volta: 24, baldes: 3 }, hospital: { cabe: 14, volta: 9, baldes: 4 } } as const;
 /** Segundos de encher, de jogar (a água sai em `SOLTA`) e de voo da água. */
 const JOGA = 1.5, SOLTA = 0.85, VOO = 0.5;
 
@@ -45,11 +48,12 @@ export class Balde {
   private noComodo(c: Comodo) {
     const s = c.tipo === "descanso" ? (c.dir > c.esq || c.dir === c.esq ? 1 : -1) * 0.95 : 0; let v = V1 - 0.34; while (v > 6 && margem(c, s, v) > -0.34) v -= 0.05; return { ...mundo(c, s, v), f: c.f + Math.PI };
   }
-  private fontes() {
-    const S = this.S, L: Agua[] = [], poe = (dono: object, k: Agua["k"], side: Side, p: { x: number; z: number; f: number }, ruim = false) => { let a = this.donos.get(dono); if (!a || hypot(a.x - p.x, a.z - p.z) > 0.5) { a = { k, side, ...p, cheia: BARRIL[k].cabe, baldes: BARRIL[k].baldes, dono, ruim }; for (const q of this.fainas.values()) if (q.a.dono === dono) q.a = a; this.donos.set(dono, a); } a.ruim = ruim; a.side = side; L.push(a); };
+  fontes() {
+    const S = this.S, L: Agua[] = [], poe = (dono: object, k: Agua["k"], side: Side, p: { x: number; z: number; f: number }, ruim = false, tem?: number) => { let a = this.donos.get(dono); if (!a || hypot(a.x - p.x, a.z - p.z) > 0.5) { a = { k, side, ...p, cheia: tem ?? BARRIL[k].cabe, baldes: BARRIL[k].baldes, dono, ruim }; for (const q of this.fainas.values()) if (q.a.dono === dono) q.a = a; this.donos.set(dono, a); } a.ruim = ruim; a.side = side; L.push(a); };
     for (const h of S.homes.all.values()) for (const q of h.salas) if (q.com && q.fez) { const it = h.L.find((o) => o.com === q.com); if (it) poe(q.com, "comodo", it.side, this.noComodo(q.com), S.wild.alight && this.quente(q.com)); }
     for (const m of S.med) for (const p of m.postos.prontos) { const f = p.side ? 1 : -1; poe(p, "posto", p.side, { x: p.x + 1.9, z: p.z - f * 3.4, f: Math.PI / 2 }, p.perigo); }
     HOSPITAL.forEach((h, k) => poe(h, "hospital", k as Side, { x: h.x + 10.6, z: h.z + 1.5, f: Math.PI / 2 }));
+    for (const B of S.barris.todos) for (const b of B) if (b.posto) { poe(b, "barril", b.side, { x: b.x, z: b.z, f: b.face - Math.PI / 2 }, false, b.n); b.n = this.donos.get(b)!.cheia; }
     if (this.donos.size > L.length) for (const [k, a] of this.donos) if (!L.includes(a)) this.donos.delete(k); this.aguas = L;
   }
   /** Fogo dentro do cômodo ou à porta dele: ali não se busca água. */
@@ -112,7 +116,7 @@ export class Balde {
   private manda(q: Foco, a: Agua, ha: number, quer: number): boolean {
     const S = this.S, L: { s: Soldier; v: number }[] = [], dp = (c: Company) => (q.t ? c.trench === q.t : hypot(c.cx - q.p!.x, c.cz - q.p!.z) < POSTO);
     for (const c of S.cos) {
-      if (c.side !== q.side || !dp(c) || !this.calma(c, LIVRE, 0.12) || this.adiante(c, q, a.x, a.z) > BUSCA || this.atira(c)) continue; let fora = 0; for (const s of c.men) if (s.off?.k === "balde") fora++; const cabe = Math.min(4, Math.max(2, Math.floor(c.active * 0.2))) - fora; if (cabe <= 0 || c.active < 6) continue; // a linha nunca se esvazia
+      if (c.side !== q.side || !dp(c) || !this.calma(c, this.aoPe(a, q) ? LIVRE_PE : LIVRE, 0.12) || this.adiante(c, q, a.x, a.z) > BUSCA || (!this.aoPe(a, q) && this.atira(c))) continue; let fora = 0; for (const s of c.men) if (s.off?.k === "balde") fora++; const cabe = Math.min(4, Math.max(2, Math.floor(c.active * 0.2))) - fora; if (cabe <= 0 || c.active < 6) continue; // a linha nunca se esvazia
       const M: { s: Soldier; v: number }[] = []; for (const s of c.men) { if (!this.livre(s, !!q.t) || s.brave < 0.28 || s.fat > 0.6 || s.hp < 0.7 || s.mor < 45 || S.t - s.hitT < 20 || s.burn > 0.05 || S.t < (this.pausa.get(s) ?? 0) || S.medo.teme(s)) continue; const d = hypot(s.x - a.x, s.z - a.z); if (d < (q.t ? HOMEM : POSTO + 10) && this.limpo(s.x, s.z, a.x, a.z, Math.min(0.78, S.medo.tol(s) + 0.26))) M.push({ s, v: d + s.fat * 12 - s.brave * 6 }); } M.sort((x, y) => x.v - y.v || x.s.id - y.s.id); M.length = Math.min(M.length, cabe); L.push(...M);
     }
     L.sort((x, y) => x.v - y.v || x.s.id - y.s.id); const cabe = Math.min(2, quer - ha, a.baldes, this.resta(a)); let n = 0; if (![...this.fainas.values()].some((f) => f.a === a)) a.lug = undefined; for (const { s } of L) {
@@ -173,8 +177,10 @@ export class Balde {
       if (S.homes.passa(s, X, Z)) v += 2; for (let q = 1; q < r; q++) if (F.warmth(s.x + ((X - s.x) * q) / r, s.z + ((Z - s.z) * q) / r) > 0.5) v += 2; if (v < b) { b = v; f.px = X; f.pz = Z; }
     }
   }
-  private perigo(s: Soldier) {
-    const S = this.S, c = s.c; if (s.sup > 0.25 || S.t - s.hitT < 6 || !this.calma(c, LARGA, 0.2) || S.wild.warmth(s.x, s.z) > 0.2) return true; for (const e of S.known[s.side]) if (e.st === "ok" && hypot(e.x - s.x, e.z - s.z) < 60) return true; return false;
+  /** Esta água está ao pé da vala que se defende? */
+  private aoPe(a: Agua, q: Foco) { return !!q.t && this.ate(q.t, a.x, a.z) < AO_PE; }
+  private perigo(f: Faina) {
+    const S = this.S, s = f.s, c = s.c; if (s.sup > 0.25 || S.t - s.hitT < 6 || !this.calma(c, this.aoPe(f.a, f.foco) ? LARGA_PE : LARGA, 0.2) || S.wild.warmth(s.x, s.z) > 0.2) return true; for (const e of S.known[s.side]) if (e.st === "ok" && hypot(e.x - s.x, e.z - s.z) < 60) return true; return false;
   }
   /** O medo manda desviar para `Q`, que pode estar atrás da parede do cômodo: se a porta (a do destino, ou a de `Q`) não está quente, passa por ela. */
   porta(s: Soldier, Q: { x: number; z: number }) {
@@ -192,7 +198,7 @@ export class Balde {
   /** Um passo de quem combate o fogo. Falso: volta às ordens da companhia. */
   passo(s: Soldier, dt: number): boolean {
     const f = this.fainas.get(s), S = this.S; if (!f || s.st !== "ok" || s.foe || s.up || s.gun) { if (f) this.tira(f, true); s.off = null; return false; }
-    f.t += dt; if ((s.thinkT -= dt) <= 0) { s.thinkT = 0.5; if (f.fase !== "foge" && (this.perigo(s) || this.donos.get(f.a.dono) !== f.a || (f.fase !== "ouve" && this.adiante(s.c, f.foco, s.x, s.z) > FRENTE && s.c.trench))) { this.larga(f, true); if (!s.off) return false; } if (s.off) s.off.t += 0.5; }
+    f.t += dt; if ((s.thinkT -= dt) <= 0) { s.thinkT = 0.5; if (f.fase !== "foge" && (this.perigo(f) || this.donos.get(f.a.dono) !== f.a || (f.fase !== "ouve" && this.adiante(s.c, f.foco, s.x, s.z) > FRENTE && s.c.trench))) { this.larga(f, true); if (!s.off) return false; } if (s.off) s.off.t += 0.5; }
     if (!s.off) return false; const q = f.foco, a = f.a, fim = q.fim || q.nota < SEGURA * 0.8 || S.t - f.desde > 170 || s.fat > 0.8;
     if (f.preso > 5 && f.fase !== "foge") { this.larga(f, true); return !!s.off; }
     switch (f.fase) {
