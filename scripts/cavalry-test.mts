@@ -20,6 +20,6 @@ const L = charge("linha"), A = charge("atiradores"); ok("carga arrasa atiradores
   let w = 0, f = 0; for (let k = 0; k < 60; k++) { const z = new Sim(0, k), q = z.art.guns[1]; z.art.hurt(q, 1.2); if (q.wreck) w++; else if (q.fix) f++; } ok("um estouro a 1,2 m quebra a roda, raramente destrói", f > 15 && w < 15, [f, w]);
 }
 { // cicatrizes: quem volta do hospital vem enfaixado; reforço novo, não
-  let vet = 0, wrong = 0, mark = 0; for (let k = 0; k < 2; k++) { const s = new Sim(-1, 20 + k); while (s.t < 900 && s.winner < 0) { s.step(); s.events.length = 0; } for (const m of s.men) if (m.tours) { vet++; if (m.scar) mark++; } else if (m.scar) wrong++; } ok("recuperados trazem faixa", vet > 5 && mark === vet && !wrong, [vet, mark, wrong]);
+  let vet = 0, wrong = 0, mark = 0; for (let k = 0; k < 2; k++) { const s = new Sim(-1, 20 + k); while (s.t < 900 && s.winner < 0) { s.step(); s.events.length = 0; } for (const m of s.men) if (m.tours) { vet++; if (m.scar) mark++; } else if (m.scar && m.st === "ok") wrong++; /* tratado num posto, já traz a faixa antes da alta */ } ok("recuperados trazem faixa", vet > 5 && mark === vet && !wrong, [vet, mark, wrong]);
 }
 console.log(bad ? `${bad} falhas` : "tudo certo"); process.exit(bad ? 1 : 0);

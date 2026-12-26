@@ -22,6 +22,7 @@ export class Commander {
     if (this.sim.hunting === this.side) return; // sobraram poucos: a ordem é caçar
     const S = this.sim, mine = S.bats.filter((b) => b.side === this.side && !b.eng && !b.cav && !b.band), lead = S.score[this.side] - S.score[1 - this.side];
     for (const c of S.cos) if (c.eng && c.side === this.side && c.active > 2) this.engineers(c); else if (c.cav && c.side === this.side && c.active > 5) this.riders(c); else if (c.band && c.side === this.side && c.active > 2) this.music(c);
+    const M = S.med[this.side]; M.postos.planeja(); if (S.mode !== "ate-o-fim" && M.waiting > 5 && M.vivas < 18) M.cria();
     mine.forEach((b, i) => {
       const n = b.co.reduce((a, c) => a + c.active, 0), live = b.co.filter((c) => c.active > 3); if (n < 5 || !live.length) return;
       const x = live.reduce((a, c) => a + c.cx, 0) / live.length, z = live.reduce((a, c) => a + c.cz, 0) / live.length;

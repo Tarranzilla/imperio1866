@@ -7,26 +7,40 @@ import { OBRADA, aCoisa, type Base } from "./sim/canto";
 import type { Aviso, Marca } from "./sim/noticia";
 import { art, chefe } from "./sim/planos";
 import { formaDe, type Forma } from "./sim/retirada";
+import type { Posto } from "./sim/postos";
 import type { Company, Soldier } from "./sim/types";
 
 const FIRST = [["José", "João", "Antônio", "Manoel", "Francisco", "Joaquim", "Pedro", "Luiz", "Raimundo", "Benedito", "Vicente", "Felipe", "Inácio", "Domingos", "Severino", "Cipriano", "Bernardo", "Tomé", "Lourenço", "Firmino"], ["José", "Juan", "Pedro", "Francisco", "Ramón", "Blas", "Vicente", "Cayetano", "Dolores", "Bernardino", "Policarpo", "Eusebio", "Marcos", "Tomás", "Ignacio", "Basilio", "Gaspar", "Fermín", "Anselmo", "Roque"]];
 const LAST = [["da Silva", "dos Santos", "Pereira", "de Souza", "do Nascimento", "Ferreira", "da Conceição", "Alves", "Ribeiro", "de Oliveira", "Barbosa", "Gomes", "de Jesus", "Teixeira", "Moreira", "Cardoso", "das Neves", "Rocha", "Bezerra", "Nogueira", "Machado", "Correia", "Pinto"], ["Benítez", "Giménez", "Ayala", "Cabral", "Ortiz", "Villalba", "Duarte", "Rojas", "Ojeda", "Cáceres", "Báez", "Insfrán", "Acosta", "Yegros", "Aquino", "Franco", "Melgarejo", "Vera", "Romero", "Candia", "Escobar", "Fretes", "Ibarra"]];
 /** Nome inventado, sempre o mesmo para o mesmo homem. */
 export const nameOf = (s: Quem) => { const n = s.name >>> 0, F = FIRST[s.side], L = LAST[s.side]; return `${F[(n * 13 + (n >> 5)) % F.length]} ${L[(n * 7 + (n >> 3)) % L.length]}`; };
-const PART: [number, string][] = [[1, "na cabeça"], [2, "no braço esquerdo"], [4, "no braço direito"], [8, "na perna esquerda"], [16, "na perna direita"]];
+const PART: [number, string][] = [[1, "na cabeça"], [2, "no braço esquerdo"], [4, "no braço direito"], [8, "na perna esquerda"], [16, "na perna direita"], [32, "no peito"], [64, "na barriga"]];
+const enumera = (L: string[]) => (L.length < 2 ? L[0] ?? "" : `${L.slice(0, -1).join(", ")} e ${L[L.length - 1]}`), QUANTAS = ["", "uma vez", "duas vezes", "três vezes"];
 /** O que ele já passou, numa frase. */
 export function story(s: Soldier): string {
   const L = PART.filter(([b]) => s.scar & b).map((p) => p[1]), out: string[] = [];
-  if (s.tours) out.push(`Ferido ${L.join(" e ")}, voltou do hospital ${s.tours === 1 ? "uma vez" : `${s.tours} vezes`}`); else out.push("Nunca foi ao hospital");
-  out.push(s.kills ? `${s.kills} ${s.kills === 1 ? "adversário posto" : "adversários postos"} fora de combate` : "nenhum adversário abatido"); return out.join("; ") + ".";
+  if (s.tours) out.push(`Ferido ${enumera(L)}, voltou à tropa ${QUANTAS[s.tours] ?? `${s.tours} vezes`}`); else if (s.st === "ok" || s.st === "rout") out.push("Nunca caiu ferido");
+  out.push(s.kills ? `${s.kills} ${s.kills === 1 ? "adversário posto" : "adversários postos"} fora de combate` : "nenhum adversário abatido"); const t = out.join("; "); return `${t.charAt(0).toUpperCase()}${t.slice(1)}.`;
 }
+const GRAU = ["", "leve", "grave", "muito grave"], MEMBRO: [number, string][] = [[2, "Braço esquerdo arrancado"], [4, "Braço direito arrancado"], [8, "Perna esquerda arrancada"], [16, "Perna direita arrancada"]];
+/** O ferimento de agora: arma, lugar e gravidade. Vazio se não há. Quem segue em combate só pode trazer um de raspão. */
+export function feridaDe(s: Soldier): string {
+  const onde = PART.find(([b]) => b === s.onde)?.[1] ?? "", caiu = s.st === "down" || s.st === "evac", lamina = s.side ? "Golpe de arma branca" : "Corte de baioneta"; // só o Brasil tem lanceiros
+  if (!caiu) return (s.st === "ok" || s.st === "rout") && s.hp < 1 && !s.grav && onde ? (s.causa === 3 ? `Queimadura leve ${onde}` : s.causa === 1 ? `Corte leve ${onde}` : `${s.causa ? "Estilhaço" : "Bala"} de raspão ${onde}`) : "";
+  if (!s.grav) return ""; const g = GRAU[s.grav], m = MEMBRO.find(([b]) => s.gib & b); if (m) return `${m[1]}, ${g}`; if (s.causa === 3) return `Queimaduras ${s.grav === 3 ? "muito graves" : s.grav === 2 ? "graves" : "leves"}`;
+  return onde ? `${[s.onde === 1 ? "Bala de raspão" : "Bala", lamina, "Estilhaço"][s.causa]} ${onde}, ${g}` : `Ferimento ${g}`; // quem leva um tiro em cheio na cabeça não sobrevive
+}
+/** O posto avançado em que este homem é enfermeiro, ou nulo. */
+export const enfermeiroDe = (s: Soldier, sim: Sim): Posto | null => (s.medic ? sim.med[s.side].postos.L.find((p) => p.enf.includes(s)) ?? null : null);
+/** Situação de um posto avançado, para a etiqueta e as listas; `n`: esteiras ocupadas. */
+export const postoEm = (p: Posto, n: number) => (p.st === "vai" ? "a caminho" : p.st === "monta" ? "montando" : p.st === "pronto" ? `${n} de ${p.camas.length}` : p.muda ? "mudando" : "fechando");
 /** O que faz quem está fora do posto; `on`: já chegou. */
 const FORA: Record<NonNullable<Soldier["off"]>["k"], (on: boolean) => string> = { dormir: (on) => (on ? "Dormindo" : "Indo dormir"), comer: (on) => (on ? "Comendo" : "Indo buscar comida"), obra: (on) => (on ? "Ajeitando a trincheira" : "Indo ajeitar a trincheira"), roda: (on) => (on ? "De folga com os companheiros" : "Indo sentar com os companheiros"), rancho: (on) => (on ? "Cozinhando para a companhia" : "Indo cozinhar para a companhia"), licao: (on) => (on ? "Treinando um recruta" : "Indo treinar um recruta"), espia: (on) => (on ? "De folga, olhando os arredores" : "De folga, andando pelos arredores"), canto: (on) => (on ? "No recanto da turma" : "Indo ao recanto da turma"), recado: () => "Levando um recado" };
 /** Como volta o ferido que se aguenta; `o`: com quem vai. */
-const VOLTAM: Record<Exclude<Forma, "">, (o: string) => string> = { curvado: () => "Ferido, volta curvado ao hospital", muleta: () => "Ferido, manca com o fuzil de muleta", guia: (o) => `Ferido, ampara ${o}, também ferido`, apoiado: (o) => `Ferido, volta apoiado em ${o}`, amparado: (o) => `Ferido, levado por ${o}`, costas: (o) => `Ferido, às costas de ${o}` };
-const volta = (s: Soldier) => { const f = formaDe(s), o = s.anda === 2 ? s.helper : s.par; return !f ? "" : s.pose === 2 && s.anda === 1 ? "Caído, junta forças para se levantar" : VOLTAM[f](o ? nameOf(o) : "um companheiro"); };
+const VOLTAM: Record<Exclude<Forma, "">, (o: string, d: string) => string> = { curvado: (_, d) => `Ferido, vai curvado ao ${d}`, muleta: () => "Ferido, manca com o fuzil de muleta", guia: (o) => `Ferido, ampara ${o}, também ferido`, apoiado: (o) => `Ferido, volta apoiado em ${o}`, amparado: (o) => `Ferido, levado por ${o}`, costas: (o) => `Ferido, às costas de ${o}` };
+const volta = (s: Soldier) => { const f = formaDe(s), o = s.anda === 2 ? s.helper : s.par; return !f ? "" : s.pose === 2 && s.anda === 1 ? "Caído, junta forças para se levantar" : VOLTAM[f](o ? nameOf(o) : "um companheiro", s.posto ? "posto avançado" : "hospital"); };
 /** `vigia`: está de sentinela pela companhia. */
-export const stateOf = (s: Soldier, vigia = false) => (s.st === "down" ? volta(s) || "Caído, à espera de socorro" : s.st === "evac" ? "No hospital" : s.st === "dead" ? "Morto" : s.st === "gone" ? "Fora do campo" : s.st === "rout" ? "Fugindo" : s.st === "sur" ? (s.v > 0.1 ? "Rendido, levado sem armas ao cercado inimigo" : "Prisioneiro") : s.act === "ampara" ? "Socorrendo um amigo ferido" : s.off ? (s.off.st === "up" ? "Acordando" : (s.off.aluno ? "Aprendendo com um veterano" : FORA[s.off.k](s.off.st === "on"))) : s.gun ? "Servindo num canhão" : s.medic ? "Em serviço na retaguarda" : s.up ? "A cavalo" : s.c.band ? `Músico, ${playsOf(s)}` : s.rank === 1 ? (s === s.c.men[0] ? "Capitão" : "Sargento no comando") : s.rank === 2 ? "Porta-bandeira" : vigia ? "De sentinela" : s.c.cd < 230 ? "Em combate" : "No posto");
+export const stateOf = (s: Soldier, vigia = false) => (s.st === "down" ? volta(s) || "Caído, à espera de socorro" : s.st === "evac" ? (s.posto ? "No posto avançado" : "No hospital") : s.st === "dead" ? "Morto" : s.st === "gone" ? "Fora do campo" : s.st === "rout" ? "Fugindo" : s.st === "sur" ? (s.v > 0.1 ? "Rendido, levado sem armas ao cercado inimigo" : "Prisioneiro") : s.act === "ampara" ? "Socorrendo um amigo ferido" : s.off ? (s.off.st === "up" ? "Acordando" : (s.off.aluno ? "Aprendendo com um veterano" : FORA[s.off.k](s.off.st === "on"))) : s.gun ? "Servindo num canhão" : s.medic ? "Em serviço na retaguarda" : s.up ? "A cavalo" : s.c.band ? `Músico, ${playsOf(s)}` : s.rank === 1 ? (s === s.c.men[0] ? "Capitão" : "Sargento no comando") : s.rank === 2 ? "Porta-bandeira" : vigia ? "De sentinela" : s.c.cd < 230 ? "Em combate" : "No posto");
 
 /** Hora do dia por extenso curto: 14h20. */
 export const clock = (h: number) => { const m = Math.floor(h * 60 + 1e-6) % 1440; return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; };
@@ -39,7 +53,7 @@ export function jeitoDe(s: Soldier, p: Pessoa): string[] {
   return F.filter((q) => q.n).sort((a, b) => Math.abs(b.v - 0.5) - Math.abs(a.v - 0.5)).slice(0, 2).map((q) => q.n);
 }
 /** Como está um amigo, visto de `s`. */
-export const situacao = (o: Soldier, s: Soldier) => (o.st === "dead" ? "morto" : o.st === "down" ? "ferido" : o.st === "evac" ? "no hospital" : o.st === "rout" ? "em fuga" : o.st === "sur" ? "prisioneiro" : o.st === "gone" ? "fora do campo" : o.off?.k === "dormir" && o.off.st === "on" ? "dormindo" : Math.hypot(o.x - s.x, o.z - s.z) < 10 ? "perto" : "longe");
+export const situacao = (o: Soldier, s: Soldier) => (o.st === "dead" ? "morto" : o.st === "down" ? "ferido" : o.st === "evac" ? (o.posto ? "no posto avançado" : "no hospital") : o.st === "rout" ? "em fuga" : o.st === "sur" ? "prisioneiro" : o.st === "gone" ? "fora do campo" : o.off?.k === "dormir" && o.off.st === "on" ? "dormindo" : Math.hypot(o.x - s.x, o.z - s.z) < 10 ? "perto" : "longe");
 /** Um fato do diário em palavras; vazio se não há o que dizer. */
 export function fatoEm(f: Fato): string {
   const o = f.o ? nameOf(f.o) : "", n = f.n, vezes = n > 1 ? ` ${n} vezes` : "";
@@ -50,6 +64,8 @@ export function fatoEm(f: Fato): string {
     case "socorrido": return o ? `Socorrido por ${o}` : "Socorrido por um companheiro";
     case "hospital": return "Chegou ao hospital";
     case "voltou": return "Voltou do hospital";
+    case "posto": return "Chegou ao posto avançado";
+    case "sarou": return "Tratado no posto avançado, voltou à companhia";
     case "socorreu": return o ? `Estancou o ferimento de ${o}` : "Socorreu um ferido";
     case "perdeu": return o ? `Perdeu o amigo ${o}` : "Perdeu um amigo";
     case "abateu": return n > 1 ? `Pôs ${n} adversários fora de combate` : "Pôs um adversário fora de combate";
@@ -116,18 +132,20 @@ function vista(s: Soldier, S: Sim): string {
 export function porque(s: Soldier, sim: Sim): string {
   const c = s.c, G = sim.mente.gente, p = G.de(s), T = c.trench, amigo = (o: Soldier) => (G.laco(s, o) > 0 ? `o amigo ${nameOf(o)}` : nameOf(o)), de = (o: Soldier) => (G.laco(s, o) > 0 ? `do amigo ${nameOf(o)}` : `de ${nameOf(o)}`);
   if (s.st === "dead" || s.st === "gone" || s.st === "sur") return "";
-  if (s.st === "evac") return s.gib ? "ferido demais para voltar a combater" : "recupera-se para voltar à tropa";
+  const lar = (w: Soldier) => (w.posto ? "posto avançado" : "hospital"), d = lar(s);
+  if (s.st === "evac" && s.posto) return s.trat === 0 ? "espera a vez de ser tratado" : s.trat === 1 ? "é tratado por um enfermeiro" : s.grav < 3 ? "já tratado, repousa antes de voltar à companhia" : s.carrier ? "estancado; a padiola já vem para levá-lo ao hospital" : "estancado; espera a padiola que o levará ao hospital";
+  if (s.st === "evac") return s.gib ? "ferido demais para voltar a combater" : s.grav === 3 ? "entre a vida e a morte: talvez não volte a combater" : "recupera-se para voltar à tropa";
   if (s.st === "down") {
-    const h = s.helper, f = formaDe(s), o = s.par ? nameOf(s.par) : ""; if (s.lift > 0.05) return "vai de padiola para o hospital";
-    if (f && s.anda === 2) return s.pose === 2 ? "deita-se com o amigo até o fogo aliviar" : f === "costas" ? "não se aguenta nas pernas: o amigo o leva às costas" : "o amigo o leva ao hospital";
+    const h = s.helper, f = formaDe(s), o = s.par ? nameOf(s.par) : ""; if (s.lift > 0.05) return `vai de padiola para o ${d}`;
+    if (f && s.anda === 2) return s.pose === 2 ? "deita-se com o amigo até o fogo aliviar" : f === "costas" ? "não se aguenta nas pernas: o amigo o leva às costas" : `o amigo o leva ao ${d}`;
     if (h?.act === "ampara") return `${amigo(h)} ${h.ergue ? (s.pose === 2 ? "o ajuda a levantar-se" : "o segura para irem juntos") : "vem buscá-lo"}`;
-    if (f && !h && !s.carrier) return s.pose === 2 ? (s.sup > 0.25 ? "deitado: espera o fogo aliviar para seguir" : "recobra as forças para se levantar") : sim.t < s.ergue ? "dobra-se de dor e toma fôlego" : f === "guia" ? `ampara ${o}, também ferido, até o hospital` : f === "apoiado" ? `segue para o hospital apoiado em ${o}` : f === "muleta" ? "volta sozinho ao hospital: a perna ferida mal o sustenta" : "volta sozinho ao hospital, curvado sobre a ferida";
+    if (f && !h && !s.carrier) return s.pose === 2 ? (s.sup > 0.25 ? "deitado: espera o fogo aliviar para seguir" : "recobra as forças para se levantar") : sim.t < s.ergue ? "dobra-se de dor e toma fôlego" : f === "guia" ? `ampara ${o}, também ferido, até o ${d}` : f === "apoiado" ? `segue para o ${d} apoiado em ${o}` : f === "muleta" ? `vai sozinho ao ${d}: a perna ferida mal o sustenta` : `vai sozinho ao ${d}, curvado sobre a ferida`;
     if (h) return h.act === "treat" ? `${nameOf(h)} estanca o ferimento` : h.act === "drag" ? `${nameOf(h)} o arrasta para fora do fogo` : `${nameOf(h)} vem buscá-lo`;
-    return s.carrier ? "espera os padioleiros, que já vêm" : s.crawl ? "arrasta-se para o hospital" : s.stab ? "ferimento estancado; espera a padiola" : "perde sangue e espera ajuda";
+    return s.carrier ? "espera os padioleiros, que já vêm" : s.crawl ? `arrasta-se para o ${d}` : s.trat === 2 ? "estancado; espera a padiola que o levará ao hospital" : s.stab ? "ferimento estancado; espera a padiola" : "perde sangue e espera ajuda";
   }
   if (s.st === "rout") return c.rallyT > sim.t && c.cap ? `foge, mas ouve o ${chefe(c)} chamar` : "foge: perdeu a coragem";
   if (sim.wild.alight && sim.wild.warmth(s.x, s.z) > 0.2) return "corre do fogo no capim";
-  if (s.act === "ampara" && s.help) { const a = s.help; return a.anda !== 2 ? (!s.ergue ? `vai buscar ${amigo(a)}, que ${a.pose === 2 ? "caiu" : "está ferido"}` : a.pose === 2 ? `ajuda ${amigo(a)} a levantar-se` : `segura ${amigo(a)} para irem juntos`) : a.pose === 2 ? `deita-se com ${amigo(a)} até o fogo aliviar` : formaDe(a) === "costas" ? `leva ${amigo(a)} às costas para o hospital` : `leva ${amigo(a)} ao hospital`; }
+  if (s.act === "ampara" && s.help) { const a = s.help; return a.anda !== 2 ? (!s.ergue ? `vai buscar ${amigo(a)}, que ${a.pose === 2 ? "caiu" : "está ferido"}` : a.pose === 2 ? `ajuda ${amigo(a)} a levantar-se` : `segura ${amigo(a)} para irem juntos`) : a.pose === 2 ? `deita-se com ${amigo(a)} até o fogo aliviar` : formaDe(a) === "costas" ? `leva ${amigo(a)} às costas para o ${lar(a)}` : `leva ${amigo(a)} ao ${lar(a)}`; }
   const q = sim.mente.raiva[s.id] > sim.t ? [...p.diario].reverse().find((f) => f.o && (f.k === "perdeu" || f.k === "vingar")) : undefined, raiva = q ? `, com raiva: ${q.k === "perdeu" ? "perdeu" : "viu cair"} ${nameOf(q.o!)}` : "";
   const M = sim.mente, N = M.on.noticia ? M.noticia : null, plano = M.on.planos ? M.planos.de(c) : null, junto = plano && plano.k !== "fogo" && plano.est !== "recado" ? (plano.a === c ? plano.b : plano.a) : null, toque = junto ? ", à espera do toque de carga" : "";
   const com = G.com(s); if (com) return `conversa com ${amigo(com)}`;
@@ -146,6 +164,7 @@ export function porque(s: Soldier, sim: Sim): string {
   }
   if (s.foe) return (Math.hypot(s.foe.x - s.x, s.foe.z - s.z) < 2.4 ? (s.up ? "luta a cavalo" : "luta corpo a corpo") : c.order.k === "charge" ? "corre para o inimigo: ordem de carga" : "vai ao encontro do inimigo que chegou perto") + raiva;
   if (s.gun) { const e = s.gun.status; return `serve no canhão${e.includes(":") ? ";" : ":"} ${e.charAt(0).toLowerCase() + e.slice(1)}`; }
+  const enf = enfermeiroDe(s, sim); if (enf) return s.act === "cower" ? "deitado: o fogo está em cima do posto" : s.act === "treat" ? "trata um ferido no posto avançado" : enf.st === "vai" ? "leva o toldo para montar o posto avançado" : enf.st === "monta" ? "monta o posto avançado" : enf.st === "fecha" && !enf.camas.some(Boolean) ? "desmonta o posto avançado" : "atende no posto avançado";
   if (s.medic) return s.cook ? "cozinha para a tropa" : s.porter ? (s.act === "haul" ? "leva carga até a linha" : "espera serviço na retaguarda") : s.act === "carry" ? "leva um ferido na padiola" : "procura feridos ou espera chamado";
   if (s.fin) return "tem um inimigo caído a seus pés" + raiva;
   if (c.order.k === "charge" && !c.band) return (s.rank === 1 ? (s.up ? "conduz a carga do esquadrão" : "conduz a carga logo atrás dos homens") : "avança: ordem de carga") + raiva;
@@ -154,7 +173,7 @@ export function porque(s: Soldier, sim: Sim): string {
   if (s.help) return s.act === "treat" ? `estanca o ferimento ${de(s.help)}` : s.act === "drag" ? `arrasta ${amigo(s.help)} para fora do fogo` : `vai buscar ${amigo(s.help)}, que caiu`;
   if (s.box) return s.act === "take" ? "enche a patrona na caixa" : `vai à caixa: patrona ${s.ammo > 0 ? "quase vazia" : "vazia"}`;
   if (c.band) return sim.band.playing ? "toca para dar ânimo à tropa" : c.moving ? "marcha com a banda" : "espera ordem de tocar";
-  if (s.away) { const u = p.diario[p.diario.length - 1]; return u?.k === "voltou" ? "volta do hospital para a companhia" : "volta ao seu lugar na companhia"; }
+  if (s.away) { const u = p.diario[p.diario.length - 1]; return u?.k === "voltou" ? "volta do hospital para a companhia" : u?.k === "sarou" ? "volta do posto avançado para a companhia" : "volta ao seu lugar na companhia"; }
   if (c.moving) return c.order.k === "retreat" ? `recua com ${c.cav ? "o esquadrão" : "a companhia"}` : c.order.k === "attack" ? `avança com ${c.cav ? "o esquadrão" : "a companhia"} para o ataque` + raiva : c.order.k === "entrench" ? "vai com a companhia até a obra" : `marcha com ${c.cav ? "o esquadrão" : "a companhia"}`;
   if (s.up) return "espera ordem, montado";
   if (s.act === "rest") return s.mood === 1 ? "sentado no fundo da vala: o combate o abalou" : s.mood === 2 ? "cochila no fundo da vala" : "fuma no fundo da vala: hora calma";

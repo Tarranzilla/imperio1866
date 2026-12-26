@@ -15,7 +15,7 @@ export const feitio = (name: number, side: Side) => ({ brave: clamp(0.2 + 0.75 *
 export type Traco = "paciente" | "curioso" | "camarada" | "falador";
 /** Quem é, mesmo depois que a vaga dele passou a outro. */
 export interface Quem { side: Side; name: number }
-export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido" | "aprendeu" | "ensinou" | "cozinhou" | "tocou" | "canto" | "lembrou" | "semcanto";
+export type Caso = "chegou" | "ferido" | "raspao" | "socorrido" | "hospital" | "voltou" | "posto" | "sarou" | "socorreu" | "perdeu" | "abateu" | "fugiu" | "firmou" | "comando" | "canhao" | "partilhou" | "recebeu" | "recado" | "avisou" | "espiou" | "vingar" | "rendeu" | "morreu" | "vulto" | "cortou" | "baioneta" | "feito" | "veterano" | "apelido" | "aprendeu" | "ensinou" | "cozinhou" | "tocou" | "canto" | "lembrou" | "semcanto";
 /** Fatos do dia a dia: contam-se, em vez de encher o diário. */
 export const ROTINA: ReadonlySet<Caso> = new Set<Caso>(["aprendeu", "ensinou", "cozinhou", "tocou"]);
 /** Um fato do diário: hora do dia, o que houve, com quem e quantas vezes. */
@@ -44,7 +44,7 @@ const vivo = (s: Soldier) => s.st === "ok" || s.st === "rout";
 export class Gente {
   readonly todos: Pessoa[] = []; /** Quem já deu lugar a outro. */ readonly passados: Pessoa[] = [];
   conversas: Conversa[] = []; gestos = new Map<number, Gesto>();
-  private M: Mente; private st: State[] = []; private kills: number[] = []; private rank: number[] = []; private peca: boolean[] = []; private ate: Float32Array; private volta: Float32Array;
+  private M: Mente; private st: State[] = []; private kills: number[] = []; private rank: number[] = []; /** Na última baixa, foi para um posto? */ private noPosto: number[] = []; private peca: boolean[] = []; private ate: Float32Array; private volta: Float32Array;
   constructor(M: Mente) {
     this.M = M; const L = M.sim.men; this.ate = new Float32Array(L.length).fill(-99); this.volta = new Float32Array(L.length).fill(-99);
     for (const s of L) { this.todos.push(this.novo(s)); this.st.push(s.st); this.kills.push(s.kills); this.rank.push(s.rank); this.peca.push(!!s.gun); }
@@ -88,7 +88,7 @@ export class Gente {
     if (s.kills > this.kills[i]) this.anota(s, "abateu", null, s.kills - this.kills[i]); this.kills[i] = s.kills;
     if (s.rank === 1 && this.rank[i] !== 1 && s.c.id >= 0) this.anota(s, "comando"); this.rank[i] = s.rank; const g = !!s.gun; if (g && !this.peca[i] && !s.gunner) this.anota(s, "canhao"); this.peca[i] = g;
     if (a === b) return; this.st[i] = b; this.M.vida.muda(s); if (b === "evac" && this.M.on.noticia) this.M.noticia.relata(s);
-    if (b === "rout") this.anota(s, "fugiu"); else if (b === "ok" && a === "rout") this.anota(s, "firmou"); else if (b === "evac") this.anota(s, "hospital"); else if (b === "ok" && a === "evac") this.anota(s, "voltou"); else if (b === "sur") this.anota(s, "rendeu");
+    if (b === "rout") this.anota(s, "fugiu"); else if (b === "ok" && a === "rout") this.anota(s, "firmou"); else if (b === "evac") { this.noPosto[i] = +!!s.posto; this.anota(s, s.posto ? "posto" : "hospital"); } else if (b === "ok" && a === "evac") this.anota(s, this.noPosto[i] ? "sarou" : "voltou"); else if (b === "sur") this.anota(s, "rendeu");
     else if (b === "dead") { this.anota(s, "morreu"); for (const k of this.todos[i].amigos) { const o = this.M.sim.men[k]; if (vivo(o) || o.st === "down" || o.st === "evac") { this.todos[k].perdas++; this.anota(o, "perdeu", s); } } }
   }
 

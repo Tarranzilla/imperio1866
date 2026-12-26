@@ -6,7 +6,8 @@ import { AMMO, CAP } from "@/lib/sim/supply";
 import { WORKS, type Kind } from "@/lib/sim/terrain";
 import { SOUND, TUNES, type Tune } from "@/lib/sim/band";
 import { LEAD } from "@/lib/sim/sim";
-import { clock, esta, fatoEm, jeitoDe, nameOf, porque, pracaDe, situacao, stateOf, statusOf, story } from "@/lib/names";
+import { clock, enfermeiroDe, esta, fatoEm, feridaDe, jeitoDe, nameOf, porque, postoEm, pracaDe, situacao, stateOf, statusOf, story } from "@/lib/names";
+import { POSTOS } from "@/lib/sim/postos";
 import { antesDe } from "@/lib/sim/oficios";
 import { famaDe, nivelDe } from "@/lib/sim/vida";
 import { ROTINA } from "@/lib/sim/gente";
@@ -71,6 +72,7 @@ export function Dica({ g }: { g: Game }) {
     {g.giving && <p>Clique na companhia que vai assumir esta obra, no campo ou na faixa de baixo. <kbd>Esc</kbd> cancela.</p>}
     {g.placing && <p>Clique onde quer a caixa. Perto de uma trincheira, ela encosta sozinha. Shift põe várias. <kbd>Esc</kbd> cancela.</p>}
     {g.gunAim && <p>Clique no centro da área, ou arraste para escolher o tamanho. <kbd>Esc</kbd> cancela.</p>}
+    {g.mudando && <p>Clique com o botão direito no novo lugar do posto. <kbd>Esc</kbd> cancela.</p>}
     {g.gunMove && <p>Clique onde quer assentar o canhão. <kbd>Esc</kbd> cancela.</p>}
   </>);
 }
@@ -190,7 +192,7 @@ function Detalhes({ g, click, L, one, avg, worst }: P & { L: Company[]; one: Com
         <Medida n="Sob fogo" v={sup} t={sup < 0.08 ? "Não" : sup < 0.3 ? "Pouco" : sup < 0.55 ? "Muito" : "Pregada ao chão"} mal={sup >= 0.45} />{!band && <Medida n="Cartuchos" v={am / AMMO} t={`${am.toFixed(0)} de ${AMMO}`} mal={am < 6} />}{!band && <Medida n="Carregados" v={carregados} t={pct(carregados)} />}
       </div>
       <p>{one ? (one.cap ? (one.cap === one.men[0] ? "Capitão no comando." : "Um sargento comanda no lugar do capitão.") : one.active > 3 ? `Sem comando. Um sargento assume em ${Math.max(1, Math.ceil(LEAD.wait - one.leadT))} s.` : "Sem comando.") : none ? `${none} sem comando.` : "Todas com comando."}
-        {niveis && ` ${conta(niveis.veterano, "# veterano", "# veteranos")}, ${conta(niveis.recruta, "# recruta", "# recrutas")}${aulas ? `, ${aulas} em lição` : ""}.`}{voltou > 0 && ` ${conta(voltou, "# voltou", "# voltaram")} do hospital.`}{riders.length > 0 && ` ${riders.reduce((a, c) => a + S.cav.mounted(c), 0)} a cavalo.`}{bed > 0 && ` ${bed} dormindo ou a caminho da barraca.`}{eat > 0 && ` ${eat} comendo.`}
+        {niveis && ` ${conta(niveis.veterano, "# veterano", "# veteranos")}, ${conta(niveis.recruta, "# recruta", "# recrutas")}${aulas ? `, ${aulas} em lição` : ""}.`}{voltou > 0 && ` ${conta(voltou, "# já foi ferido e voltou", "# já foram feridos e voltaram")}.`}{riders.length > 0 && ` ${riders.reduce((a, c) => a + S.cav.mounted(c), 0)} a cavalo.`}{bed > 0 && ` ${bed} dormindo ou a caminho da barraca.`}{eat > 0 && ` ${eat} comendo.`}
       {why.length > 0 && <>{one ? " Pesa na moral: " : ` Mais abalada: ${nome(worst).replace(/\.$/, "")}. `}{why.map((q) => `${q.k} ${q.v > 0 ? "+" : "−"}${Math.abs(Math.round(q.v))}`).join(", ")}.</>}</p>
       {L.some((c) => c.band) && <p>{S.band.playing ? `${S.band.heard()} companhias ouvem. Efeito inteiro até ${SOUND.full} m, some em ${SOUND.end} m. ${TIPS[S.band.tune]}` : S.band.on ? "Parou de tocar: faltam músicos de pé." : "Em silêncio."} <kbd>R</kbd> troca o toque.</p>}
       {nomes.length > 0 && <p className="nomes">Homens de nome: {nomes.map((m) => <button key={m.id} title={`${nameOf(m)}: ${famaDe(G.de(m))}`} onClick={click(() => g.vai(m))}>“{G.de(m).apelido}”{m.st === "ok" ? "" : ` (${stateOf(m).split(",")[0].toLowerCase()})`}</button>)}</p>}
@@ -199,13 +201,14 @@ function Detalhes({ g, click, L, one, avg, worst }: P & { L: Company[]; one: Com
 
 /** Quem é o soldado escolhido: o jeito, os amigos, por que faz o que faz e o que já passou. */
 function Man({ g, click, volta }: P & { volta: boolean }) {
-  const s = g.man!.s, S = g.sim, p = S.mente.gente.de(s), jeito = [pracaDe(s, p, S), ...jeitoDe(s, p)].filter(Boolean), fama = famaDe(p), agora = porque(s, S), seu = S.mente.canto.descreve(s, nameOf), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).filter((f, i, L) => !ROTINA.has(f.k) || L.slice(0, i).filter((q) => ROTINA.has(q.k)).length < 2).slice(0, g.mais ? 8 : 3); // no máximo duas linhas de rotina
+  const s = g.man!.s, S = g.sim, p = S.mente.gente.de(s), jeito = [pracaDe(s, p, S), ...jeitoDe(s, p)].filter(Boolean), fama = famaDe(p), agora = porque(s, S), ferida = feridaDe(s), seu = S.mente.canto.descreve(s, nameOf), vivo = s.st !== "dead" && s.st !== "gone", D = [...p.diario].sort((a, b) => b.t - a.t).filter((f, i, L) => !ROTINA.has(f.k) || L.slice(0, i).filter((q) => ROTINA.has(q.k)).length < 2).slice(0, g.mais ? 8 : 3); // no máximo duas linhas de rotina
   return (
-    <Barra rotulo="Soldado" titulo={nameOf(s)} sub={`${stateOf(s, S.mente.on.noticia && S.mente.noticia.vigias.has(s.id))}`} lado={<>{volta && <button onClick={click(() => { g.ficha = false; })}>Ver a companhia</button>}<button aria-expanded={g.mais} onClick={click(() => { g.mais = !g.mais; })}>{g.mais ? "Menos" : "Detalhes"}</button><button aria-label="Fechar a ficha" onClick={click(() => { g.man = null; g.ficha = false; })}>×</button></>}>
+    <Barra rotulo="Soldado" titulo={nameOf(s)} sub={s.st === "ok" && enfermeiroDe(s, S) ? "Enfermeiro" : stateOf(s, S.mente.on.noticia && S.mente.noticia.vigias.has(s.id))} lado={<>{volta && <button onClick={click(() => { g.ficha = false; })}>Ver a companhia</button>}<button aria-expanded={g.mais} onClick={click(() => { g.mais = !g.mais; })}>{g.mais ? "Menos" : "Detalhes"}</button><button aria-label="Fechar a ficha" onClick={click(() => { g.man = null; g.ficha = false; })}>×</button></>}>
       <div className="ficha">
         <div>
           <p>{p.de.replace(/\.$/, "")}.{jeito.length > 0 && ` ${jeito[0].charAt(0).toUpperCase()}${jeito.join(", ").replace(/, ([^,]*)$/, " e $1").slice(1)}.`}{S.mente.on.oficios && !s.medic && s.rank !== 1 && ` Antes da guerra, era ${antesDe(p.side, p.name)}.`}</p>
           {p.apelido && <p><b>“{p.apelido}”</b> para a companhia: {fama}.</p>}
+          {ferida && <p><b>Ferimento:</b> {ferida.charAt(0).toLowerCase() + ferida.slice(1)}.</p>}
           {agora && <p><b>Agora:</b> {agora}{/[.!?]$/.test(agora) ? "" : "."}</p>}
           {seu && <p>{seu}.</p>}
           {g.mais && <p>{vivo && `Sono ${pct(s.sleep)}, comida ${pct(s.food)}. `}{story(s)}</p>}
@@ -243,10 +246,19 @@ function Prize({ g, click }: P) {
 }
 
 function Saude({ g, click }: P) {
-  const M = g.sim.med[g.side], L = [M.waiting && conta(M.waiting, "# caído à espera", "# caídos à espera"), M.onWay && `${M.onWay} em socorro`, M.walking && `${M.walking} voltando a pé`, M.inBed && `${M.inBed} no hospital`].filter(Boolean);
+  const M = g.sim.med[g.side], np = M.postos.L.reduce((n, p) => n + M.postos.ocupadas(p), 0), L = [M.waiting && conta(M.waiting, "# caído à espera", "# caídos à espera"), M.onWay && `${M.onWay} em socorro`, M.walking && `${M.walking} voltando a pé`, np && `${np} ${np > 1 ? "nos postos" : "no posto"}`, M.inBed && `${M.inBed} no hospital`].filter(Boolean);
   return <Barra rotulo="Corpo de Saúde" titulo="Corpo de Saúde" sub={L.length ? L.join(", ") : "Nenhum ferido agora"}>
-    <p>Os padioleiros agem sozinhos. Clique com o botão direito no campo para marcar um posto avançado: as equipes esperam ali.</p>{M.post && <div className="extra"><button onClick={click(() => M.clearPost())}>Desfazer o posto</button></div>}</Barra>;
+    {M.postos.L.length ? <><Postinhos g={g} click={click} />{M.postos.L.length < POSTOS && !g.mudando && <p>O botão direito no campo abre outro posto.</p>}</> : <p>Clique com o botão direito no campo para abrir um posto avançado. {POSTO}</p>}
+    <div className="extra"><Duplas g={g} click={click} /><span>{conta(M.vivas, "# dupla em serviço", "# duplas em serviço")}</span></div></Barra>;
 }
+const POSTO = "Ele trata feridos leves e graves; os muito graves são só estancados e seguem para o hospital.";
+/** Os postos avançados do jogador, um por linha. O nome leva a câmera até ele. */
+function Postinhos({ g, click }: P) {
+  const Q = g.sim.med[g.side].postos;
+  return <ul className="postinhos" aria-label="Postos avançados">{Q.L.map((p) => { const n = Q.ocupadas(p); return <li key={p.id}><button title={`Ver no campo. ${POSTO}`} onClick={click(() => { g.abre(null); g.look(p.x, p.z); })}>Posto {p.num}</button><span>{postoEm(p, n)}{p.st === "pronto" ? " esteiras" : p.st === "fecha" && n ? `, ainda com ${conta(n, "# ferido", "# feridos")}` : ""}</span>
+    <button className="faz" data-on={g.mudando === p} onClick={click(() => { g.abre(null); g.mudaPosto(p); })}>Mudar de lugar</button><button className="faz" disabled={p.st === "fecha" && !p.muda} onClick={click(() => g.fechaPosto(p))}>Fechar</button></li>; })}</ul>;
+}
+const Duplas = ({ g, click }: P) => <><button title="Dois padioleiros a mais saem do hospital" onClick={click(() => g.duplas(1))}>Mais uma dupla <kbd>;</kbd></button><button aria-label="Mais três duplas de padioleiros" onClick={click(() => g.duplas(3))}>+3</button></>;
 
 function Caixa({ g, click }: P) {
   const S = g.sim.supply[g.side], b = g.box!, k = S.crew.filter((p) => p.box === b).length;
@@ -298,12 +310,13 @@ function Tropas({ g, click }: P) {
 }
 
 function Retaguarda({ g, click }: P) {
-  const S = g.sim, side = g.side, M = S.med[side], P = S.supply[side], C = g.camp, vazias = P.boxes.filter((b) => b.n <= 0).length, seco = S.men.reduce((n, m) => n + (m.side === side && !m.medic && m.st === "ok" && m.ammo <= 0 ? 1 : 0), 0);
+  const S = g.sim, side = g.side, M = S.med[side], P = S.supply[side], C = g.camp, voltaram = M.returned + M.postos.tratados, vazias = P.boxes.filter((b) => b.n <= 0).length, seco = S.men.reduce((n, m) => n + (m.side === side && !m.medic && m.st === "ok" && m.ammo <= 0 ? 1 : 0), 0);
   const L = (xs: (string | false | 0)[], nada: string) => { const v = xs.filter(Boolean) as string[]; return v.length ? v.map((t) => <p key={t}>{t}</p>) : <p>{nada}</p>; };
   return (
     <div className="grade tres">
-      <section><h3>Saúde</h3>{L([M.waiting && conta(M.waiting, "# caído à espera de socorro", "# caídos à espera de socorro"), M.onWay && conta(M.onWay, "# equipe em socorro", "# equipes em socorro"), M.walking && conta(M.walking, "# ferido voltando a pé", "# feridos voltando a pé"), M.inBed && `${M.inBed} no hospital`, M.returned && conta(M.returned, "# já voltou à tropa", "# já voltaram à tropa")], "Nenhum ferido.")}
-        <div className="acao"><button onClick={click(() => { g.abre(null); g.selectMed(); })}>{M.post ? "Mudar o posto avançado" : "Marcar posto avançado"} <kbd>5</kbd></button>{M.post && <button onClick={click(() => M.clearPost())}>Desfazer posto</button>}</div></section>
+      <section><h3>Saúde</h3>{L([M.waiting && conta(M.waiting, "# caído à espera de socorro", "# caídos à espera de socorro"), M.inBed && `${M.inBed} no hospital`, M.walking && conta(M.walking, "# ferido voltando a pé", "# feridos voltando a pé"), voltaram && conta(voltaram, "# já voltou à tropa", "# já voltaram à tropa"), `${conta(M.vivas, "# dupla de padioleiros", "# duplas de padioleiros")}${M.onWay ? `, ${M.onWay} em socorro` : ""}`], "")}<Postinhos g={g} click={click} />
+        <div className="acao"><button disabled={M.postos.L.length >= POSTOS} title={M.postos.L.length >= POSTOS ? `Limite de ${POSTOS} postos` : POSTO} onClick={click(() => { g.abre(null); g.selectMed(); })}>Abrir posto avançado <kbd>5</kbd></button></div>
+        <div className="acao"><Duplas g={g} click={click} /></div></section>
       <section><h3>Munição</h3>{L([P.alive ? `${conta(P.alive, "# carregador", "# carregadores")}${P.busy ? `, ${P.busy} em viagem` : ""}` : "Nenhum carregador", P.handing ? conta(P.handing, "# entregador de cartuchos", "# entregadores de cartuchos") : "Nenhum entregador", P.boxes.length > 0 && `${conta(P.boxes.length, "# caixa no campo", "# caixas no campo")}${vazias ? `, ${conta(vazias, "# vazia", "# vazias")}` : ""}`, seco && conta(seco, "# soldado sem cartuchos", "# soldados sem cartuchos")], "")}
         <div className="acao"><button onClick={click(() => g.recruit(1))} title="Leva cartuchos do paiol até as caixas">Mais um carregador <kbd>K</kbd></button><button onClick={click(() => g.recruit(5))} aria-label="Mais cinco carregadores">+5</button></div>
         <div className="acao"><button onClick={click(() => g.hire(1))} title="Leva cartuchos da caixa até cada homem">Mais um entregador <kbd>L</kbd></button><button onClick={click(() => g.hire(5))} aria-label="Mais cinco entregadores">+5</button></div>

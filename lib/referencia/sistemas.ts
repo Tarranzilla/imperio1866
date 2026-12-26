@@ -4,7 +4,9 @@ import { PLAYS, SOUND, TUNES } from "../sim/band.ts";
 import { BEARERS, COOKS, LIFE, POT, TRAY } from "../sim/camp.ts";
 import { CAV, RIDE } from "../sim/cavalry.ts";
 import { PIECES, due } from "../sim/homes.ts";
-import { RESERVE, TEAMS } from "../sim/medics.ts";
+import { BAIXA, LEITO } from "../sim/feridas.ts";
+import { MAX_DUPLAS, RESERVE, TEAMS } from "../sim/medics.ts";
+import { CAMAS, POSTOS, REPOUSO, TRATA } from "../sim/postos.ts";
 import { YARD } from "../sim/prison.ts";
 import { ARMS, DT, LEAD } from "../sim/sim.ts";
 import { AMMO, BAG, CAP, LOAD, RUNNERS, SLOTS } from "../sim/supply.ts";
@@ -14,7 +16,7 @@ import { TRACKS } from "../settings.ts";
 export interface Sistema { id: string; nome: string; grupo: string; texto: string[]; dados?: [string, string][]; tabela?: { cab: string[]; lin: string[][] }; arquivos: string[]; teste?: string }
 const f = (v: number, d = 0) => v.toLocaleString("pt-BR", { maximumFractionDigits: d }), pc = (v: number) => `${f(v * 100)}%`, h = (v: number) => `${f(1 / v, 1)} h`;
 const acerta = (p0: number, fall: number, d: number, alc: number) => (d > alc ? "fora do alcance" : pc(p0 * Math.exp(-d / fall)));
-const LONGE = [25, 50, 100, 200];
+const LONGE = [25, 50, 100, 200], de = ([a, b]: readonly [number, number]) => `${a} a ${b} s`;
 
 export const SISTEMAS: Sistema[] = [
   { id: "simulacao", nome: "A simulação", grupo: "Base", arquivos: ["lib/sim/sim.ts", "lib/sim/terrain.ts"], teste: "npm run sim -- 20",
@@ -26,9 +28,9 @@ export const SISTEMAS: Sistema[] = [
   { id: "tiro", nome: "Tiro e abrigo", grupo: "Combate", arquivos: ["lib/sim/sim.ts"], teste: "node scripts/trench-test.mts",
     texto: ["A chance de acertar cai com a distância e depende do quanto do alvo está à vista, da pontaria do soldado, do medo, do cansaço, da luz e de o alvo estar correndo.", "O tiro que erra continua voando. Ele bate no parapeito, num tronco, na água ou no chão, e atinge quem estiver de fato no caminho.", "O fuzil raiado do Brasil alcança mais longe. O mosquete liso do Paraguai é pior de longe e melhor de perto, e a tropa paraguaia é mais forte na baioneta.", "A tabela traz a chance de partida de um único tiro, antes de todos os outros fatores."],
     tabela: { cab: ["Arma", "Alcance", "Recarga", ...LONGE.map((d) => `Acerto a ${d} m`)], lin: [["Fuzil raiado (Brasil)", ARMS[0]] as const, ["Mosquete liso (Paraguai)", ARMS[1]] as const, ["Clavina (cavalaria)", CAV] as const].map(([k, a]) => [k, `${a.range} m`, `${f(a.reload, 1)} s`, ...LONGE.map((d) => acerta(a.p0, a.fall, d, a.range))]) } },
-  { id: "feridas", nome: "Ferimentos", grupo: "Combate", arquivos: ["lib/sim/sim.ts"], teste: "node scripts/rules-test.mts",
-    texto: ["Um tiro na cabeça derruba sempre; no tronco, quase sempre. Braço ou perna pedem mais tiros. Ninguém aguenta mais de quatro.", "Quem cai pode morrer na hora ou ficar ferido. Parte dos feridos rasteja de barriga para baixo rumo ao hospital, e esses resistem mais tempo. Sem socorro, o ferido morre.", "O canhão arranca partes do corpo. Quem sobrevive perde no máximo um membro."],
-    dados: [["Ferido parado resiste", "85 a 160 s"], ["Ferido que rasteja resiste", "240 a 420 s"]] },
+  { id: "feridas", nome: "Ferimentos", grupo: "Combate", arquivos: ["lib/sim/feridas.ts", "lib/sim/sim.ts"], teste: "node scripts/rules-test.mts",
+    texto: ["Um tiro na cabeça derruba sempre; no tronco, quase sempre. Braço ou perna pedem mais tiros. Ninguém aguenta mais de quatro.", "Quem cai pode morrer na hora ou ficar ferido. Sem socorro, o ferido morre.", "Todo ferimento tem uma arma, um lugar e uma gravidade. A bala no braço costuma ser leve; na perna, leve ou grave. No peito é sempre grave ou pior, e na barriga quase sempre é muito grave. O corte de baioneta tende a ser menos sério que a bala; o estilhaço, mais. A queimadura que derruba nunca é leve. Quem leva outro golpe depois de cair piora um grau.", "O canhão arranca partes do corpo. Quem sobrevive perde no máximo um membro, e isso é sempre muito grave."],
+    tabela: { cab: ["Gravidade", "Ainda se move?", "Resiste sem socorro"], lin: [["Leve", "Sim: rasteja ou vai de pé", "300 a 480 s"], ["Grave", "Às vezes", "240 a 420 s se ainda se move, 130 a 200 s se não"], ["Muito grave", "Quase nunca", "85 a 150 s"]] } },
   { id: "moral", nome: "Moral", grupo: "Combate", arquivos: ["lib/sim/sim.ts"], teste: "node scripts/command-test.mts",
     texto: ["A moral desce com baixas, fogo, cerco, falta de capitão, fome e sono. Sobe na trincheira, em carga e com música. O painel do jogo mostra os mesmos pesos que movem cada soldado.", "Quem perde a coragem larga a linha e foge. Longe do perigo, ou perto de um capitão que chama, volta a lutar. Cercado e sem ajuda, pode se render; o paraguaio se rende menos.", "À noite, um vulto pode virar alarme falso, e quem foge exagera o que viu. O boato abala um pouco quem ouve, até um oficial ou um homem corajoso desmentir."],
     dados: [["Moral de partida, Brasil", String(ARMS[0].mor)], ["Moral de partida, Paraguai", String(ARMS[1].mor)], ["Foge abaixo de", "13"], ["Volta a lutar acima de", "42"]] },
@@ -40,9 +42,10 @@ export const SISTEMAS: Sistema[] = [
     dados: [["Tipos de peça", String(PIECES.length)], ["Primeira peça", `depois de ${due(0)} s de calma`], ["Quinta peça", `depois de ${f(due(4))} s`]] },
   { id: "vegetacao", nome: "Fogo e vegetação", grupo: "Terreno", arquivos: ["lib/sim/wild.ts", "lib/render/firelight.ts"], teste: "node scripts/artillery-test.mts",
     texto: ["Granadas quebram árvores e às vezes acendem o capim. O fogo corre pelo mato com o vento, salta de copa em copa e queima quem alcança. Soldados fogem do calor.", "À noite, cada foco ilumina o campo em volta. Troncos caídos servem de abrigo."] },
-  { id: "saude", nome: "Corpo de Saúde", grupo: "Apoio", arquivos: ["lib/sim/medics.ts"], teste: "node scripts/medic-test.mts",
-    texto: ["Duplas de padioleiros escolhem o ferido que ainda dá tempo de salvar e o levam ao hospital. Lá ele se recupera e volta à companhia, com faixas.", "Os médicos podem ser atingidos. Antes de sair, a dupla mede o perigo: quantos inimigos enxergam o lugar e a que distância. Com perigo demais, não vai. Surpreendida no caminho, se abriga e espera ou desiste."],
-    dados: [["Duplas por lado", String(TEAMS)], ["Reservas por lado", String(RESERVE)], ["Tempo no leito", "40 a 80 s"]] },
+  { id: "saude", nome: "Corpo de Saúde", grupo: "Apoio", arquivos: ["lib/sim/medics.ts", "lib/sim/postos.ts", "lib/sim/feridas.ts"], teste: "node scripts/medic-test.mts",
+    texto: ["Duplas de padioleiros escolhem o ferido que ainda dá tempo de salvar, primeiro os que correm mais risco, e o levam ao posto avançado ou ao hospital. Curado, ele volta à companhia, com faixas. O jogador pode criar mais duplas.", `Um posto avançado fica atrás da linha, longe do hospital. Dois enfermeiros levam o toldo e as esteiras até o lugar marcado e o montam. Ali tratam os feridos leves e graves, que repousam e voltam à luta sem passar pelo hospital. O muito grave é só estancado e espera a padiola: só o hospital o salva, e cerca de ${pc(BAIXA)} dos salvos não voltam a combater.`, "O posto pode mudar de lugar ou ser fechado: primeiro acaba de tratar quem está lá. Dois ou três estouros perto, em pouco tempo, o derrubam, o fogo no capim o queima, e o inimigo pode tomá-lo se não houver quem o defenda.", "Os exércitos do tempo tinham hospitais de sangue, postos atrás da linha onde o comando mandava, e os casos mais sérios seguiam para hospitais mais afastados. A bandeira amarela marcava os hospitais.", "Os padioleiros podem ser atingidos. Antes de sair, a dupla mede o perigo: quantos inimigos enxergam o lugar e a que distância. Com perigo demais, não vai. Surpreendida no caminho, se abriga e espera ou desiste."],
+    dados: [["Duplas por lado", `${TEAMS} no começo, até ${MAX_DUPLAS}`], ["Reservas por lado", String(RESERVE)], ["Postos avançados por lado", `até ${POSTOS}`], ["Esteiras por posto", String(CAMAS)]],
+    tabela: { cab: ["Gravidade", "Cuidados no posto", "Repouso no posto", "Leito no hospital"], lin: ["Leve", "Grave", "Muito grave"].map((n, i) => [n, `cerca de ${TRATA[i + 1]} s`, i < 2 ? de(REPOUSO[i + 1]) : "nenhum: segue para o hospital", de(LEITO[i + 1])]) } },
   { id: "municao", nome: "Munição", grupo: "Apoio", arquivos: ["lib/sim/supply.ts"], teste: "node scripts/supply-test.mts",
     texto: ["Sem cartucho, só resta a baioneta. Carregadores levam caixotes do paiol até as caixas de munição que você põe no campo. Entregadores levam dali até a mão de cada soldado.", "Quem fica sem munição também vai buscar, mas no máximo um quarto da companhia por vez."],
     dados: [["Patrona do soldado", `${AMMO} cartuchos`], ["Carga de um carregador", f(LOAD)], ["Bolsa de um entregador", f(BAG)], ["Capacidade da caixa", f(CAP)], ["Carregadores por lado, no máximo", String(SLOTS)], ["Entregadores por lado, no máximo", String(RUNNERS)]] },

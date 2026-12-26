@@ -9,8 +9,8 @@ import { caido, formaDe, VOLTA } from "../lib/sim/retirada.ts";
 import { HOSPITAL } from "../lib/sim/terrain.ts";
 import type { Soldier } from "../lib/sim/types.ts";
 import { selo } from "./batalha.mts";
-/** Batalha inteira em cada semente: [desligada, como o jogo antes da retirada (f9d3ee5) mais o socorro longe do fogo; ligada: o protótipo com leito 2 mais as duas regras do fogo]. Mudou outra regra da simulação? Estes números mudam, e é preciso anotar os novos. */
-const SELOS: Record<number, [number, number]> = { 100: [878400472, 1174473160], 101: [-1317394540, -1143202334], 102: [-1686971246, 1984218628], 103: [974570980, 218051208], 104: [1872413045, 588395752], 105: [-158365671, -679972803], 115: [-691206823, 1422805276], 117: [-1410927946, 1884348596], 119: [2092349052, -497185504] };
+/** Batalha inteira em cada semente: [desligada, como o jogo antes da retirada (f9d3ee5) mais o socorro longe do fogo; ligada: o protótipo com leito 2 mais as duas regras do fogo]. Mudou outra regra da simulação? Estes números mudam, e é preciso anotar os novos. Os de agora são de 25/12/2026, com os ferimentos por gravidade e os postos avançados. */
+const SELOS: Record<number, [number, number]> = { 100: [-711294765, -697246945], 101: [-135528722, -458038230], 102: [828841891, 549541614], 103: [1219389568, -976765549], 104: [1053840986, -982054736], 105: [-1353265349, -292954548], 115: [-1502872418, 1415613223], 117: [897035062, 1579052789], 119: [1852144023, 543056524] };
 type Volta = { t: number; d: number; fim: string; entregou: boolean; /** No fim: metros até o centro da companhia, homens que ela ainda tem, e se marcha. */ df: number; cia: number; marcha: boolean };
 const pc = (L: number[], q: number) => { const l = [...L].sort((a, b) => a - b); return l.length ? +l[Math.floor((l.length - 1) * q)].toFixed(2) : NaN; };
 

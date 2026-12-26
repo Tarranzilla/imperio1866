@@ -2,6 +2,8 @@ import type { Mapa, Trench } from "./terrain.ts";
 import type { Gun } from "./artillery.ts";
 import type { Item } from "./homes.ts";
 import type { Canto, Faz, Trem } from "./canto.ts";
+import type { Arma, Gravidade, Trato } from "./feridas.ts";
+import type { Posto } from "./postos.ts";
 export type Side = 0 | 1; // 0 = Império do Brasil, 1 = Paraguai
 export type State = "ok" | "rout" | "down" | "evac" | "dead" | "sur" | "gone";
 export type Act = "idle" | "aim" | "load" | "dig" | "melee" | "drag" | "treat" | "cower" | "carry" | "bag" | "finish" | "rest" | "take" | "haul" | "ram" | "lay" | "sleep" | "eat" | "cook" | "sit" | "build" | "hold" | "insert" | "vent" | "prick" | "cradle" | "push" | "ears" | "cord" | "bear" | "signal" | "staff" | "lid" | "ampara";
@@ -30,8 +32,9 @@ export interface Soldier {
   low: boolean; // anda curvado, abaixo do parapeito
   fin: Soldier | null; // ferido inimigo a seus pés
   hits: number;
-  scar: number; hurt: number; tours: number; name: number; // faixas que traz (mesmos bits de `gib`), onde foi atingido agora, altas do hospital e quem ele é
+  scar: number; hurt: number; tours: number; name: number; // faixas que traz (os bits de `gib`, mais 32 no peito e 64 na barriga), onde foi atingido agora, altas do hospital e quem ele é
   up: boolean; horse: Horse | null; gun: Gun | null; // a cavalo; sua montaria; canhão em que serve
+  grav: Gravidade; causa: Arma; onde: number; trat: Trato; posto: Posto | null; // ferimento que o derrubou: gravidade, arma, lugar (bit de `hurt`; 0, o corpo todo), se já foi tratado, e o posto onde está ou para onde vai
   gib: number; // partes perdidas: 1 cabeça, 2 e 4 braços, 8 e 16 pernas
   burn: number; char: number; // queimadura de 0 a 1 (em 1 morre); quanto o corpo já virou carvão
   ammo: number; box: Box | null; // cartuchos na patrona; caixa aonde vai se abastecer
@@ -46,7 +49,7 @@ export interface Soldier {
 }
 /** Cavalo: montado, preso enquanto a tropa combate a pé, solto, morto ou fora do campo. */
 export interface Horse { id: number; x: number; z: number; px: number; pz: number; face: number; pface: number; v: number; st: "up" | "tied" | "loose" | "dead" | "gone"; by: Soldier | null; hp: number; seed: number; gx: number; gz: number; t: number; hitT: number }
-export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Mapa | null; t: number; still: boolean; fx: number; fz: number; /** Segundos separados, em serviço. */ longe?: number }
+export interface Team { id: number; a: Soldier; b: Soldier; st: "wait" | "go" | "load" | "carry" | "hide"; hideT: number; look: number; risk: number; nerve: number; w: Soldier | null; flow: Mapa | null; t: number; still: boolean; fx: number; fz: number; /** Segundos separados, em serviço. */ longe?: number; /** Até quando fogem do inimigo que chegou. */ foge?: number }
 /** Caixa de munição (ou o paiol da base, que nunca esvazia). */
 export interface Box { id: number; side: Side; x: number; z: number; face: number; n: number; trench: Trench | null; flow: Mapa; was: number; cap?: number; lot?: number }
 /** Caixa de granadas de um canhão. `chao`: assentada; `leva`: carregada por dois serventes; `sem`: perdida, à espera de outra. */

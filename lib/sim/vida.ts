@@ -50,7 +50,7 @@ export class Vida {
   treina(s: Soldier, v: number, m: Soldier) { this.aprende(s, v / Math.max(0.1, 1 - this.M.gente.de(s).xp), m); }
 
   /** O diário avisa: alguns fatos ensinam, outros fazem nome. */
-  fato(s: Soldier, k: Caso, o?: Quem | null) { if (!this.on || s.medic) return; if (k === "voltou") { this.aprende(s, 0.12); this.soma(s, "vidas"); } else if (k === "socorreu") { const L = this.M.gente.de(s).salvos; if (o && !L.includes(o.name)) { L.push(o.name); this.soma(s, "salvou"); } } else if (k === "avisou") this.soma(s, "vista"); else if (k === "cortou") this.soma(s, "firme"); }
+  fato(s: Soldier, k: Caso, o?: Quem | null) { if (!this.on || s.medic) return; if (k === "voltou" || k === "sarou") { this.aprende(s, 0.12); this.soma(s, "vidas"); } else if (k === "socorreu") { const L = this.M.gente.de(s).salvos; if (o && !L.includes(o.name)) { L.push(o.name); this.soma(s, "salvou"); } } else if (k === "avisou") this.soma(s, "vista"); else if (k === "cortou") this.soma(s, "firme"); }
   /** Caiu `t`, pela mão de `by`. */
   caiu(t: Soldier, by: Soldier | null, steel: boolean) {
     if (!this.on) return; this.briga[t.id] = -1; if (by && by.side !== t.side && !by.gun && !by.gunner && !by.medic) this.soma(by, steel ? "ferro" : "mira");
@@ -71,7 +71,7 @@ export class Vida {
 /** O feito em palavras: "ele…". */
 export const PELO: Record<Feito, (n: number) => string> = {
   salvou: (n) => `socorreu ${n} companheiros`, mira: (n) => `derrubou ${n} inimigos a tiro`, ferro: (n) => `venceu ${n} inimigos corpo a corpo`,
-  vidas: (n) => `voltou ${n} vezes do hospital`, vista: (n) => `deu o alarme ${n} vezes`, firme: (n) => `desmentiu ${n} boatos`,
+  vidas: (n) => `foi ferido e voltou à tropa ${n} vezes`, vista: (n) => `deu o alarme ${n} vezes`, firme: (n) => `desmentiu ${n} boatos`,
 };
 /** Por que ficou conhecido. */
 export const famaDe = (p: Pessoa) => (p.apelido && p.por ? PELO[p.por](p.feitos[p.por] ?? 1) : "");

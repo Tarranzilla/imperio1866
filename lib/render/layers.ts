@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { HOSPITAL, type Kind, type Terrain, type Trench } from "../sim/terrain";
 import type { Sim } from "../sim/sim";
 import type { Box, Side, Soldier } from "../sim/types";
-import { CAP } from "../sim/supply";
+import { CAP } from "../sim/supply"; import { MAX_DUPLAS } from "../sim/medics";
 import { Stains } from "./tracks";
 import type { BoxPlan, TrenchPlan } from "../sim/plan";
 import type { Cargas } from "./reacoes-tipos.ts"; import { caido } from "../sim/retirada";
@@ -146,7 +146,7 @@ export class Field {
   group = new THREE.Group(); private im: THREE.InstancedMesh; private sim: Sim; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(0, 0, 0, "YXZ"); private v = new THREE.Vector3(); private s = new THREE.Vector3();
   constructor(sim: Sim, stretcher: THREE.BufferGeometry) {
     this.sim = sim; const M = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, side: THREE.DoubleSide });
-    this.im = new THREE.InstancedMesh(stretcher, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 24); this.im.frustumCulled = false; this.im.castShadow = true; this.group.add(this.im);
+    this.im = new THREE.InstancedMesh(stretcher, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 2 * MAX_DUPLAS); this.im.frustumCulled = false; this.im.castShadow = true; this.group.add(this.im);
     const mats = new THREE.InstancedMesh(new THREE.BoxGeometry(0.85, 0.06, 1.95), M(0x8f8061), 88); let n = 0;
     HOSPITAL.forEach((h, k) => {
       for (let i = 0; i < 44; i++) { const p = sim.med[k].bed(i); mats.setMatrixAt(n++, this.m.makeRotationY(Math.sin(i * 7) * 0.06).setPosition(p.x, sim.ter.at(p.x, p.z) + 0.02, p.z)); }

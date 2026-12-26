@@ -131,7 +131,7 @@ function Drill({ t, click, begin, quit }: { t: Tutorial; click: (f: () => void) 
 function End({ g, side, again, quit, see, go, on }: { g: Game; side: Side; again: () => void; quit: () => void; see: () => void; go: (s: Soldier) => void; on: (more: boolean) => void }) {
   const [H] = useState(() => historias(g.sim)), S = g.sim, win = S.winner === side, r = [S.counts(0), S.counts(1)];
   const ace = S.men.filter((m) => m.side === side).sort((a, b) => b.kills - a.kills)[0];
-  const rows: [string, (c: (typeof r)[0]) => number][] = [["Em combate", (c) => c.ok], ["Mortos", (c) => c.dead], ["Feridos no campo", (c) => c.down], ["No hospital", (c) => c.evac], ["Prisioneiros", (c) => c.sur], ["Dispersos", (c) => c.rout + c.gone]];
+  const rows: [string, (c: (typeof r)[0]) => number][] = [["Em combate", (c) => c.ok], ["Mortos", (c) => c.dead], ["Feridos no campo", (c) => c.down], ["Em tratamento", (c) => c.evac], ["Prisioneiros", (c) => c.sur], ["Feridos sem condição de combater", (c) => c.inval], ["Dispersos", (c) => c.rout + c.gone]];
   return (
     <div className="end"><section className="sheet fim" data-h={H.length > 0}>
       <h2>{win ? "Vitória" : "Derrota"} {S.winner === 0 ? "· o campo é do Império" : "· o campo é do Paraguai"}</h2>

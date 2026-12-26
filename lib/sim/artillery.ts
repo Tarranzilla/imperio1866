@@ -135,7 +135,7 @@ export class Artillery {
   recruit(g: Gun): number {
     if (g.wreck) return 0; const S = this.sim, d = DEPOT[g.side]; let n = 0;
     for (let k = CREW - this.hands(g); k > 0; k--) {
-      const s = this.pool.find((q) => q.side === g.side && !q.gun && q.st === "gone") ?? this.pool.find((q) => q.side === g.side && q.st === "dead"); if (!s) break; if (s.st === "gone" && s.gib) S.recruta(s); S.bury(s); S.retirada.limpa(s); for (const q of this.guns) if (q.vara.de === s) this.larga(q); // mutilado não volta: vem outro
+      const s = this.pool.find((q) => q.side === g.side && !q.gun && q.st === "gone") ?? this.pool.find((q) => q.side === g.side && q.st === "dead"); if (!s) break; if (s.st === "gone" && (s.gib || s.grav)) S.recruta(s); S.bury(s); S.retirada.limpa(s); for (const q of this.guns) if (q.vara.de === s) this.larga(q); // mutilado não volta: vem outro
       Object.assign(s, { st: "ok", hp: 1, hits: 0, v: 0, stab: false, lift: 0, sup: 0, fat: 0, carrier: null, helper: null, hitT: -99, spotT: -99, x: d.x + 4 + n * 0.9, z: d.z, px: d.x + 4 + n * 0.9, pz: d.z, gun: null }); if (this.seat(g, s)) n++;
     }
     return n;
@@ -340,7 +340,7 @@ export class Artillery {
       const tall = o.pose === 2 ? 0.45 : o.pose ? 1.15 : 1.7, v = d < 1.2 ? 1 : T.vis(x, z, Math.max(y, gr + 0.45), o.x, o.z, T.at(o.x, o.z), tall, true); hit.push({ o, d, p: clamp(1.05 / (1 + (d / 2.1) ** 2.3), 0, 1) * Math.min(1, v * 1.15) * (wet ? 0.6 : 1) }); // a cobertura vale antes de a cratera abrir
     });
     if (up < 1.3) { const R = r.range(1.7, 2.3) * (T.mud[T.idx(x, z)] > 0.5 ? 1.15 : 1); S.homes.blast(x, z, R + 0.6); T.crater(x, z, R, r.range(0.6, 0.95) * (wet ? 0.6 : 1)); } else if (up < 6) S.homes.blast(x, z, 0.4); // no ar, só estilhaços
-    if (!wet) S.wild.blast(x, z, S.t); T.puff(x, z, 2.2); T.puff(x - 4, z, 0.8);
+    if (up < 1.3) for (const M of S.med) M.postos.estouro(x, z, s.by); if (!wet) S.wild.blast(x, z, S.t); T.puff(x, z, 2.2); T.puff(x - 4, z, 0.8);
     S.events.push({ k: "boom", x, y, z, on: wet ? "agua" : up > 1.3 ? "ar" : "terra" });
     for (const g of this.guns) { if (hypot(g.box.x - x, g.box.z - z) < 1.7 && r.next() < 0.5) this.blow(g); this.hurt(g, hypot(g.x - x, g.z - z)); } for (const h of S.cav.horses) if (h.st === "tied" || h.st === "loose") { const d = hypot(h.x - x, h.z - z); if (d < 5 && r.next() < 0.9 - d / 6) { h.st = "dead"; h.by = null; S.cav.killed++; S.events.push({ k: "horse", x: h.x, z: h.z }); } else if (d < 25 && h.st === "tied" && r.next() < 0.5) { h.st = "loose"; h.t = 0; } }
     for (const { o, d, p } of hit) if (r.next() < p) { if (S.maim(o, s.by, clamp(1.1 - d / 5, 0, 1), { x, z }) && s.gun) s.gun.hits++; if (d < 4 && o.st !== "ok") { const k = (1 - d / 4) * 1.6, L = d || 1; o.x = clamp(o.x + ((o.x - x) / L) * k, 2, W - 2); o.z = clamp(o.z + ((o.z - z) / L) * k, 2, D - 2); } }

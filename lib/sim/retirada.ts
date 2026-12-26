@@ -8,7 +8,7 @@ import type { Soldier } from "./types.ts";
 
 /** Números que o equilíbrio pode pedir para mudar. */
 export const VOLTA = {
-  /** De cada dez que rastejariam, quantos se aguentam de pé. */ anda: 0.6, /** Destes, quantos nem vão ao chão, longe do inimigo: ferido fora da perna, e na perna. */ firme: 0.75, coxo: 0.35,
+  /** De cada dez que rastejariam, quantos se aguentam de pé, por gravidade; o primeiro serve a quem não foi avaliado. */ anda: [0.6, 0.85, 0.35, 0], /** Destes, quantos nem vão ao chão, longe do inimigo: ferido fora da perna, e na perna. */ firme: 0.75, coxo: 0.35,
   /** Metros sem inimigo para se levantar; e com inimigo a menos disto, cai. */ livre: 8, cola: 4, /** Chance de se render ao inimigo colado, sem ninguém seu por perto. */ rende: 0.35,
   passo: 1.9, perna: 0.8, amparo: 1.15, /** Segundos de sangue que restam a quem desaba. */ fraco: 45,
   /** Amizade que faz largar a linha, até que distância, quantos por companhia e por lado. */ laco: 0.7, raio: 14, teto: 1, lado: 4, /** Efetivo abaixo do qual ninguém sai. */ efetivo: 0.4,
@@ -20,7 +20,7 @@ export const vez = (s: Soldier) => s.hits + s.tours * 8;
 /** Está no chão? Vale por `st === "down"` em tudo o que se vê ou se acerta. */
 export const caido = (s: Soldier) => s.st === "down" && (!s.anda || s.pose === 2);
 /** Teria pernas para ir sozinho. */
-const aguenta = (s: Soldier) => s.crawl && !(s.gib & 24) && sorte(s.name, 47, vez(s)) < VOLTA.anda;
+const aguenta = (s: Soldier) => s.crawl && !(s.gib & 24) && sorte(s.name, 47, vez(s)) < VOLTA.anda[s.grav];
 /** O amigo o leva às costas: as pernas não servem. */
 const nasCostas = (s: Soldier) => (s.gib & 24) !== 0 || ((s.hurt & 24) !== 0 && !aguenta(s) && sorte(s.name, 51, vez(s)) < 0.6);
 export function formaDe(s: Soldier): Forma {
@@ -55,9 +55,9 @@ export class Retirada {
   private patio(s: Soldier, w: Soldier) { const h = HOSPITAL[s.side], b = (s.z - h.z) * (s.side ? -1 : 1); if (b < 0 || b > 64 || Math.abs(s.x - h.x) > 14) return false; const m = this.S.med[s.side], p = m.bed(m.free(w)); return hypot(p.x - h.x, p.z - h.z) > 13; }
   /** Rumo ao hospital pelo mapa do Corpo de Saúde e, já perto, à esteira que lhe cabe. Devolve quanto falta. */
   private rumo(s: Soldier, w = s): number {
-    const S = this.S, m = S.med[s.side], h = HOSPITAL[s.side], dh = hypot(h.x - s.x, h.z - s.z); let x: number = h.x, z: number = h.z, d = dh;
-    if (dh < 14 || this.patio(s, w)) { const p = m.bed(m.free(w)); x = p.x; z = p.z; d = hypot(x - s.x, z - s.z); }
-    else { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) { const n = m.casa.de(i); if (n >= 0) i = n; } const p = S.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); x = p.x; z = p.z; }
+    const S = this.S, m = S.med[s.side], P = m.destino(w), h = P ?? HOSPITAL[s.side], rota = P?.flow ?? m.casa, dh = hypot(h.x - s.x, h.z - s.z); let x: number = h.x, z: number = h.z, d = dh;
+    if (dh < (P ? 9 : 14) || (!P && this.patio(s, w))) { const p = m.leito(w); x = p.x; z = p.z; d = hypot(x - s.x, z - s.z); }
+    else { let i = clamp((s.z / NC) | 0, 0, ND - 1) * NW + clamp((s.x / NC) | 0, 0, NW - 1); for (let k = 0; k < 2; k++) { const n = rota.de(i); if (n >= 0) i = n; } const p = S.ter.pull((i % NW) * NC + 2, ((i / NW) | 0) * NC + 2); x = p.x; z = p.z; }
     if (S.wild.alight && S.wild.warmth(s.x, s.z) > 0) { const p = S.cool(s); x = p.x; z = p.z; } s.gx = x; s.gz = z; return d;
   }
   /** Lugar ao lado de quem guia (ou atrás, onde não cabem dois), e que lado é: 1, -1 ou 2, atrás. */
@@ -84,13 +84,13 @@ export class Retirada {
       if (n % 10 === 5) s.lado = this.escolhe(p, s.lado, s.lado === 2 ? 1 : s.lado); const [X, Z] = this.vaga(p, s.lado); if (hypot(X - s.x, Z - s.z) > 1) { s.v = v0; s.gx = X; s.gz = Z; s.pace = VOLTA.passo; S.walk(s, dt); s.pose = 1; } else this.cola(s, p, s.lado, dt);
     } else {
       if (p && !fogo) { const [X, Z] = this.vaga(s, p.lado); if (hypot(X - p.x, Z - p.z) > 0.6) return; } // espera o companheiro
-      s.v = v0; s.pace = VOLTA.passo * (p ? 0.95 : s.hurt & 24 ? VOLTA.perna : 1); const d = this.rumo(s); if (d < 0.7) { this.conta.chegaSo[s.side]++; return S.med[s.side].admit(s); } S.walk(s, dt); s.pose = 1; return;
+      s.v = v0; s.pace = VOLTA.passo * (p ? 0.95 : s.hurt & 24 ? VOLTA.perna : 1); const d = this.rumo(s); if (d < 0.7 && S.med[s.side].admit(s)) { this.conta.chegaSo[s.side]++; return; } S.walk(s, dt); s.pose = 1; return;
     }
-    const h = HOSPITAL[s.side]; if (hypot(h.x - s.x, h.z - s.z) < 12) { this.conta.chegaPar[s.side] += 2; this.limpa(s); s.anda = 1; s.ergue = 0; } // à porta do hospital, cada um para a sua esteira
+    const h = S.med[s.side].destino(s) ?? HOSPITAL[s.side]; if (hypot(h.x - s.x, h.z - s.z) < 12) { this.conta.chegaPar[s.side] += 2; this.limpa(s); s.anda = 1; s.ergue = 0; } // à porta do hospital ou do posto, cada um para a sua esteira
   }
   /** Outro ferido de pé ali perto: seguem apoiados. Guia quem tem as pernas boas ou mais sangue. */
   private junta(s: Soldier) {
-    const S = this.S, h = HOSPITAL[s.side]; if (hypot(h.x - s.x, h.z - s.z) < 25) return; let b: Soldier | null = null, bd = 9;
+    const S = this.S, h = S.med[s.side].destino(s) ?? HOSPITAL[s.side]; if (hypot(h.x - s.x, h.z - s.z) < 25) return; let b: Soldier | null = null, bd = 9;
     S.near(s.x, s.z, 9, (o, d) => { if (o !== s && o.side === s.side && o.st === "down" && o.anda === 1 && o.pose === 1 && !o.par && !o.helper && !o.carrier && o.lift < 0.05 && d < bd) { bd = d; b = o; } }); if (!b) return;
     const o = b as Soldier, f = (q: Soldier) => (q.hurt & 24 ? 0 : 1e4) + q.bleed + q.id * 1e-4, g = f(o) > f(s) ? o : s, w = g === s ? o : s; g.par = w; w.par = g; g.lado = 0; w.lado = this.escolhe(g, 0, this.sao(w)); this.conta.pares[s.side]++;
   }
@@ -119,7 +119,7 @@ export class Retirada {
       w.anda = 2; w.par = null; w.pose = 1; w.stab = true; m.workT = 0; const k = this.conta; k.amparos[m.side]++; if (nasCostas(w)) k.costas[m.side]++; S.mente.tratou(m, w);
     }
     if (m.sup > 0.7 && !fogo) { m.v = 0; m.pose = w.pose = 2; m.ergue = S.t + 1.5; if ((m.workT += dt) > 40) return this.larga(m, "fogo"); return true; } if (S.t < m.ergue && m.workT && !fogo) { m.v = 0; m.pose = 1; return true; } w.pose = 1;
-    const h = this.rumo(m, w); if (h < 0.9) { this.conta.chegaAmigo[m.side]++; S.med[m.side].admit(w); m.act = "idle"; m.lado = 0; S.mente.gente.aproxima(m, w, 0.2); return true; }
+    const h = this.rumo(m, w); if (h < 0.9 && S.med[m.side].admit(w)) { this.conta.chegaAmigo[m.side]++; m.act = "idle"; m.lado = 0; S.mente.gente.aproxima(m, w, 0.2); return true; }
     const nas = nasCostas(w), D0 = Math.round(S.t * 20) + m.id; m.pace = VOLTA.amparo * (nas ? 0.95 : 1); S.walk(m, dt); m.act = "ampara"; if (nas) this.cola(w, m, 3, dt); else { if (D0 % 10 === 0) m.lado = this.escolhe(m, m.lado, m.lado === 2 ? this.sao(w) : m.lado); this.cola(w, m, m.lado || 1, dt); } return true;
   }
 }

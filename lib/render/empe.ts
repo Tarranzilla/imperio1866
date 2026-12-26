@@ -104,7 +104,7 @@ export class EmPe implements DePe {
     const i = s.id, m = this.m; this.passa[i] = undefined; this.atirou[i] = 0;
     if (g.caiu) { const v = m.onde(i)?.v ?? 0; this.chao.pede({ s, jeito: g.k === "estilhaco" || g.k === "projetil" ? "joga" : v > 2.5 ? "tropeca" : "desaba", dx: g.dx, dz: g.dz, f: g.f, d: g.d, ferido: true }); return; }
     if (!this.vivo(s) || s.pose === 2 || m.dist(i) > 120 || m.visto(i) < 0.2) return; const luta = s.act === "melee" || !!s.foe, dur = 2.2; if (!this.cabe(i, "golpe", dur)) return;
-    const e = this.est(i), M = this.molas, T = this.T, [ux, uz] = this.vista(i, g.dx, g.dz, s.face), r = (k: number) => sorte(i, Math.round(m.S.t * 20), k), amp = (0.8 + 0.45 * r(1)) * (luta ? 0.7 : 1), novo = s.hurt & ~this.dor[i] || s.hurt, zona = novo & 1 ? 1 : novo & 6 ? novo & 6 : novo & 24, lado = zona === 2 || zona === 8 ? -1 : zona === 4 || zona === 16 ? 1 : r(2) < 0.5 ? -1 : 1, k = 1 + 0.6 * g.f;
+    const e = this.est(i), M = this.molas, T = this.T, [ux, uz] = this.vista(i, g.dx, g.dz, s.face), r = (k: number) => sorte(i, Math.round(m.S.t * 20), k), amp = (0.8 + 0.45 * r(1)) * (luta ? 0.7 : 1), novo = s.hurt & ~this.dor[i] || s.hurt, zona = novo & 1 ? 1 : novo & 6 ? novo & 6 : novo & 24 ? novo & 24 : novo & 96, lado = zona === 2 || zona === 8 ? -1 : zona === 4 || zona === 16 ? 1 : r(2) < 0.5 ? -1 : 1, k = 1 + 0.6 * g.f;
     // a pancada: pequena, para longe do golpe, e o lado ferido gira com ela
     M.impulso(i, 3, (5 * RAD * amp * k * uz) / PICO[3]); M.impulso(i, 4, (5 * RAD * amp * k * ux) / PICO[4]); M.impulso(i, 5, (-lado * 9 * RAD * amp * (Math.abs(uz) > 0.3 ? Math.sign(uz) : 1)) / PICO[5]);
     // depois é ele que se contrai: dobra-se, baixa a cabeça e deixa cair o ombro ferido
@@ -114,7 +114,7 @@ export class EmPe implements DePe {
   }
   /** Lugar para a mão `k`: o lado da ferida que ela alcança por fora, sem o antebraço entrar no corpo. */
   private ferida(k: 0 | 1, zona: number, o: V3) {
-    const d = k ? 1 : -1, Q = this.Q, M = this.B, g = this.sai.gi, baixo = (zona & 24) !== 0, sua = zona === (k ? 16 : 8); let x = 0.115 * d, y = 0.15, z = 0.195; if (zona === (k ? 2 : 4)) { x = 0.07 * d; y = 0.3; z = 0.215; } else if (zona & 6) y = 0.21; // no outro braço, aperta o peito; no próprio, só o encosta no corpo
+    const d = k ? 1 : -1, Q = this.Q, M = this.B, g = this.sai.gi, baixo = (zona & 24) !== 0, sua = zona === (k ? 16 : 8); let x = 0.115 * d, y = 0.15, z = 0.195; if (zona === (k ? 2 : 4)) { x = 0.07 * d; y = 0.3; z = 0.215; } else if (zona & 6) y = 0.21; /* no outro braço, aperta o peito; no próprio, só o encosta no corpo */ else if (zona & 32) { x = 0.08 * d; y = 0.35; z = 0.2; } else if (zona & 64) { x = 0.07 * d; y = 0.11; } // no peito ou na barriga, sem passar do meio do corpo
     if (baixo) { o[0] = g + (sua ? 0.17 : 0.13) * d; o[1] = Q[0] - (sua ? 0.06 : 0.01); o[2] = Q[1] + 0.2; } else { o[0] = g + M[0] * x + M[3] * y + M[6] * z; o[1] = Q[0] + M[1] * x + M[4] * y + M[7] * z; o[2] = Q[1] + M[2] * x + M[5] * y + M[8] * z; }
   }
   private naFerida(h: Mao) { const t = this.T - h.t; return t <= 0 || !h.vai ? 0 : t < h.vai + h.fica ? mj(t / h.vai) : 1 - mj((t - h.vai - h.fica) / h.volta); }

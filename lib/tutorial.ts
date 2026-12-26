@@ -2,6 +2,7 @@
 import type { Game } from "./render/game";
 import { CREW } from "./sim/artillery";
 import { TUNES } from "./sim/band";
+import type { Arma, Gravidade } from "./sim/feridas";
 import type { Sim } from "./sim/sim";
 import { D } from "./sim/terrain";
 import type { Company } from "./sim/types";
@@ -28,6 +29,14 @@ const place = (g: Game, n: number, d: number, loose = false) => { const c = pick
 const tune = (g: Game) => Object.keys(TUNES).indexOf(g.sim.band.tune);
 /** Nove homens perdem a cabeça e correm. */
 const panic = (c: Company) => c.men.filter((s) => s.st === "ok" && s.rank !== 1).slice(0, 9).forEach((s) => { s.st = "rout"; s.mor = -20; s.act = "idle"; s.pose = 0; });
+
+/** Os caídos da lição de feridos: gravidade, arma, lugar, se rasteja e segundos de sangue. */
+const CAIDOS: readonly (readonly [Gravidade, Arma, number, boolean, number])[] = [[1, 0, 2, true, 480], [2, 0, 8, true, 420], [1, 1, 4, true, 480], [2, 2, 16, false, 260], [3, 0, 64, false, 220], [1, 0, 16, true, 480]];
+
+/** Seis homens caem, um de cada jeito, só quando já há posto que os receba. */
+function fere(g: Game, m: Mem) { const c = pick(g), S = g.sim;
+  c.men.filter((s) => s.st === "ok" && s.rank === 0).slice(0, CAIDOS.length).forEach((s, i) => { m[`f${s.id}`] = 1; const [grav, causa, onde, crawl, bleed] = CAIDOS[i]; Object.assign(s, { st: "down", hp: 0.1, hurt: onde, onde, grav, causa, trat: 0, posto: null, gib: 0, pose: 2, act: "idle", v: 0, crawl, bleed, stab: false, hitT: S.t, foe: null, target: null, off: null }); });
+}
 
 export const LESSONS: Lesson[] = [
   { name: "Olhar o campo", text: ["A câmera é sua: ande com [W] [A] [S] [D] ou as setas, gire com [Q] e [E] e aproxime com a roda do mouse. O botão do meio inclina: arraste para cima até ver o céu.", "Clicar na carta, no canto de baixo, leva você direto ao ponto."],
@@ -65,9 +74,9 @@ export const LESSONS: Lesson[] = [
   { name: "Moral", text: ["A barra da tropa mostra a moral, e em Detalhes está o que pesa nela: baixas, fogo, cerco, falta de capitão. [Tab] abre o quadro do exército, com todas as companhias. Abaixo de certo ponto, os homens fogem.", "Esta companhia acaba de perder a cabeça. Escolha-a e aperte [Y]: o capitão fica de pé e chama quem foge por perto. Se o capitão cai, um sargento assume em 20 s."],
     start: (g, m) => { const c = pick(g); m.c = c.id; g.sim.cos.forEach((q) => { q.rallyN = 0; q.rallyT = -99; }); panic(c); g.sel.clear(); g.look(c.cx, c.cz); },
     goals: [{ t: "Reagrupe com Y", ok: (g, m) => { if (mine(g).some((c) => c.rallyT > g.sim.t)) return true; const c = g.sim.cos[m.c]; if (c.active && !c.routing && c.men.every((s) => s.st !== "rout" && !s.away)) panic(c); return false; } }, { t: "Espere os fugitivos voltarem", ok: (g) => mine(g).some((c) => c.rallyT > 0) && g.sim.cos.every((c) => c.side === 1 || c.routing === 0) }] },
-  { name: "Feridos", padiola: true, text: ["Padioleiros buscam os caídos sozinhos e levam ao hospital. Quem se recupera volta à companhia, com faixas. Alguns feridos rastejam para a retaguarda por conta própria.", "[5] escolhe o Corpo de Saúde. Com ele escolhido, o botão direito marca um posto avançado: as equipes esperam ali, mais perto da luta."],
-    start: (g) => { const c = pick(g), S = g.sim; c.men.filter((s) => s.st === "ok" && s.rank === 0).slice(0, 4).forEach((s, i) => { Object.assign(s, { st: "down", hp: 0.1, hurt: 8, pose: 2, act: "idle", v: 0, crawl: i === 0, bleed: 400, stab: false, hitT: S.t, foe: null, target: null }); }); S.med[0].clearPost(); g.look(c.cx, c.cz); },
-    goals: [{ t: "Escolha o Corpo de Saúde", ok: (g) => g.medSel }, { t: "Marque um posto avançado", ok: (g) => !!g.sim.med[0].post }, { t: "Espere um ferido chegar ao hospital", ok: (g, m) => { const n = g.sim.med[0].inBed; m.max = Math.max(m.max ?? 0, n); return m.max > 0; } }] },
+  { name: "Feridos", padiola: true, text: ["Nem todo ferimento é igual. O leve ainda se arrasta sozinho; o grave perde mais sangue; o muito grave morre em pouco tempo sem ajuda. Quando o posto da lição estiver de pé, seis homens cairão: clique num deles para ver onde foi atingido.", "Os padioleiros buscam os feridos sozinhos. [5] escolhe o Corpo de Saúde, e o botão direito no campo marca um posto avançado: dois enfermeiros vão até lá e o montam. Ele trata os leves e os graves, que voltam logo à companhia; os muito graves são estancados e seguem para o hospital.", "Cabem três postos, e cada um pode mudar de lugar. [;] cria mais uma dupla de padioleiros."],
+    start: (g, m) => { const c = pick(g), S = g.sim, P = S.med[0].postos; for (const p of [...P.L]) P.fecha(p); m.p = Math.max(-1, ...P.L.map((p) => p.id)); g.look(c.cx, c.cz); },
+    goals: [{ t: "Escolha o Corpo de Saúde", ok: (g) => g.medSel }, { t: "Marque um posto avançado", ok: (g, m) => g.sim.med[0].postos.L.some((p) => p.id > m.p || (p.muda !== null)) }, { t: "Espere os enfermeiros montarem o posto", ok: (g, m) => { const P = g.sim.med[0].postos; if (!P.L.some((p) => p.st === "pronto")) return false; if (!m.caiu) { m.caiu = 1; fere(g, m); } return true; } }, { t: "Espere um ferido ser tratado no posto ou chegar ao hospital", ok: (g, m) => g.sim.men.some((s) => !!m[`f${s.id}`] && (s.st === "ok" || (s.st === "evac" && (!s.posto || s.trat === 2)))) }] },
   { name: "Canhões", text: ["[O] escolhe os seus canhões. Botão direito marca o alvo; [X] deixa atirar à vontade, [C] cessa e [Z] move. De longe vai granada; de perto, metralha.", "Faltam serventes num deles: [I] manda vir gente da retaguarda. Canhão sem guarnição fica abandonado, e os do inimigo podem ser tomados: clique num canhão inimigo vazio e mande a companhia mais próxima.", "[V] marca uma área: clique no centro ou arraste para dar o tamanho. O canhão só atira ali dentro, mesmo sem ver ninguém."],
     start: (g, m) => { const A = g.sim.art, q = g.ownGuns[0]; if (!q) return; for (const s of q.crew.slice(0, 2)) { s.gun = null; s.st = "gone"; } m.f = g.ownGuns.reduce((a, k) => a + k.fired, 0); for (const k of g.ownGuns) A.cease(k); enemy(g.sim, 0, 30, q.x, q.z - 130); g.look(q.x, q.z - 40); },
     goals: [{ t: "Escolha os canhões", ok: (g) => g.gunSel.size > 0 }, { t: "Recrute os serventes que faltam", ok: (g) => g.ownGuns.every((q) => g.sim.art.hands(q) >= CREW) }, { t: "Marque uma área de tiro com V", ok: (g) => g.ownGuns.some((q) => q.zone) }, { t: "Atire três vezes", ok: (g, m) => g.ownGuns.reduce((a, k) => a + k.fired, 0) >= m.f + 3 }] },

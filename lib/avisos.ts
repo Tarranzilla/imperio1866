@@ -4,7 +4,7 @@ import type { Game } from "./render/game";
 import type { Company } from "./sim/types";
 
 /** Notícias que mudam uma decisão. As outras (obra pronta, fogueira, quem ocupou a vala) ficam só no diário. */
-const GRAVE = /^Cai |^Caiu |^Morre |^Alarme n|^Corneta|^Toque de carga|^Fogo cruzado|^Reforço|foguete|foram destruídos|destruíd[oa]|debandou|tomam|toma um canhão|encrava|roda quebrada|explodiu|faltam homens|precisos três|vacila|disputa a trincheira|luta dentro|contato na marcha|desfeit[ao]|não pode|cansou de esperar|desarmada| recua$/;
+const GRAVE = /^Cai |^Caiu |^Morre |^Alarme n|^Corneta|^Toque de carga|^Fogo cruzado|^Reforço|foguete|foram destruídos|destruíd[oa]|debandou|tomam|toma um canhão|tomou o posto|posto avançado pegou fogo|passa pelo posto avançado|encrava|roda quebrada|explodiu|faltam homens|precisos três|vacila|disputa a trincheira|luta dentro|contato na marcha|desfeit[ao]|não pode|cansou de esperar|desarmada| recua$/;
 export const importa = (texto: string) => GRAVE.test(texto);
 
 export interface Aviso { id: string; texto: string; rotulo: string; x: number; z: number; faz: (g: Game) => void }
