@@ -4,7 +4,7 @@
 //   node scripts/reacoes-geral-test.mts --vazios   mais: com as reações ligadas, batalha idêntica à de hoje (só enquanto os módulos não fazem nada)
 //   ... --rapido                                    sem as batalhas
 import { readFileSync } from "node:fs"; import { fileURLToPath } from "node:url";
-import { CASOS, RAIZ, SOMAS, Soma, abre, aparte, campo, luta, matrizes, seca, type Gravada, type Somas } from "./apoio/desenho.mjs";
+import { CASOS, RAIZ, SOMAS, Soma, abre, aparte, campo, luta, matrizes, seca, vitrine, type Gravada, type Somas } from "./apoio/desenho.mjs";
 import type { Cargas, DePe, Lugar, Meios, NoChao, Padiola, Soma as Abalo } from "../lib/render/reacoes-tipos.ts"; import type { Queda } from "../lib/render/chao.ts"; import type { Rag } from "../lib/render/ragdoll.ts"; import type { Soldiers } from "../lib/render/soldiers.ts"; import type { Soldier, Team } from "../lib/sim/types.ts";
 let bad = 0; const ok = (n: string, v: boolean, x: unknown = "") => { console.log(v ? "ok   " : "FALHA", n, x); if (!v) bad++; };
 const vazios = process.argv.includes("--vazios"), rapido = process.argv.includes("--rapido"), hoje: Somas = JSON.parse(readFileSync(SOMAS, "utf8")), eu = fileURLToPath(new URL("./apoio/desenho.mjs", import.meta.url));
@@ -22,7 +22,8 @@ if (!rapido) {
   }
   { const c = iguais(v0, hoje.vitrine); ok("G8 vitrine sem câmera e sem eventos, desligado", c.ok, c.x); }
   { // Ligado, de pé e de joelhos nada muda. Ferido, rastejando, carregado e quem trata têm outro corpo de propósito, medido em `apoio-test`, `carga-test` e aqui embaixo; deitado, morto e quem puxa só diferem aqui pelo que ficou da ação anterior, e comparam-se sozinhos mais adiante.
-    const chao = /(deitado|ferido|rasteja|trata|puxa|carregado|morto)$/, so = (v: Record<string, string>) => Object.fromEntries(Object.entries(v).filter(([k]) => !chao.test(k))), c = iguais(so(v1), so(hoje.vitrine)); ok("G8 vitrine sem câmera e sem eventos, ligado: de pé e de joelhos, igual", c.ok && Object.keys(so(v1)).length === 56, c.x);
+    const corre = Object.keys(hoje.vitrine).filter((k) => k.endsWith(" corre")), chao = /(corre|deitado|ferido|rasteja|trata|puxa|carregado|morto)$/, so = (v: Record<string, string>) => Object.fromEntries(Object.entries(v).filter(([k]) => !chao.test(k))), c = iguais(so(v1), so(hoje.vitrine)); ok("G8 vitrine sem câmera e sem eventos, ligado: de pé e de joelhos, igual", c.ok && Object.keys(so(v1)).length === 56 - corre.length, c.x);
+    const V = await abre(), [p, l] = [await vitrine(V, 3), await vitrine(V, 4)] as Record<string, string>[], mal = corre.filter((k) => p[k] !== l[k]); ok("G8 quem corre, já de pé: igual", corre.length === 8 && !mal.length, mal.length || corre.length); // na vitrine ele vem de deitado, e se levanta por etapas
     ok("G8 ligado: as mesmas ações estão lá", Object.keys(v1).length === Object.keys(hoje.vitrine).length, Object.keys(v1).length);
   }
   console.log(`      batalhas em ${((performance.now() - t0) / 1000).toFixed(0)} s`);

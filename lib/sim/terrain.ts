@@ -16,7 +16,7 @@ export const NC = 4, NW = W / NC, ND = D / NC; // malha de navegação
 
 export type PropType = "tree" | "palm" | "bush" | "reed" | "mound" | "log" | "tent" | "wagon" | "crate";
 export interface Prop { t: PropType; x: number; z: number; s: number; r: number }
-export interface Station { x: number; z: number; p: number; cells: { i: number; d: number }[] }
+export interface Station { x: number; z: number; p: number; cells: { i: number; d: number }[]; /** Sem parapeito para a frente, ou para trás na de dois lados: ver parede.ts. */ rota?: boolean; rotaT?: boolean; /** A granada caiu só no parapeito: a vaga segue cavada, mas falta esta parte de pá para refazê-lo. */ pede?: number }
 /** Tipo de obra: 0 vala, 1 barricada de gabiões, 2 estacas, 3 ponte. As duas primeiras abrigam tropa. */
 export type Kind = 0 | 1 | 2 | 3;
 export const WORKS = ["Trincheira", "Barricada", "Estacas", "Ponte"] as const;
@@ -31,7 +31,7 @@ export const FILA = 0.75;
 export const faixa = (t: Trench) => (t.kind > 1 || t.dois ? 0 : LANE);
 /** Segundos de um homem em cada vaga: duas barreiras pedem mais terra. */
 export const trabalho = (t: Trench) => LABOR[t.kind] * (t.dois ? 1.6 : 1);
-export interface Trench { /** Barreira dos dois lados: guarda a frente e as costas. */ dois?: boolean; raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Comprimento, rumo de a até b e frente: não mudam depois de traçada. */ L: number; ux: number; uz: number; fx: number; fz: number; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
+export interface Trench { /** Já esteve pronta: o que falta é conserto. */ feita?: boolean; /** Quantas granadas já caíram nela ou rente a ela. */ golpes?: number; /** Barreira dos dois lados: guarda a frente e as costas. */ dois?: boolean; raze: boolean; kind: Kind; id: number; side: number; face: number; st: Station[]; up: number; want: boolean; off: number; lip: number[]; a: { x: number; z: number }; b: { x: number; z: number }; /** Comprimento, rumo de a até b e frente: não mudam depois de traçada. */ L: number; ux: number; uz: number; fx: number; fz: number; /** Terra do dormitório: fora das vagas, para uma granada na vala não o encher. */ sala?: Station } // up: sacos de areia, 0 a 1
 
 const medidas = (a: { x: number; z: number }, b: { x: number; z: number }, face: number) => { const L = hypot(b.x - a.x, b.z - a.z); return { L, ux: (b.x - a.x) / L, uz: (b.z - a.z) / L, fx: Math.sin(face), fz: Math.cos(face) }; };
 const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
@@ -208,6 +208,7 @@ export class Terrain {
   /** Explosão no chão: abre a cratera, levanta a borda e desfaz as obras ao alcance. */
   crater(x: number, z: number, R: number, depth: number) {
     const big = depth > 0.3, wrecked = new Set<number>();
+    if (big) for (const t of this.trenches) { if (t.kind > 1) continue; const k = clamp((x - t.a.x) * t.ux + (z - t.a.z) * t.uz, 0, t.L); if (hypot(t.a.x + t.ux * k - x, t.a.z + t.uz * k - z) < R + 4) t.golpes = (t.golpes ?? 0) + 1; }
     if (big) for (const t of [...this.trenches]) {
       if (this.fixed(t)) continue; let hit = 0; for (const s of t.st) { const d = hypot(s.x - x, s.z - z); if (s.p <= 0 || d > R + 0.9) continue; for (const c of s.cells) if (c.d < 0 && s.p > 0.3) wrecked.add(c.i); hit++; this.undig(t, s, 1.15 * (1 - d / (R + 1.5))); }
       if (hit && this.done(t) < 0.02) this.remove(t); // nada sobrou da obra
@@ -354,9 +355,11 @@ export class Terrain {
     for (const i of t.lip) if (this.dig[i] >= 0) this.bags[i] = Math.max(0.13 * t.up, this.bags[i] > 0.5 ? this.bags[i] : 0);
     this.bagVersion++;
   }
+  /** Alguma granada mexeu na terra desta vaga. */
+  remexida(s: Station) { return s.cells.some((c) => Math.abs(this.cut[c.i]) > 0.1); }
   /** Devolve terra à vaga. O chão volta a ser o que era, descontadas as obras vizinhas que usam o mesmo lugar. */
   undig(t: Trench, s: Station, dp: number) {
-    const was = s.p; s.p = Math.max(0, s.p - dp); if (was >= 1) this.navDirty = true;
+    const was = s.p; if (t.raze) t.feita = false; else if (t.kind < 2 && was >= 1 && !t.feita && this.done(t) >= 1) t.feita = true; s.p = Math.max(0, s.p - dp); if (was >= 1) this.navDirty = true;
     if ((was * 12 | 0) === (s.p * 12 | 0) && s.p > 0) return; if (t.raze && t.sala) t.sala.p = Math.min(t.sala.p, this.done(t)); this.restore(t, [...s.cells, ...(t.raze && t.sala ? t.sala.cells : [])].map((c) => c.i));
   }
   stripBags(t: Trench) { if (t.kind || !t.up) return; t.up = 0; t.want = false; this.restore(t, t.lip); }
@@ -378,9 +381,14 @@ export class Terrain {
   }
   done(t: Trench) { let a = 0; for (const q of t.st) a += q.p; return a / t.st.length; }
   onTrench(t: Trench, x: number, z: number, r = t.dois ? 2.1 : 1.7) { return segDist(x, z, t.a.x, t.a.z, t.b.x, t.b.z) < r; }
+  /** Desfaz o que as granadas tiraram ou juntaram nesta vaga; sobra a parte `k`. */
+  private nivela(s: Station, k: number) { for (const c of s.cells) { const v = this.cut[c.i]; if (v) { this.cut[c.i] = v * k; this.base[c.i] -= v * (1 - k); this.H[c.i] = this.base[c.i] + this.dig[c.i]; this.dirty.push(c.i); } } }
+  /** Refaz só o parapeito de uma vaga que continua cavada. */
+  repara(s: Station, dp: number) { const was = s.pede ?? 0; s.pede = Math.max(0, was - dp); if ((was * 12 | 0) === (s.pede * 12 | 0) && s.pede > 0) return; this.nivela(s, s.pede / (s.pede + 1 / 12)); this.digVersion++; }
   digStation(s: Station, dp: number, kind: Kind = 0) {
     const was = s.p; s.p = Math.min(1, s.p + dp); if (s.p >= 1 && was < 1) this.navDirty = true;
     if ((was * 12 | 0) === (s.p * 12 | 0) && s.p < 1) return;
+    if (kind < 2) { this.nivela(s, s.p >= 1 ? 0 : (1 - s.p) / (1 - s.p + 1 / 12)); if (s.p >= 1) s.pede = 0; } // a mesma pá nivela o que as granadas revolveram
     if (kind) {
       for (const c of s.cells) {
         if (kind === 1) { this.bags[c.i] = c.d * s.p; this.obst[c.i] = 1 - 0.55 * s.p; }

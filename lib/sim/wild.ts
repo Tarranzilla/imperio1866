@@ -17,7 +17,10 @@ export interface Tree {
   dir: number; at: number; cut: number; // rumo e hora da queda, altura do toco
   fire: number; life: number; char: number; // segundos de fogo que restam, duração total e quanto já virou carvão
   soma: number; lim: number; // calor recebido e quanto aguenta
+  sai?: number; // uma obra passou por ela: a hora em que some do campo
 }
+/** Comprimento do tronco caído que serve de abrigo; segundos que a árvore cortada por uma obra fica no chão até a levarem, contados do primeiro golpe. */
+const tronco = (t: Tree) => TALLNESS[t.t as "tree"] * t.s * (t.t === "tree" ? 0.62 : 0.95), LEVA = 4.5;
 /** Barraca, carroça, caixote ou tronco caído. `de`: rumo de onde o fogo chegou; ela queima a partir daquele lado. */
 export interface Movel { p: number; t: "tent" | "wagon" | "crate" | "log"; x: number; z: number; s: number; r: number; fire: number; life: number; char: number; soma: number; lim: number; de: number }
 /** Segundos encostada nas chamas até pegar, segundos de fogo e a quantos metros do centro elas chegam. */
@@ -26,6 +29,8 @@ const MATERIA = { tent: { pega: [5, 10], dura: [24, 36], raio: 2.6 }, wagon: { p
 const VIZINHAS = [-1, 0, 1].flatMap((b) => [-1, 0, 1].filter((a) => a || b).map((a) => { const d = hypot(a, b); return { a, b, v: Math.exp((0.8 * (a * WIND.x + b * WIND.z)) / d) / d }; }));
 /** Calor que uma casa em chamas passa por segundo, em quantos segundos ele se perde, e a secura abaixo da qual o capim não pega. */
 const PASSA = 0.074, ESFRIA = 12, MOLHADO = 0.15;
+/** Um balde: segundos de chama que tira no meio da poça, segundos que a terra fica molhada, e quantos deles cada parte de calor seca. */
+const APAGA = 17, POCA = 80, SECA = 32;
 
 export class Wild {
   trees: Tree[] = []; gone: number[] = []; // `gone`: cupins, caixotes e troncos desfeitos por explosões
@@ -35,7 +40,8 @@ export class Wild {
   /** Medo que o fogo mete em cada ponto: 1 nas chamas, 0 a uns 10 metros delas. */
   medo = new Float32Array(FW * FD); private assusta: number[] = []; versao = 0;
   /** Calor guardado por casa, a hora do último e o limite de cada uma. */
-  private soma = new Float32Array(FW * FD); private toque = new Float32Array(FW * FD); private lim = new Float32Array(FW * FD); private vida = new Float32Array(FW * FD); private rel = 0; private novas: number[] = [];
+  private soma = new Float32Array(FW * FD); private toque = new Float32Array(FW * FD); private lim = new Float32Array(FW * FD); private vida = new Float32Array(FW * FD); private rel = 0; private novas: number[] = []; /** Até quando cada casa fica molhada. */ private molhado = new Float32Array(FW * FD);
+  /** O que as obras tiraram do caminho, e quando. */ tirados = new Map<number, number>(); private levando: Tree[] = [];
   moveis: Movel[] = []; ardendo: Movel[] = []; perdidos = 0;
   burning: number[] = []; blazing: Tree[] = []; burned = 0; felled = 0; scorched = 0;
   /** O que mudou desde o último quadro, para o desenho. */
@@ -95,8 +101,21 @@ export class Wild {
   seca(i: number) { return this.soma[i] ? clamp((this.soma[i] * Math.exp((this.toque[i] - this.rel) / ESFRIA)) / ((1.7 - this.fuel[i]) * this.lim[i]), 0, 1) : 0; }
   /** Que parte da queima desta casa já passou, de 0 a 1. */
   vidaDe(i: number) { return this.vida[i] ? clamp(1 - this.heat[i] / this.vida[i], 0, 1) : 0; }
+  /** O capim daqui ainda pode pegar? */
+  pega(x: number, z: number) { const i = this.id(x, z), T = this.ter, k = T.idx(x, z); return !this.heat[i] && !this.ash[i] && this.fuel[i] >= MOLHADO && this.molhado[i] <= this.rel && T.H[k] >= 0.15 && T.dig[k] >= -0.3; }
+  /** A terra daqui está molhada? */
+  umida(x: number, z: number) { return this.molhado[this.id(x, z)] > this.rel; }
+  /** Um balde de água em (x, z), jogado no rumo (dx, dz): tira calor das chamas e molha o chão em volta. Devolve quantas casas e moitas se apagam. */
+  molha(x: number, z: number, dx = 0, dz = 0) {
+    let n = 0; const X = (x / FC) | 0, Z = (z / FC) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const i = X + a, j = Z + b; if (i < 0 || j < 0 || i >= FW || j >= FD) continue; const ex = i * FC + 1 - x, ez = j * FC + 1 - z, l = ex * dx + ez * dz, k = 1 - hypot(l * 0.75, dx || dz ? ex * dz - ez * dx : hypot(ex, ez)) / 2.7, q = j * FW + i; if (k < 0.12) continue; // a poça se alonga para onde a água foi jogada
+      if (this.heat[q] > 0.02 && (this.heat[q] -= APAGA * k) <= 0.02) { this.heat[q] = 0.01; n++; } this.soma[q] = 0; this.molhado[q] = Math.min(this.rel + 2 * POCA, Math.max(this.rel, this.molhado[q]) + POCA * Math.min(1, k * 1.25));
+    }
+    this.treesNear(x, z, 1.9, (t) => { t.soma = 0; if (t.t === "bush" && t.fire > 0.02 && (t.fire -= 9) <= 0.02) { t.fire = 0.01; n++; } });
+    for (const m of this.ardendo) if (hypot(m.x - x, m.z - z) < MATERIA[m.t].raio + 0.8 && m.fire > 0 && (m.fire -= 9) <= 0) { m.fire = 0; n++; if (m.char > 0.6) { m.char = 1; this.desfaz(m); } } return n;
+  }
   private aquece(j: number, q: number) {
-    if (this.heat[j] > 0 || this.ash[j] || this.fuel[j] < MOLHADO) return; const dt = this.rel - this.toque[j]; this.toque[j] = this.rel;
+    if (this.heat[j] > 0 || this.ash[j] || this.fuel[j] < MOLHADO) return; if (this.molhado[j] > this.rel) { this.molhado[j] -= q * SECA; return; } /* o calor primeiro seca a terra */ const dt = this.rel - this.toque[j]; this.toque[j] = this.rel;
     if ((this.soma[j] = (dt > 0 ? this.soma[j] * Math.exp(-dt / ESFRIA) : this.soma[j]) + q) > (1.7 - this.fuel[j]) * this.lim[j]) this.novas.push(j);
   }
   /** Um objeto pega fogo; `x`, `z`: de onde ele veio. */
@@ -109,11 +128,11 @@ export class Wild {
 
   /** Acende o capim; `sure` ignora a umidade. Vala, água e chão já queimado não pegam. */
   ignite(x: number, z: number, sure = false): boolean {
-    const i = this.id(x, z), T = this.ter, k = T.idx(x, z); if (this.heat[i] > 0 || this.ash[i] || T.H[k] < 0.15 || T.dig[k] < -0.3) return false;
+    const i = this.id(x, z), T = this.ter, k = T.idx(x, z); if (this.heat[i] > 0 || this.ash[i] || T.H[k] < 0.15 || T.dig[k] < -0.3 || this.molhado[i] > this.rel) return false;
     const f = this.fuel[i]; if (f < 0.04 || (!sure && this.rng.next() > f)) return false;
     this.heat[i] = this.vida[i] = 7 + f * 9 + woodDensity(x, z) * 10; this.burning.push(i); this.burned++; this.moved = true; return true;
   }
-  torch(t: Tree) { if (t.fire > 0 || t.char > 0 || t.st === 2) return; t.life = t.fire = t.t === "bush" ? this.rng.range(9, 16) : this.rng.range(35, 70); this.blazing.push(t); this.touched.push(t); this.scorched++; }
+  torch(t: Tree) { if (t.fire > 0 || t.char > 0 || t.st === 2 || t.sai !== undefined) return; t.life = t.fire = t.t === "bush" ? this.rng.range(9, 16) : this.rng.range(35, 70); this.blazing.push(t); this.touched.push(t); this.scorched++; }
   /** Derruba a árvore para o rumo `dir`. O tronco vira abrigo no chão. */
   fell(t: Tree, dir: number, now: number, cut = 0.6) {
     if (t.st) return; const T = this.ter; this.touched.push(t); this.moved = true;
@@ -121,6 +140,17 @@ export class Wild {
     t.st = 1; t.dir = dir; t.at = now; t.cut = clamp(cut, 0.35, 1.8); this.felled++;
     T.setCover(t.x, t.z, Math.min(0.9, t.cut)); this.falls.push({ t: now + 1.5, tree: t });
   }
+  /** A obra chegou a este objeto: ele deixa o caminho, o abrigo e o fogo. A árvore de pé tomba para `dir`, sem ferir ninguém nem virar abrigo, e é levada; o resto afunda. `t`: a planta, se for uma. */
+  tira(i: number, dir: number, now: number, t?: Tree) {
+    const p = this.ter.props[i]; if (this.tirados.has(i)) return; this.tirados.set(i, now); this.moved = true;
+    if (!t) { if (p.t === "reed") this.thin(p.x, p.z, 1); if (!this.gone.includes(i)) this.perde(i); return; }
+    if (t.fire > 0) { t.fire = 0; this.blazing = this.blazing.filter((o) => o !== t); } this.falls = this.falls.filter((f) => f.tree !== t); t.sai = now; this.touched.push(t);
+    if (t.t === "bush") { if (t.st !== 2) this.thin(t.x, t.z, 1.2 * t.s); t.st = 2; return; }
+    if (t.st) { const L = tronco(t); for (let q = 0.9; q <= L; q += 0.7) { const x = t.x + Math.sin(t.dir) * q, z = t.z + Math.cos(t.dir) * q; if (this.ter.cov[this.ter.idx(x, z)] === 0.5) this.ter.setCover(x, z, 0); } } else { t.st = 1; t.dir = dir; t.at = now; t.cut = 0.35; t.sai = now + LEVA; }
+    this.ter.setCover(t.x, t.z, 0); this.levando.push(t);
+  }
+  /** Cupim, caixote, tronco ou touceira que deixa de existir, com o abrigo que dava. */
+  private perde(i: number) { const p = this.ter.props[i], m = this.moveis.find((q) => q.p === i); this.gone.push(i); if (m) { m.fire = 0; m.char = 1; } if (p.t === "log") for (let k = -2.2; k <= 2.2; k += 0.7) this.ter.setCover(p.x + Math.cos(p.r) * k * p.s, p.z - Math.sin(p.r) * k * p.s, 0); else if (p.t !== "reed") this.ter.setCover(p.x, p.z, 0); }
   /** O mato some e deixa ver através. */
   private thin(x: number, z: number, r: number) { const T = this.ter; for (let j = Math.floor(z - r); j <= z + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (i >= 0 && j >= 0 && i < GW && j < GD && hypot(i - x, j - z) <= r) T.veg[j * GW + i] *= 0.25; }
 
@@ -135,14 +165,14 @@ export class Wild {
     });
     for (const m of this.moveis) { const d = hypot(m.x - x, m.z - z); if (d < 3.4 * power && r.next() < (m.t === "tent" ? 0.45 : m.t === "log" ? 0.08 : 0.25)) this.acende(m, x, z); }
     for (let k = 0; k < 3; k++) if (r.next() < 0.3) this.ignite(x + r.range(-3, 3), z + r.range(-3, 3));
-    this.ter.props.forEach((p, i) => { if ((p.t === "mound" || p.t === "crate" || p.t === "log") && hypot(p.x - x, p.z - z) < 1.7 * power && !this.gone.includes(i)) { this.gone.push(i); const m = this.moveis.find((q) => q.p === i); if (m) { m.fire = 0; m.char = 1; } if (p.t === "log") for (let k = -2.2; k <= 2.2; k += 0.7) this.ter.setCover(p.x + Math.cos(p.r) * k * p.s, p.z - Math.sin(p.r) * k * p.s, 0); else this.ter.setCover(p.x, p.z, 0); } });
+    this.ter.props.forEach((p, i) => { if ((p.t === "mound" || p.t === "crate" || p.t === "log") && hypot(p.x - x, p.z - z) < 1.7 * power && !this.gone.includes(i)) this.perde(i); });
   }
 
   /** Um passo de meio segundo. `crush` recebe cada trecho de tronco que bate no chão. */
   step(dt: number, now: number, crush: (x: number, z: number) => void) {
-    const T = this.ter, r = this.rng;
+    const T = this.ter, r = this.rng; if (this.levando.length) this.levando = this.levando.filter((t) => { if (now < t.sai! + 1.1) return true; t.st = 2; return false; });
     for (let k = this.falls.length - 1; k >= 0; k--) {
-      const f = this.falls[k]; if (f.t > now) continue; this.falls.splice(k, 1); const t = f.tree, L = TALLNESS[t.t as "tree"] * t.s * (t.t === "tree" ? 0.62 : 0.95), ux = Math.sin(t.dir), uz = Math.cos(t.dir);
+      const f = this.falls[k]; if (f.t > now) continue; this.falls.splice(k, 1); const t = f.tree, L = tronco(t), ux = Math.sin(t.dir), uz = Math.cos(t.dir);
       for (let q = 0.9; q <= L; q += 0.7) { const x = t.x + ux * q, z = t.z + uz * q; if (x < 1 || z < 1 || x > W - 1 || z > D - 1) break; crush(x, z); if (T.cov[T.idx(x, z)] < 0.5) { T.cov[T.idx(x, z)] = 0.5; T.addCover(Math.round(x), Math.round(z), 0.5); } }
     }
     this.rel += dt;

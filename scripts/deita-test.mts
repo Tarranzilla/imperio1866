@@ -1,0 +1,18 @@
+// Deitar-se e levantar-se: sem vaivém, sem andar enquanto se ergue, e o desenho passa pelo joelho.
+import { Sim } from "../lib/sim/sim.ts"; import { DEITA, levanta } from "../lib/sim/deita.ts"; import { abre } from "./apoio/desenho.mjs";
+let mal = 0; const ok = (n: string, v: boolean, d: unknown = "") => { console.log(`${v ? "ok   " : "FALHA"} ${n} ${d}`); if (!v) mal++; };
+const S = new Sim(-1, 3); S.commanders.length = 0; for (const s of S.men) if (!s.side) s.st = "gone"; for (const g of S.art.guns) S.art.cease(g);
+const c = S.cos.find((q) => q.side === 1 && !q.cav && !q.band && !q.eng && !q.trench)!; S.order(c, "attack", c.cx, c.cz + 150, { form: "linha" }); const passo = (t: number, f?: () => void) => { const e = S.t + t; while (S.t < e) { S.winner = -1; f?.(); S.step(); S.events.length = 0; } }; passo(8);
+{ // fogo sem parar por 25 s: cada um se deita, corre o seu lanço e torna a deitar-se
+  const L = c.men.filter((s) => s.st === "ok" && s.rank === 0), P = new Map<number, { p: boolean; t: number }>(), chao: number[] = [], pe: number[] = []; let desliza = 0, x0 = 0, z0 = 0; for (const s of L) { x0 += s.x / L.length; z0 += s.z / L.length; }
+  passo(25, () => { for (const s of L) { s.sup = Math.max(s.sup, 0.9); s.mor = Math.max(s.mor, 60); const d = s.pose === 2, q = P.get(s.id); if (levanta(s, S.t) && s.v > 0.05) desliza++; if (!q) P.set(s.id, { p: d, t: -1 }); else if (q.p !== d) { if (q.t >= 0) (q.p ? chao : pe).push(S.t - q.t); q.p = d; q.t = S.t; } } });
+  chao.sort((a, b) => a - b); pe.sort((a, b) => a - b); ok("todos se deitam sob fogo pesado", chao.length >= L.length * 0.8, `${chao.length} vezes, ${L.length} homens`); ok("ninguém se levanta antes de 1,3 s no chão", chao[0] > 1.3, chao[0]?.toFixed(2)); ok("ninguém torna a deitar-se antes de 1,4 s de pé", pe[0] > 1.4, pe[0]?.toFixed(2)); ok("enquanto se ergue não desliza", desliza === 0, desliza);
+  let x1 = 0, z1 = 0; for (const s of L) { x1 += s.x / L.length; z1 += s.z / L.length; } ok("aos lanços, a companhia ainda avança", Math.hypot(x1 - x0, z1 - z0) > 8, Math.hypot(x1 - x0, z1 - z0).toFixed(1) + " m");
+}
+{ // desenho: a bacia desce aos poucos e as pernas dobram; antes ele tombava esticado em 0,2 s
+  const M = await abre(), V = new M.Soldiers(S); V.re.ligado = true; const s = c.men.find((m) => m.st === "ok" && m.rank === 0)!; for (const m of S.men) if (m !== s) m.st = "gone"; const T = S as unknown as { think: (q: unknown) => void }, era = T.think; let deita = false; T.think = (q) => { if (q !== s) return; s.foe = s.target = null; s.sup = 0.6; s.act = "idle"; s.pose = deita ? 2 : 0; s.gx = deita ? s.x : s.x + 9; s.gz = s.z; s.pace = 3; };
+  const alto = () => V.q[s.id * 21], quadros = (n: number) => { const L: number[] = []; for (let k = 0; k < n; k++) { S.winner = -1; S.step(); S.events.length = 0; V.update(1, 0.05, -1, false); L.push(alto()); } return L; };
+  quadros(80); deita = true; const D = quadros(60), i0 = D.findIndex((y) => y < 0.72), i1 = D.findIndex((y) => y < 0.2); ok("desenho: leva de 0,4 a 1,2 s para chegar ao chão", i0 >= 0 && (i1 - i0) * 0.05 >= 0.4 && (i1 - i0) * 0.05 <= 1.2, ((i1 - i0) * 0.05).toFixed(2) + " s"); ok("desenho: passa pelo joelho", D.filter((y) => y > 0.33 && y < 0.62).length >= 5, D.filter((y) => y > 0.33 && y < 0.62).length + " quadros");
+  deita = false; const U = quadros(80), a = U.findIndex((y) => y > 0.25), b = U.findIndex((y) => y > 0.75); ok("desenho: levanta-se em 0,4 a 1,5 s", a >= 0 && (b - a) * 0.05 >= 0.4 && (b - a) * 0.05 <= 1.5, ((b - a) * 0.05).toFixed(2) + " s"); ok("desenho: só corre depois de erguido", DEITA.sobe > 0.5 && s.v > 1, s.v.toFixed(1)); T.think = era;
+}
+if (mal) process.exit(1); process.exit(0);

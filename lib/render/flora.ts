@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { esteroZ, D, W, palmDensity, woodDensity, type PropType, type Terrain } from "../sim/terrain";
+import { esteroZ, D, W, palmDensity, woodDensity, type Prop, type PropType, type Terrain } from "../sim/terrain";
 import { Rng, clamp, fbm, smooth } from "../sim/rng";
 import type { Movel, Tree, Wild } from "../sim/wild";
 import { REFLEXO } from "./agua";
@@ -44,10 +44,12 @@ const TRASTE_V = `vQm=vec3(0.); vPq=position;
 if(instanceColor.b<-.5){ float q=instanceColor.r, de=-1.-instanceColor.b; vQm=vec3(${QUEIMA_M.toFixed(1)}*q,instanceColor.g,de);
 float cai=smoothstep(.62,1.,q); transformed.y*=1.-.8*cai; transformed.x+=position.y*.35*cai; transformed.z+=position.y*.2*cai; }
 #endif`, TRASTE_F = "float qr=texture2D(uN,vec2(vPq.x+vPq.z*.7,vPq.y+vPq.z*.4)*.23).r-.5, qe=vQm.x>0.?vQm.x-length((vPq-vec3(sin(vQm.z)*" + QUEIMA_R.toFixed(1) + ",.2,cos(vQm.z)*" + QUEIMA_R.toFixed(1) + "))*vec3(1.,.6,1.))+qr*1.8:-9.;";
+/** Segundos que leva para sumir o que uma obra tira do caminho. */
+const SOME = 1;
 interface Especie { src: THREE.InstancedMesh; copia: Peca; perto: number; longe: number }
 
 export class Flora {
-  group = new THREE.Group(); private copias = new THREE.Group(); private especies: Especie[] = []; private fr = new THREE.Frustum(); private quente = new Map<Tree, number>(); private caidas = new Set<Tree>(); /** Chamado quando um pé começa a tombar. */ cai: ((t: Tree) => void) | null = null; uT = { value: 0 }; uFocus = { value: new THREE.Vector3() };
+  group = new THREE.Group(); private copias = new THREE.Group(); private especies: Especie[] = []; private fr = new THREE.Frustum(); private quente = new Map<Tree, number>(); private caidas = new Set<Tree>(); /** Chamado quando um pé começa a tombar. */ cai: ((t: Tree) => void) | null = null; /** Chamado quando uma obra tira algo do caminho. */ tira: ((p: Prop) => void) | null = null; private indo = new Map<number, { at: number; k: number; M: THREE.Matrix4[] }>(); uT = { value: 0 }; uFocus = { value: new THREE.Vector3() };
   private slot = new Map<number, { im: THREE.InstancedMesh; i: number; leaf: boolean }[]>(); private stump: THREE.InstancedMesh; private stumps = new Map<number, number>(); private falling = new Set<Tree>(); private gone = 0;
   constructor(ter: Terrain, noise: THREE.Texture, wear: THREE.Texture, calor: { value: THREE.Texture | null } = { value: null }) {
     const leaf = ramoTex(), frond = penaTex(), blade = bladeTex(false), reed = bladeTex(true);
@@ -122,7 +124,7 @@ export class Flora {
       for (const [g, mat, map, medio, longe] of parts) {
         const im = new THREE.InstancedMesh(g, mat, ps.length); im.castShadow = t !== "reed"; im.receiveShadow = true; if (map) im.customDepthMaterial = dep(map); else if (mat === lona || mat === traste) im.customDepthMaterial = sombraLona;
         ps.forEach((p, i) => { const y = t === "reed" ? Math.max(ter.base[ter.idx(p.x, p.z)], -0.5) : ter.at(p.x, p.z); im.setMatrixAt(i, m.compose(v.set(p.x, y + yo, p.z), q.setFromEuler(e.set(0, p.r, 0)), s.setScalar(p.s))); });
-        im.computeBoundingSphere(); im.layers.enable(REFLEXO); this.group.add(im); if (t === "reed") continue;
+        im.computeBoundingSphere(); im.layers.enable(REFLEXO); this.group.add(im); if (t === "reed") { ids.forEach((id, i) => this.slot.set(id, [{ im, i, leaf: false }])); continue; }
         if (t !== "mound") { const w = new THREE.Color(1, 1, 1); for (let i = 0; i < ps.length; i++) im.setColorAt(i, w); } if (medio !== undefined) this.especies.push({ src: im, copia: new Peca(im, this.copias, medio, longe ?? null), perto: t === "bush" ? 0.7 : 1, longe: t === "bush" ? 0.7 : 1 }); ids.forEach((id, i) => { const e = { im, i, leaf: !!map }, L = this.slot.get(id); if (L) L.push(e); else this.slot.set(id, [e]); });
       }
     };
@@ -190,12 +192,15 @@ export class Flora {
     for (const { src, copia } of this.especies) { const g = copia.simples; if (!g || !src.castShadow) continue; const m = new THREE.InstancedMesh(g, src.material, 0); m.instanceMatrix = src.instanceMatrix; m.instanceColor = src.instanceColor; m.count = src.count; m.customDepthMaterial = src.customDepthMaterial; m.castShadow = true; m.frustumCulled = false; m.layers.set(FIXO); this.group.add(m); }
   }
   update(t: number, focus: THREE.Vector3) { this.uT.value = t; this.uFocus.value.copy(focus); }
-  private trastes = new Map<Movel, number>(); private trasteQ = new Map<Movel, number>(); private trasteT = 0; private assento = -1; private forma = new Map<Tree, number>(); private brasaT = 0; /** Moitas de que nada mais se vê: despedaçadas enquanto ardiam, ou carbonizadas e atingidas depois. */ private desfeitas = new Set<Tree>(); /** Paus de moita queimada ainda de pé, e a altura do chão em que estão. */ private paus = new Map<Tree, number>();
+  private trastes = new Map<Movel, number>(); private trasteQ = new Map<Movel, number>(); private trasteT = 0; private assento = -1; private forma = new Map<Tree, number>(); private brasaT = 0; /** Moitas de que nada mais se vê: despedaçadas enquanto ardiam, ou carbonizadas e atingidas depois. */ private desfeitas = new Set<Tree>(); private levadas = new Set<Tree>(); /** Paus de moita queimada ainda de pé, e a altura do chão em que estão. */ private paus = new Map<Tree, number>();
   /** Árvores que tombam, queimam ou perdem a copa; obstáculos desfeitos por explosões. Devolve se alguma sombra mudou: a brasa que só esfria não conta. */
   sync(wild: Wild, now: number): boolean {
     let sumiu = this.gone < wild.gone.length; if (sumiu) this.muda++;
     for (const t of wild.touched) this.falling.add(t); wild.touched.length = 0;
-    for (; this.gone < wild.gone.length; this.gone++) for (const e of this.slot.get(wild.gone[this.gone]) ?? []) { e.im.setMatrixAt(e.i, new THREE.Matrix4().makeScale(0, 0, 0)); e.im.instanceMatrix.needsUpdate = true; }
+    for (; this.gone < wild.gone.length; this.gone++) { const p = wild.gone[this.gone], at = wild.tirados.get(p), L = this.slot.get(p); if (L && at !== undefined && now - at < SOME) { this.tira?.(this.ter.props[p]); this.indo.set(p, { at, k: -1, M: L.map((e) => { const M = new THREE.Matrix4(); e.im.getMatrixAt(e.i, M); return M; }) }); } else for (const e of L ?? []) { e.im.setMatrixAt(e.i, new THREE.Matrix4().makeScale(0, 0, 0)); e.im.instanceMatrix.needsUpdate = true; } }
+    if (this.indo.size) { const M = new THREE.Matrix4(), v = new THREE.Vector3(); for (const [p, q] of this.indo) { // cavado por baixo, afunda e encolhe
+      const k = clamp((now - q.at) / SOME, 0, 1), e = k < 1 ? 1 - k * k * 0.65 : 0; if (((k * 4) | 0) !== q.k) { q.k = (k * 4) | 0; sumiu = true; } this.slot.get(p)!.forEach((o, i) => { M.copy(q.M[i]).scale(v.setScalar(e)); M.elements[13] -= k * k * 0.5; o.im.setMatrixAt(o.i, M); o.im.instanceMatrix.needsUpdate = true; }); if (k >= 1) this.indo.delete(p);
+    } }
     for (const t of this.falling) if (t.fire > 0 || (t.char > 0 && !this.quente.has(t))) this.quente.set(t, now); if (now - this.brasaT > 0.2 || now < this.brasaT) { this.brasaT = now; for (const [t, a] of this.quente) { if (now - a > 70) this.quente.set(t, -1); this.falling.add(t); } for (const [t, y] of this.paus) if (Math.abs(this.ter.at(t.x, t.z) - y) > 0.12) { this.paus.delete(t); this.desfeitas.add(t); this.falling.add(t); } /* abriu-se o chão debaixo delas */ } // a brasa esfria devagar: cinco vezes por segundo bastam
     if (this.ter.digVersion !== this.assento) { // uma granada abriu o chão: o que estava em cima desce com ele
       const M = new THREE.Matrix4(), v = new THREE.Vector3(); this.assento = this.ter.digVersion; for (const q of wild.moveis) { const L = this.slot.get(q.p); if (!L || wild.gone.includes(q.p)) continue; const y = this.ter.at(q.x, q.z); for (const e of L) { e.im.getMatrixAt(e.i, M); if (Math.abs(v.setFromMatrixPosition(M).y - y) < 0.04) continue; M.elements[13] = y; e.im.setMatrixAt(e.i, M); e.im.instanceMatrix.needsUpdate = true; sumiu = true; } }
@@ -206,15 +211,16 @@ export class Flora {
     if (this.cai) for (const t of this.falling) if (t.st === 1 && !this.caidas.has(t)) { this.caidas.add(t); if (t.char < 0.7) this.cai(t); }
     if (!this.falling.size) return sumiu; this.muda++; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const t of this.falling) {
-      if (t.st === 2 && t.char < 1) this.desfeitas.add(t); const some = this.desfeitas.has(t); if (t.st === 2 && t.t === "bush" && !some && !this.paus.has(t)) this.paus.set(t, this.ter.at(t.x, t.z));
-      const k = t.st === 1 ? clamp((now - t.at) / 1.5, 0, 1) : 0, y = this.ter.at(t.x, t.z) - 0.1, L = t.t === "palm" ? 4.2 : 3.4, tip = this.ter.at(t.x + Math.sin(t.dir) * L, t.z + Math.cos(t.dir) * L), lie = Math.PI / 2 - Math.atan2(tip - y, L) - 0.06, a = k < 1 ? lie * k * k * k : lie - 0, f = t.st * 1000 + (some ? 5000 : 0) + Math.floor(k * 10) * 20 + (t.char >= 0.97 ? 10 : Math.floor(t.char * 10)); if (this.forma.get(t) !== f) { this.forma.set(t, f); sumiu = true; } // cai devagar no começo e bate no chão
+      const enc = t.sai === undefined ? 1 : clamp(1 - (now - t.sai) / SOME, 0, 1), q8 = (enc * 8) | 0; if (enc < 1 && enc > 0 && !this.levadas.has(t)) { this.levadas.add(t); this.tira?.(this.ter.props[t.p]); } // `enc`: a que uma obra tirou encolhe até sumir
+      if (t.st === 2 && t.char < 1 && t.sai === undefined) this.desfeitas.add(t); const some = this.desfeitas.has(t); if (t.st === 2 && t.t === "bush" && !some && t.sai === undefined && !this.paus.has(t)) this.paus.set(t, this.ter.at(t.x, t.z));
+      const k = t.st === 1 ? clamp((now - t.at) / 1.5, 0, 1) : 0, y = this.ter.at(t.x, t.z) - 0.1, L = t.t === "palm" ? 4.2 : 3.4, tip = this.ter.at(t.x + Math.sin(t.dir) * L, t.z + Math.cos(t.dir) * L), lie = Math.PI / 2 - Math.atan2(tip - y, L) - 0.06, a = k < 1 ? lie * k * k * k : lie - 0, f = t.st * 1000 + (some ? 5000 : 0) + Math.floor(k * 10) * 20 + (t.char >= 0.97 ? 10 : Math.floor(t.char * 10)) + (8 - q8) * 1e5; if (this.forma.get(t) !== f) { this.forma.set(t, f); sumiu = true; } // cai devagar no começo e bate no chão
       q.setFromAxisAngle(up, this.ter.props[t.p].r); if (t.st === 1) q.premultiply(r.setFromAxisAngle(ax.set(Math.cos(t.dir), 0, -Math.sin(t.dir)), a)); const base = t.st === 1 ? t.cut * (1 - k * k) + 0.28 * k * k : 0;
       for (const e of this.slot.get(t.p) ?? []) {
-        const left = e.leaf ? (t.char >= 0.86 ? 0 : 1 - 0.28 * smooth(0.4, 0.8, t.char)) : 1, size = t.st === 2 ? (t.t === "bush" && !some && !e.leaf ? t.s * 0.8 : 0) /* da moita queimada ficam os paus */ : t.s * left; e.im.setMatrixAt(e.i, m.compose(v.set(t.x, y + base, t.z), q, s.set(size, size, size))); if (e.leaf && left < 1 && left) { e.im.getMatrixAt(e.i, m); m.elements[13] += (1 - left) * 4 * t.s * Math.cos(a); m.elements[12] += (1 - left) * 4 * t.s * Math.sin(a) * Math.sin(t.dir); m.elements[14] += (1 - left) * 4 * t.s * Math.sin(a) * Math.cos(t.dir); e.im.setMatrixAt(e.i, m); } // a copa encolhe em volta do próprio centro
+        const left = e.leaf ? (t.char >= 0.86 ? 0 : 1 - 0.28 * smooth(0.4, 0.8, t.char)) : 1, size = t.sai !== undefined ? (some ? 0 : t.s * left * enc * (t.t === "bush" && t.char >= 1 ? 0.8 : 1)) : t.st === 2 ? (t.t === "bush" && !some && !e.leaf ? t.s * 0.8 : 0) /* da moita queimada ficam os paus */ : t.s * left; e.im.setMatrixAt(e.i, m.compose(v.set(t.x, y + base - (1 - enc) * 0.4, t.z), q, s.set(size, size, size))); if (e.leaf && left < 1 && left) { e.im.getMatrixAt(e.i, m); m.elements[13] += (1 - left) * 4 * t.s * Math.cos(a); m.elements[12] += (1 - left) * 4 * t.s * Math.sin(a) * Math.sin(t.dir); m.elements[14] += (1 - left) * 4 * t.s * Math.sin(a) * Math.cos(t.dir); e.im.setMatrixAt(e.i, m); } // a copa encolhe em volta do próprio centro
         const at = this.quente.get(t), brasa = at === undefined || at < 0 ? 0 : clamp(t.char * 1.6, 0, 1) * (1 - (now - at) / 70); if (t.char > 0) c.setRGB(t.char, Math.max(0, brasa), -1); else c.setRGB(1, 1, 1); e.im.setColorAt(e.i, c); e.im.instanceMatrix.needsUpdate = true; e.im.instanceColor!.needsUpdate = true;
       }
-      if (t.st === 1 && this.stumps.size < 600) { let i = this.stumps.get(t.p); if (i === undefined) { i = this.stumps.size; this.stumps.set(t.p, i); this.stump.count = i + 1; } this.stump.setMatrixAt(i, m.compose(v.set(t.x, y, t.z), q.identity(), s.set(t.s, t.cut + 0.1, t.s))); const b = Math.max(0.08, 1 - t.char * 1.2); this.stump.setColorAt(i, c.setRGB(b, b, b)); this.stump.instanceMatrix.needsUpdate = true; this.stump.instanceColor!.needsUpdate = true; }
-      if (k >= 1 || (t.st !== 1 && !t.fire)) { this.falling.delete(t); if (this.quente.get(t) === -1) this.quente.delete(t); }
+      if (t.st && (t.sai === undefined ? t.st === 1 && this.stumps.size < 600 : this.stumps.has(t.p))) { let i = this.stumps.get(t.p); if (i === undefined) { i = this.stumps.size; this.stumps.set(t.p, i); this.stump.count = i + 1; } this.stump.setMatrixAt(i, m.compose(v.set(t.x, y, t.z), q.identity(), s.set(t.s * enc, (t.cut + 0.1) * enc, t.s * enc))); const b = Math.max(0.08, 1 - t.char * 1.2); this.stump.setColorAt(i, c.setRGB(b, b, b)); this.stump.instanceMatrix.needsUpdate = true; this.stump.instanceColor!.needsUpdate = true; }
+      if ((k >= 1 || (t.st !== 1 && !t.fire)) && (enc <= 0 || t.sai === undefined)) { this.falling.delete(t); if (this.quente.get(t) === -1) this.quente.delete(t); }
     }
     return sumiu;
   }

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { DEITA } from "../sim/deita.ts";
 import type { Sim } from "../sim/sim";
 import { CARRO, GANCHOS, HASTE, VARA, borda, momento, naBoca, tampa } from "./guns";
 import { Bracos } from "./bracos";
@@ -27,6 +28,8 @@ import type { Afazer, Como, Meios, Onde } from "./reacoes-tipos.ts";
 // Parâmetros interpolados (espaço local, +z = frente):
 const P = { py: 0, pz: 1, lean: 2, twist: 3, lfz: 4, lfy: 5, rfz: 6, rfy: 7, lx: 8, ly: 9, lz: 10, rx: 11, ry: 12, rz: 13, gx: 14, gy: 15, gz: 16, gp: 17, gw: 18 } as const;
 const NP = 21, NS = 52, TH = 0.45, SH = 0.46, UA = 0.29, FA = 0.28, SCALE = 1.12, CORONHA = 0.41;
+/** Etapas de quem se deita ou se levanta, nas medidas da pose: um joelho no chão; depois os dois, com a mão esquerda apoiada e o fuzil na direita. */
+const JOELHO = [0.5, -0.03, 0.5, 0.08, 0.3, 0, -0.34, 0.07, -0.22, 0.42, 0.42, 0.27, 0.56, 0.26, 0.27, 0.58, 0.26, 0.15, -0.35], QUATRO = [0.37, -0.08, 1.05, 0.05, -0.42, 0.06, -0.56, 0.06, -0.2, 0.04, 0.6, 0.27, 0.1, 0.54, 0.27, 0.12, 0.54, 0.05, -0.12];
 type V3 = [number, number, number];
 /** Contas da pose que escrevem em `r`, um vetor fixo, em vez de criar outro: põe, gira em volta do prumo, mistura dois eixos. */
 const bota = (r: V3, x: number, y: number, z: number): V3 => { r[0] = x; r[1] = y; r[2] = z; return r; }, roda = (r: V3, v: V3, c: number, s: number): V3 => bota(r, v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c), tomba = (r: V3, a: V3, b: V3, c: number, d: number): V3 => bota(r, a[0] * c + b[0] * d, a[1] * c + b[1] * d, a[2] * c + b[2] * d), cria = (): V3 => [0, 0, 0];
@@ -382,6 +385,16 @@ export class Soldiers {
     const D = this.horses.dorso(q, this.D0), l = Math.hypot(D[6], D[8]); if (l < 0.3) return; const F = this.fica.get(s.id)!, c = D[8] / l, n = D[6] / l, b: Lona = { x: D[9] + D[6] * 0.35, z: D[11] + D[8] * 0.35, c, s: n, w: 0.5, d: 1, abre: 1, cega: false }; this.volta(b, this.naLona(b, F.x, F.z), this.naLona(b, s.x, s.z), F.r);
   }
   /** Meio caminho de quem se levanta: um joelho e uma mão no chão. */
+  /** Quanto cada um já está deitado: 0 de pé, 1 no chão. */ private chao9 = new Float32Array(0);
+  /** Deitar-se e levantar-se por etapas: joelho, mão no chão, corpo. `u` anda de 0 a 1 num rumo e de 1 a 0 no outro; `tgt` é a pose a que ele quer chegar. */
+  private etapas(s: Soldier, i: number, dt: number) {
+    if (this.chao9.length !== this.vis.length) { this.chao9 = new Float32Array(this.vis.length); for (const m of this.sim.men) this.chao9[m.id] = m.pose === 2 ? 1 : 0; }
+    const chao = s.pose === 2, u0 = this.chao9[i], fim = chao ? 1 : 0; if (u0 === fim || (s.st !== "ok" && s.st !== "rout") || s.up || s.act === "sleep" || s.lift > 0.05) { this.chao9[i] = fim; return; }
+    const u = (this.chao9[i] = clamp(u0 + (chao ? dt / DEITA.desce : -dt / DEITA.sobe) * (s.foe ? 1.6 : 1), 0, 1)), e = chao ? u : 1 - u, t = this.tgt, arma = t[15] > -1, fica = (p: number, q: number) => { const k = clamp((e - p) / (q - p), 0, 1); return 1 - k * k * (3 - 2 * k); };
+    const poe = (v: readonly number[], w: number) => { for (let k = 0; k < (arma ? 19 : 14); k++) t[k] += (v[k] - t[k]) * w; t[19] *= 1 - w; t[20] *= 1 - w; };
+    if (!chao && arma && s.act === "idle" && s.sup > 0.15) { t[14] = 0.16; t[15] = 0.88; t[16] = 0.28; t[17] = 0.4; t[18] = -0.7; t[11] = 0.16; t[12] = 0.86; t[13] = 0.28; t[8] = -0.04; t[9] = 0.99; t[10] = 0.52; } // ergue-se já com o fuzil na posição de quem vai correr
+    poe(chao ? QUATRO : JOELHO, fica(0.62, 1)); poe(chao ? JOELHO : QUATRO, fica(0.25, 0.6));
+  }
   private meio() { const t = this.tgt; t[0] = 0.46; t[1] = -0.04; t[2] = 0.62; t[3] = 0.1; t[4] = 0.3; t[5] = 0; t[6] = -0.34; t[7] = 0.07; t[8] = -0.24; t[9] = 0.1; t[10] = 0.42; t[11] = 0.2; t[12] = 0.52; t[13] = 0.32; t[19] = 0; }
   /** Mistura a pose de agora com as juntas de onde ele partiu. */
   private ergue(s: Soldier, C: Caido, dt: number) {
@@ -554,7 +567,7 @@ export class Soldiers {
       const c = this.cara(i), quase = this.caidos.size ? this.caidos.get(i) : undefined, g = quase && quase.p && quase.u > 0.5 ? undefined : this.rag[i], arma = this.arma(s), A = arma?.p.a, ao = arma ? (arma.nome.startsWith("lanca") ? j : i) * 16 : 0, tem = !!A && Math.abs(A[ao]) + Math.abs(A[ao + 1]) + Math.abs(A[ao + 2]) > 0.05 && A[ao + 13] > -30;
       if (!g?.drawn || this.cache[i * 3] !== T[o + 12] || this.cache[i * 3 + 1] !== T[o + 13] || this.cache[i * 3 + 2] !== this.tone[i]) { // morto parado não se recalcula
         const B = [p.torso, p.skirt, p.hat, p.thigh, p.shin, p.uarm, p.farm, this.head]; for (let k = 0; k < 8; k++) { S.a[k] = B[k].a; S.o[k] = (k < 7 ? j : i) * MUL[k]; }
-        const solto = this.re.amparo.mexe(i) ? false : !!g || s.st === "down" || s.st === "evac" || s.st === "dead" || (s.pose === 2 && !s.up) || (s.act === "sleep" && s.st === "ok"); let H: Float32Array | null = tem && !g ? A! : null, ho = ao; if (!H && s.c.band && !g) { H = this.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])].a; ho = j * 16; }
+        const solto = this.re.amparo.mexe(i) ? false : !!g || s.st === "down" || s.st === "evac" || s.st === "dead" || (this.chao9[i] > 0.6 && s.pose === 2 && !s.up) || (s.act === "sleep" && s.st === "ok"); let H: Float32Array | null = tem && !g ? A! : null, ho = ao; if (!H && s.c.band && !g) { H = this.instr[INSTR.indexOf(PLAYS[j % PLAYS.length])].a; ho = j * 16; }
         { const h = !g && s.gun ? VARA.get(s.gun) : undefined; C.cabo = h?.na && h.de === s && (s.gun!.vara.de === s || s.gun!.vara.quem === s) ? h : null; } C.pousa = g || !this.ativo[i] ? 0 : this.soc[i * NS + 20]; if (!g && this.re.quem[i] & 1) { const po = this.re.pe.pousa(i); if (po > C.pousa) C.pousa = po; } C.aceno = g ? 0 : Math.max(this.acena[i], C.pousa); C.pisa = g ? 0 : this.apoia[i]; C.dt = this.quadro; C.soca = !g && s.act === "load" && s.st === "ok"; C.orelha[0] = g ? 0 : this.corpo[i * 4 + 2]; C.orelha[1] = g ? 0 : this.corpo[i * 4 + 3]; this.olhar(C, s, !!g && !quase && !g.vivo); C.livre = this.re.amparo.leva(i); C.ossos(i, S, solto, !!g, H, H ? ho : -1, c, this.tone[i]); this.cache[i * 3] = g?.drawn ? T[o + 12] : NaN; this.cache[i * 3 + 1] = T[o + 13]; this.cache[i * 3 + 2] = this.tone[i];
       }
       C.poe(i, c.f, d); if (tem) C.arma(arma!.nome, A!, ao, d);
@@ -603,8 +616,34 @@ export class Soldiers {
   private destro(s: Soldier) { return !s.gunner && !s.gun && !s.porter && !s.medic && !s.c.band && s.rank !== 2; }
   private pose(s: Soldier, ph: number) {
     const t = this.tgt; t[19] = t[20] = 0; if (!this.destro(s)) { this.gesto(s, ph); return; }
-    this.gesto(s, ph + Math.PI); const troca = (a: number, b: number) => { const v = t[a]; t[a] = t[b]; t[b] = v; };
+    this.gesto(s, ph + Math.PI); if (s.off?.k === "balde" && s.st === "ok") this.comBalde(s, ph + Math.PI); const troca = (a: number, b: number) => { const v = t[a]; t[a] = t[b]; t[b] = v; };
     troca(4, 6); troca(5, 7); troca(8, 11); troca(9, 12); troca(10, 13); for (const k of VIRADAS) t[k] = -t[k];
+  }
+  /** Quem combate o fogo: as pernas são as de quem anda ou espera; o fuzil vai às costas e as mãos, no balde. */
+  private comBalde(s: Soldier, ph: number) {
+    const f = this.sim.balde.de(s); if (!f || f.fase === "ouve" || s.pose === 2) return; const t = this.tgt, sn = Math.sin(ph), go = s.v > 0.25, ss = (a: number, b: number, v: number) => { const u = clamp((v - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }, L = (a: number, b: number, w: number) => a + (b - a) * w, mao = (k: 8 | 11, x: number, y: number, z: number) => { t[k] = x; t[k + 1] = y; t[k + 2] = z; };
+    if (go && s.v < 2.6 && !s.low) this.anda(s, ph, 0.885, f.cheio ? 0.1 : 0.06); let u = f.t;
+    if (f.fase === "enche") { // apanha o balde do chão, mergulha-o no barril e o ergue com as duas mãos
+      u = clamp(f.t / f.dur, 0, 1); const a = f.novo ? 0.24 : 0, chao = f.novo ? ss(0, 0.13, u) * (1 - ss(0.16, a + 0.1, u)) : 0, sobre = ss(a, a + 0.18, u) * (1 - ss(0.84, 1, u)), fundo = ss(a + 0.16, a + 0.32, u) * (1 - ss(0.6, 0.8, u)); t[0] = 0.86 - 0.27 * chao - 0.05 * fundo; t[1] = -0.04 * chao; t[2] = 0.06 + 0.76 * chao + 0.34 * sobre + 0.1 * fundo; t[3] = 0; t[4] = 0.2; t[5] = 0; t[6] = -0.16; t[7] = 0;
+      const y0 = t[0] - 0.05; mao(11, L(L(0.26, 0.06, sobre), 0.34, chao), L(L(y0, 1.02 - 0.3 * fundo, sobre), 0.4, chao), L(L(0.03, 0.56, sobre), 0.2, chao)); mao(8, L(-0.25, -0.14, sobre), L(0.8, L(0.66, 1, ss(0.6, 0.8, u)), sobre), L(0.05, 0.5, sobre)); if (fundo > 0.9) t[11] += Math.sin(this.sim.t * 5) * 0.03;
+    } else if (f.fase === "devolve") { const c = ss(0, 0.45, u) * (1 - ss(0.6, 0.9, u)); t[0] -= 0.28 * c; t[1] -= 0.04 * c; t[2] += 0.78 * c; t[4] = 0.06 + 0.16 * c; t[6] = -0.06 - 0.12 * c; mao(11, L(0.26, 0.34, c), L(t[0] - 0.05, 0.4, c), L(0.03, 0.2, c)); mao(8, -0.25, 0.8 - 0.1 * c, 0.05); }
+    else if (f.fase === "joga") { // as duas mãos: recolhe o balde ao lado do corpo e o atira para a frente
+      const r = ss(0, 0.5, u), v = ss(0.56, 0.92, u), fim = ss(1.15, 1.5, u), [x, y, z, a] = this.centro(u); t[0] = 0.86 - 0.04 * r * (1 - v); t[1] = 0.05 * v * (1 - fim); t[2] = 0.05 + 0.27 * v * (1 - fim); t[3] = (0.42 * r * (1 - v) - 0.2 * v) * (1 - fim); t[4] = 0.06 + 0.24 * r * (1 - fim); t[5] = 0; t[6] = -0.06 - 0.2 * r * (1 - fim); t[7] = 0; const cy = Math.cos(a), cz = Math.sin(a);
+      const w = r * (1 - fim); mao(11, L(0.27, x + 0.05, w), L(t[0] - 0.05, y - 0.13 * cy, w), L(0.03, z - 0.13 * cz - 0.04, w)); mao(8, L(-0.25, x - 0.1, w), L(0.8, y + 0.1 * cy + 0.02, w), L(0.05, z + 0.1 * cz + 0.08, w));
+    } else if (f.tem) { const y = t[0] + 0.47 * Math.cos(t[2]) - (f.cheio ? 0.52 : 0.47); mao(11, 0.27, y, t[1] + 0.4 * Math.sin(t[2]) + (go ? sn * (f.cheio ? 0.045 : 0.13) : 0.02)); if (f.cheio) { mao(8, -0.42, y + 0.2, 0.06 - sn * 0.05); t[3] -= 0.05; } else mao(8, -0.26, y + 0.04, go ? -sn * 0.2 : 0.04); } // o braço livre se abre para compensar o peso
+    else { const e = s.v > 2.3 ? 0.2 : 0.02; mao(11, 0.26, t[0] - 0.04 + e, go ? 0.08 + sn * 0.2 : 0.03); mao(8, -0.26, t[0] - 0.04 + e, go ? 0.08 - sn * 0.2 : 0.03); }
+    const cl = Math.cos(t[2]), sl = Math.sin(t[2]), dy = 0.954 * cl, dz = 0.954 * sl; t[14] = 0.12; t[15] = t[0] + 0.06 * cl + 0.19 * sl; t[16] = t[1] + 0.06 * sl - 0.19 * cl; t[17] = Math.asin(clamp(dy, -1, 1)); t[18] = Math.atan2(-0.3, dz); // o fuzil acompanha as costas, a boca acima do ombro
+  }
+  /** O balde nas duas mãos, `u` segundos depois de começar o gesto: onde está o meio dele e quanto a boca se inclina para a frente. */
+  private centro(u: number): [number, number, number, number] {
+    const ss = (a: number, b: number) => { const v = clamp((u - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); }, r = ss(0, 0.5), v = ss(0.56, 0.92), f = ss(1.1, 1.5), L = (a: number, b: number, w: number) => a + (b - a) * w; return [L(L(0.26, 0.24, r), 0.04, v) * (1 - f) + 0.26 * f, L(L(0.62, 0.86, r), 1.2, v) * (1 - f) + 0.6 * f, L(L(0.05, -0.06, r), 0.52, v) * (1 - f) + 0.05 * f, (-0.35 * r * (1 - v) + 1.35 * v) * (1 - f)];
+  }
+  /** Desenha o balde na mão; quem o guarda é `BaldesView`. */ balde?: (m: Float32Array, cheio: boolean) => void;
+  private poeBalde(s: Soldier, O: number, X: V3) {
+    const f = this.balde && this.k > 0 && s.st === "ok" ? this.sim.balde.de(s) : undefined; if (!f || !f.tem || s.pose === 2) return; this.leva[s.id] = 1; if ((f.fase === "enche" && f.novo && f.t < f.dur * 0.13) || (f.fase === "devolve" && f.t > 0.5)) return;
+    const Q = this.q, d = this.destro(s) ? 8 : 11, e = 19 - d; let a = f.fase === "enche" ? 0 : s.v > 0.25 ? Math.sin(this.sim.t * 5.5 + s.seed * 9) * 0.07 : 0, o: V3 = [Q[O + d], Q[O + d + 1] - 0.03, Q[O + d + 2]];
+    if (f.fase === "joga") { a = this.centro(f.t)[3]; const w = clamp(f.t / 0.3, 0, 1) * clamp((1.5 - f.t) / 0.3, 0, 1), c: V3 = [(Q[O + d] + Q[O + e]) / 2, (Q[O + d + 1] + Q[O + e + 1]) / 2 + 0.24 * Math.cos(a), (Q[O + d + 2] + Q[O + e + 2]) / 2 + 0.24 * Math.sin(a) - 0.02]; for (let k = 0; k < 3; k++) o[k] += (c[k] - o[k]) * w; }
+    this.put(this.mCoisa, 0, o, X, [0, Math.cos(a), Math.sin(a)], [0, -Math.sin(a), Math.cos(a)]); this.balde!(this.mCoisa, f.cheio || (f.fase === "enche" && f.t > f.dur * 0.6));
   }
   /** Fuzil no ombro: o corpo fica de lado (`giro`), a coronha encosta na frente do ombro, a mão de trás segura o punho e a outra apoia o cano. */
   private mira(giro: number, x: number, alto: number, p: number, rec: number, rosto: number) {
@@ -779,7 +818,10 @@ export class Soldiers {
       set(0.82, 0.02 + th * 0.2, 0.22 + th * 0.35, 0.3, 0.36, 0, -0.34, 0.02); gun(0.24, 1.02 + th * 0.12, 0.14 + th * 0.73, 0.05, -0.3); return;
     }
     if (s.pose === 2) {
-      const cr = mv ? sn * 0.18 : 0; set(0.13, 0, 1.36, 0, -0.8 + cr, 0.06, -0.8 - cr, 0.06);
+      set(0.13, 0, 1.36, 0, -0.8, 0.06, -0.8, 0.06);
+      if (mv && s.act !== "cower") { // rasteja: o antebraço vai à frente com a perna do outro lado, que se dobra para fora; o fuzil vai na mão direita, rente ao chão
+        const a = Math.sin(ph * 1.6), b = Math.cos(ph * 1.6); set(0.15, 0, 1.38, a * 0.09, -0.68 + a * 0.15, 0.06, -0.68 - a * 0.15, 0.06); gun(0.24, 0.1 + Math.max(0, -b) * 0.05, 0.72 + a * 0.13, 0.05, -0.18, false); lh(-0.2, 0.06 + Math.max(0, b) * 0.07, 0.8 - a * 0.15); return;
+      }
       if (s.act === "cower") { gun(0.28, 0.08, 0.5, 0, 0.1, false, false); t[2] = 1.5; lh(-0.1, 0.24, 0.62); rh(0.1, 0.24, 0.62); }
       else if (s.act === "load") { t[2] = 1.2; gun(-0.3, 0.14, 0.52, 0.14, 0.22, true, false); rh(-0.08, 0.28, 0.86 + Math.sin(T * 3.6) * 0.07); } // de lado, a arma ao longo do corpo
       else { t[2] = 1.25; const mira = this.re.pe.mira(s); this.mira(0.45, 0.14, 0.03, 0.02, mira && !this.re.ligado ? Math.max(0, 1 - (this.sim.t - s.fireT) * 4) * 0.1 : 0, mira ? 0.2 : 0); }
@@ -788,12 +830,12 @@ export class Soldiers {
     if (mv) {
       const st = clamp(s.v * 0.17, 0.12, 0.52), up = run ? 0.22 : 0.1;
       const f = (a: number, b: number): [number, number] => [a * st, Math.max(0, b) * up];
-      const [lz, ly] = f(sn, cs), [rz, ry] = f(-sn, -cs); set((run ? 0.83 : 0.89) + Math.abs(cs) * 0.035, 0, run ? 0.3 : 0.06, sn * 0.12, lz, ly, rz, ry);
+      const [lz, ly] = f(sn, cs), [rz, ry] = f(-sn, -cs); set((run ? 0.83 : 0.89) + Math.abs(cs) * 0.035, 0, run ? 0.3 : 0.06, sn * 0.12, lz, ly, rz, ry); const baixo = charge || s.up ? 0 : clamp((s.sup - 0.25) / 0.45, 0, 1); /* sob fogo, avança encurvado */ if (baixo && !(s.low && s.pose === 1)) { t[0] -= 0.07 * baixo; t[2] += 0.32 * baixo; }
       if (s.low && s.pose === 1) { set(0.66 + Math.abs(cs) * 0.03, 0, 0.62, sn * 0.08, lz * 0.9, ly, rz * 0.9, ry); gun(0.27, 0.66, 0.2, 0.12, -0.3); return; } // curvado, abaixo do parapeito
       if (s.act === "drag") { set(0.74 + Math.abs(cs) * 0.02, 0, 0.75, 0, sn * 0.2, Math.max(0, cs) * 0.06, -sn * 0.2, Math.max(0, -cs) * 0.06); gun(0.05, 1, -0.22, 1.1, 0.5, false, false); lh(-0.16, 0.38, 0.5); rh(0.16, 0.38, 0.5); return; }
       if (s.st === "rout") { gun(0.3, 0.85 + sn * 0.05, 0.1, 0.2, 0, false); lh(-0.3, 1 + sn * 0.1, 0.2 - sn * 0.25); return; }
       if (charge) { gun(0.25, 1.0 + cs * 0.02, 0.18, 0.06, -0.3); t[2] = 0.36; t[3] += 0.22; return; }
-      if (run || s.c.cd < 140) { gun(0.16, 0.95 + Math.abs(cs) * 0.03, 0.2, 0.75, -0.75); if (!run) t[2] = 0.28; return; }
+      if (run || s.c.cd < 140 || baixo > 0.3) { gun(0.16, 0.95 + Math.abs(cs) * 0.03 - 0.13 * baixo, 0.2 + 0.12 * baixo, 0.75 - 0.4 * baixo, -0.75); if (!run) t[2] = 0.28 + 0.3 * baixo; return; }
       gun(0.19, 0.98, 0.2, 1.95, 0.05, false); lh(-0.26, 0.82, 0.05 - sn * 0.2); return;
     }
     const kneel = s.pose === 1, tr = s.target, dy = tr ? clamp(Math.atan2(this.sim.ter.at(tr.x, tr.z) - this.sim.ter.at(s.x, s.z), Math.hypot(tr.x - s.x, tr.z - s.z)), -0.5, 0.5) : 0;
@@ -914,7 +956,7 @@ export class Soldiers {
         if (!free && !aim && s.act !== "load" && !s.c.band && s.rank === 0) { const y = t[0] + 0.7 + 0.25 * d; t[14] = 0.2; t[15] = y; t[16] = 0.12; t[17] = 0.04; t[18] = -1.5; t[11] = 0.2; t[12] = y - 0.02; t[13] = 0.12; t[8] = -0.2; t[9] = y; t[10] = 0.12; }
       }
       const heat = S.wild.warmth(x, z);
-      if (heat > 0.3 && s.burn < 0.35) { const k = clamp((heat - 0.3) * 2, 0, 1); t[2] -= 0.12 * k; if (!aim) { mix(8, -0.02, k); mix(9, t[0] + 0.72, k); mix(10, 0.26, k); } a = (s.seed < 0.5 ? 1 : -1) * 0.7 * k; } // o calor no rosto
+      if (heat > 0.3 && s.burn < 0.35 && s.off?.k !== "balde") { const k = clamp((heat - 0.3) * 2, 0, 1); t[2] -= 0.12 * k; if (!aim) { mix(8, -0.02, k); mix(9, t[0] + 0.72, k); mix(10, 0.26, k); } a = (s.seed < 0.5 ? 1 : -1) * 0.7 * k; } // o calor no rosto
     }
     const junto = this.olhoX === this.olhoX, S0 = i * NS, vira = this.ativo[i] ? this.soc[S0] + this.soc[S0 + 33] : 0; let manso = false;
     if (ok || s.st === "sur" || junto) {
@@ -1151,7 +1193,7 @@ export class Soldiers {
   }
   private gestos(s: Soldier) {
       const { frozen, ter, re, i, j, q, o, C, x, z, f, F1, quem, L, Se, dq } = T9; const {  } = V9;
-      this.jeito.fill(0); this.pose(s, this.phase[i] + s.seed * 6); const solta = s.rank === 1 && (this.larga(s) || ((quem & 2) !== 0 && !s.c.band && s.st === "ok")); if (C?.p && C.joelho && C.u < 0.6 && (s.st === "ok" || s.st === "rout")) this.meio(); this.convive(s, i, frozen ? 0 : dq, x, z, f); this.ronda(s, i, frozen ? 0 : dq, x, z, f); if (F1) { const b = (F1.porta ?? F1.b) && this.fica.has(i) ? F1.porta ?? F1.b : undefined; if (b) { const [u, v] = this.naLona(b, x, z), l = v * b.abre, k = Math.abs(u) > b.w || l < -b.d ? 0 : clamp((b.d + 0.7 - l) / 0.7, 0, 1), t = this.tgt, h = Math.max(0, t[0] - (l < b.d - 0.6 ? 0.36 : 0.5)) * k; if (k && Math.abs(t[2]) < 0.9) { t[0] -= h; t[2] += 0.55 * k * clamp(h / 0.1, 0, 1); for (const j of [9, 12, 15]) t[j] = Math.max(0.12, t[j] - h - 0.08 * k); for (const j of [10, 13, 16]) t[j] += 0.12 * k; if (t[17] > 0.35) t[17] += (0.35 - t[17]) * k; } } } this.react(s, i, dq, x, z, f, frozen); if (quem & 2) re.carga.alvo(s, this.tgt); if (C?.viva) re.chao.alvo(s, this.tgt); if (quem & 1) re.pe.alvo(s, this.tgt, s.v); if (solta) this.embainha(); // debaixo da lona e na porta, abaixado
+      this.jeito.fill(0); this.pose(s, this.phase[i] + s.seed * 6); this.etapas(s, i, frozen ? 0 : dq); const solta = s.rank === 1 && (this.larga(s) || ((quem & 2) !== 0 && !s.c.band && s.st === "ok")); if (C?.p && C.joelho && C.u < 0.6 && (s.st === "ok" || s.st === "rout")) this.meio(); this.convive(s, i, frozen ? 0 : dq, x, z, f); this.ronda(s, i, frozen ? 0 : dq, x, z, f); if (F1) { const b = (F1.porta ?? F1.b) && this.fica.has(i) ? F1.porta ?? F1.b : undefined; if (b) { const [u, v] = this.naLona(b, x, z), l = v * b.abre, k = Math.abs(u) > b.w || l < -b.d ? 0 : clamp((b.d + 0.7 - l) / 0.7, 0, 1), t = this.tgt, h = Math.max(0, t[0] - (l < b.d - 0.6 ? 0.36 : 0.5)) * k; if (k && Math.abs(t[2]) < 0.9) { t[0] -= h; t[2] += 0.55 * k * clamp(h / 0.1, 0, 1); for (const j of [9, 12, 15]) t[j] = Math.max(0.12, t[j] - h - 0.08 * k); for (const j of [10, 13, 16]) t[j] += 0.12 * k; if (t[17] > 0.35) t[17] += (0.35 - t[17]) * k; } } } this.react(s, i, dq, x, z, f, frozen); if (quem & 2) re.carga.alvo(s, this.tgt); if (C?.viva) re.chao.alvo(s, this.tgt); if (quem & 1) re.pe.alvo(s, this.tgt, s.v); if (solta) this.embainha(); // debaixo da lona e na porta, abaixado
       const r = 1 - Math.exp(-dq * (s.act === "melee" || (s.gun && s.act !== "idle") ? 18 : s.c.band && this.beat !== null && s.st === "ok" ? 30 : s.v > 0.3 ? (this.fica.has(i) || (this.ativo[i] && !(s.off !== null && s.off.k === "recado")) ? 6 : s.off !== null && s.off.k === "recado" ? 3.5 + 10.5 * this.soc[i * NS + 24] : 14) : 8)), still = s.st === "dead";
       const era = this.antes[i], serve = (!!s.gun || s.gunner || (s.porter && (s.act === "lid" || s.act === "take"))) && s.st === "ok" && !s.up, outro = era !== s.act && !((era === "ram" || era === "hold") && (s.act === "ram" || s.act === "hold") && s.gun?.vara.de === s); if (era !== s.act) { this.antes[i] = s.act; this.muda[i] = 0; } this.muda[i] += dq; if (!frozen && s.gun) this.acena[i] += clamp((s.act === "signal" ? 1 : 0) - this.acena[i], -dq * 1.8, dq * 2); const calma = s.gun ? Math.min(r, 1 - Math.exp(-dq * (3 + (s.act === "ram" || s.act === "hold" || s.act === "bear" ? 15 : 4) * clamp(this.muda[i] / 0.9 - 0.15, 0, 1)))) : r; // um gesto novo começa devagar
       if (!frozen && !still) for (let k = 0; k < NP; k++) q[o + k] += (this.tgt[k] - q[o + k]) * (k > 3 && k < 8 ? (serve && s.v < 0.25 ? Math.min(r, 1 - Math.exp(-dq * 7)) : r) : calma);
@@ -1215,7 +1257,7 @@ export class Soldiers {
       const dig = s.act === "dig" && s.st === "ok", sack = s.act === "bag" && s.st === "ok" && (T0 + s.seed * 50) * 0.42 % 1 < 0.82, off = s.rank === 1, flag = s.rank === 2 && s.st === "ok";
       const K = this.k;
       if (sack) this.put(this.sack.a, i, gO, gX, gY, gZ); else this.some(this.sack.a, i); if (s.porter && s.act === "haul" && s.st === "ok") this.put(this.crate.a, i, gO, gX, gY, gZ); else this.some(this.crate.a, i); if (!dig && s.act !== "bag" && !off && !flag && !s.medic && !s.up && !(s.c.cav && this.doCavalo(i)) && !s.gun && !s.c.band && s.lift < 0.05 && s.st !== "evac") this.put(this.rifle.a, i, gO, gX, gY, gZ); else this.some(this.rifle.a, i); if (dig) this.put(this.shovel.a, i, gO, gX, gY, gZ); else this.some(this.shovel.a, i); if (off && !s.c.band && !dig && s.act !== "bag" && !caido(s)) this.put(this.sabre.a, i, gO, gX, gY, gZ); else this.some(this.sabre.a, i); if (s.c.cav) { this.k = (s.up || this.doCavalo(i)) && !off && !flag ? K : 0; this.put(this.lance.a, j, gO, gX, gY, gZ); this.k = K; }
-      this.leva[i] = 0; this.ferramenta(s, O, X, Y, Z);
+      this.leva[i] = 0; if (s.off?.k === "balde") this.poeBalde(s, O, X); this.ferramenta(s, O, X, Y, Z);
       if (s.c.band) { const m = INSTR.indexOf(PLAYS[j % PLAYS.length]); if (s.lift > 0.05 || s.st === "evac" || (s.st === "down" && s.crawl)) this.k = 0; this.put(this.instr[m].a, j, gO, gX, gY, gZ); if ((m !== 1 && m !== 2 && m !== 4) || s.st !== "ok") this.k = 0; for (const h of [0, 1]) { if (h === 0 && m !== 2) { const K0 = this.k; this.k = 0; this.some(this.stick.a, j * 2); this.k = K0; continue; } const a = h ? 0.35 : -0.35, c1 = Math.cos(0.45), s1 = Math.sin(0.45); this.put(this.stick.a, j * 2 + h, [Q[O + (h ? 11 : 8)], Q[O + (h ? 12 : 9)], Q[O + (h ? 13 : 10)]], [Math.cos(a), 0, Math.sin(a)], [-Math.sin(a) * s1, c1, Math.cos(a) * s1], [-Math.sin(a) * c1, -s1, Math.cos(a) * c1]); } this.k = K; }
       if (s.st === "dead") this.birth(s); else if (C?.viva) re.chao.volta(s, frozen ? 0 : dq); else if (C?.p) this.ergue(s, C, frozen ? 0 : dq); else if (re.amparo.mexe(i)) re.amparo.veste(s, frozen ? 0 : dq); else if (!(s.st === "down" && quem & 2 && re.carga.puxa(s, frozen ? 0 : dq)) && !L && re.ligado) re.apoio.deita(s, frozen ? 0 : dq); s.v = v0; s.lift = l0;
   }

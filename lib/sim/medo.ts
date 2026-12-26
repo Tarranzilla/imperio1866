@@ -19,7 +19,7 @@ export class Medo {
   constructor(S: Sim) { this.S = S; const n = S.men.length, f = () => new Float32Array(n); this.modo = new Uint8Array(n); this.px = f(); this.pz = f(); this.prox = f(); this.viu = f().fill(-1); this.lx = f(); this.lz = f(); this.lt = f().fill(-1); this.ox = f(); this.oz = f(); }
 
   /** Quanto calor à vista este homem aguenta: o corajoso chega a 4 m das chamas, o medroso para a 7. Sob tiro, em carga ou salvando alguém, arrisca mais; o cavalo, menos. */
-  tol(s: Soldier) { const o = s.c.order.k; return clamp(0.27 + 0.2 * s.brave + (s.seed - 0.5) * 0.08 + (s.st === "rout" || o === "charge" ? 0.08 : 0) + (s.sup > 0.4 ? 0.07 : 0) + (s.help ? 0.22 : 0) + (s.gun ? 0.06 : 0) - (s.up ? 0.1 : 0), 0.18, 0.72); }
+  tol(s: Soldier) { const o = s.c.order.k; return clamp(0.27 + 0.2 * s.brave + (s.seed - 0.5) * 0.08 + (s.st === "rout" || o === "charge" ? 0.08 : 0) + (s.sup > 0.4 ? 0.07 : 0) + (s.help ? 0.22 : 0) + (s.gun ? 0.06 : 0) + (s.off?.k === "balde" ? 0.26 : 0) - (s.up ? 0.1 : 0), 0.18, s.off?.k === "balde" ? 0.78 : 0.72); }
   teme(s: Soldier) { return this.S.wild.alight && this.S.wild.receio(s.x, s.z) > this.tol(s); }
   /** Rumo das chamas, para quem recuou e as vigia. Nulo: não há fogo que o prenda. */
   olha(s: Soldier): number | null {

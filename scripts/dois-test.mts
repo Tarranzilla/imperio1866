@@ -21,7 +21,7 @@ if (faz("obra")) {
   s.improve(t, 0, c); run(90); const G = T.idx(0, 1), casas = (v: number) => t.lip.filter((i) => T.bags[i] > 0.1 && (((i % G) - t.a.x) * t.fx + (((i / G) | 0) - t.a.z) * t.fz) * v > 1.9).length; diz("sacos dos dois lados", t.up >= 1 && casas(1) > 15 && Math.abs(casas(1) - casas(-1)) <= 2, `${casas(1)} e ${casas(-1)} casas`);
   const q = planBox(s, 0, 250, 181); diz("a caixa encosta fora do parapeito", q.trench === t && Math.abs((q.z - 176)) > 3.6, `${Math.abs(q.z - 176).toFixed(1)} m`);
   s.living = true; run(700); const H = s.homes.all.get(t); diz("nada construído por cima da barreira de trás", !!H && H.L.every((o) => Math.abs((o.x - t.a.x) * t.fx + (o.z - t.a.z) * t.fz) < 1.9) && H.salas.every((e) => !e.com), H?.L.map((o) => o.k).join(" ")); 
-  s.raze(t, 0); run(260); diz("desmanchada, o chão volta ao que era", !T.trenches.includes(t) && [-2.6, 0, 2.6].every((v) => Math.abs(h(v)) < 0.02), [-2.6, 0, 2.6].map((v) => h(v).toFixed(2)).join(" "));
+  s.winner = -1; s.mode = "treino"; s.raze(t, 0); run(260); diz("desmanchada, o chão volta ao que era", !T.trenches.includes(t) && [-2.6, 0, 2.6].every((v) => Math.abs(h(v)) < 0.02), [-2.6, 0, 2.6].map((v) => h(v).toFixed(2)).join(" "));
 }
 if (faz("lado")) {
   const { s, run, poe } = campo(912, [4, 16]), c = poe(4, 250, 176, Math.PI); obra(s, c, 250, 176, 20, true); run(190); const t = c.trench!, n = () => { const G = c.men.filter((m) => m.st === "ok"); return G.filter((m) => m.tras).length / G.length; };

@@ -18,8 +18,11 @@ export class Wear {
   spot(x: number, z: number, r: number, ch: 0 | 1 | 2 | 3, v: number) { for (let b = -r; b <= r; b += 0.5) for (let a = -r; a <= r; a += 0.5) { const d = Math.hypot(a, b) / r; if (d < 1 && x + a > 0 && z + b > 0 && x + a < W && z + b < D) this.add(x + a, z + b, ch, v * (1 - d * d)); } }
   /** Terra lançada em raios em volta da cratera. */
   raios(x: number, z: number) { const n = 13 + ((Math.random() * 6) | 0); for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, L = 3 + Math.random() ** 1.6 * 6; for (let d = 1.8; d < L; d += 0.4) { const f = 1 - d / L, s = (Math.random() - 0.5) * 0.7; const X = x + Math.sin(a) * d + Math.cos(a) * s, Z = z + Math.cos(a) * d - Math.sin(a) * s; if (X > 1 && Z > 1 && X < W - 1 && Z < D - 1) { this.add(X, Z, 0, 170 * f); if (d < L * 0.5) this.add(X, Z, 3, 60 * f); } } } }
-  /** Cava e cratera: some a relva. */
-  soil(ter: Terrain, i: number) { const x = i % GW, z = (i / GW) | 0, v = Math.max(Math.abs(ter.dig[i]) > 0.08 ? 1 : 0, ter.scar[i]) * 255; for (let b = -1; b < 1; b++) for (let a = -1; a < 1; a++) { const X = x * 2 + a, Z = z * 2 + b; if (X < 0 || Z < 0 || X >= TW || Z >= TD) continue; const k = (Z * TW + X) * 4 + 2; this.d[k] = Math.max(this.d[k], v); this.mark(X, Z); } }
+  /** Sob barricadas e estacas o capim sai, embora a terra não tenha sido mexida. */
+  pela(i: number) { this.risca(i, 255, 0); }
+  /** Cava e cratera: some a relva. À beira da vala, meio metro a mais: ali o chão já desce, e o tufo ficaria no ar. */
+  soil(ter: Terrain, i: number) { this.risca(i, Math.max(Math.abs(ter.dig[i]) > 0.08 ? 1 : 0, ter.scar[i]) * 255, ter.dig[i] < -0.3 ? 1 : 0); }
+  private risca(i: number, v: number, m: number) { const x = i % GW, z = (i / GW) | 0; for (let b = -1 - m; b < 1 + m; b++) for (let a = -1 - m; a < 1 + m; a++) { const X = x * 2 + a, Z = z * 2 + b; if (X < 0 || Z < 0 || X >= TW || Z >= TD) continue; const k = (Z * TW + X) * 4 + 2; this.d[k] = Math.max(this.d[k], v); this.mark(X, Z); } }
   flush(dt: number) { this.clock -= dt; if (this.clock > 0 || !this.ch) return; this.clock = 0.4; this.tex.clearUpdateRanges(); let n = 0; for (let z = 0; z < TD; z++) if (this.b[z] >= 0) n++; if (n <= 60) /* com muitas linhas, sem faixas: a textura vai inteira num envio só */ for (let z = 0; z < TD; z++) if (this.b[z] >= 0) this.tex.addUpdateRange((z * TW + this.a[z]) * 4, (this.b[z] - this.a[z] + 1) * 4); this.tex.needsUpdate = true; this.a.fill(TW); this.b.fill(-1); this.ch = false; }
 }
 

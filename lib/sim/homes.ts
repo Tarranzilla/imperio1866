@@ -123,6 +123,8 @@ export class Homes {
     for (const { o, d } of near) { const L = hypot(o.x - x, o.z - z) || 1, dx = (o.x - x) / L, dz = (o.z - z) / L, k = 1 - Math.max(0, d - R) / 3.2; if (this.rng.next() < STUFF[o.k].catch * (spill ? 0.8 : 0.35) * k) this.light(o); if (d < R) this.smash(o, dx, dz, 1 - Math.max(0, d) / (R * 1.6)); else this.hurt(o, 0.75 * k * this.rng.range(0.6, 1.2), dx, dz, 0.45 * k); }
   }
   /** Um segundo de fogo: consome, passa para o que está perto e para o capim. Depois de queimada, a ruína fica de pé por um tempo e desaba. */
+  /** Um balde de água sobre as peças em chamas perto de (x, z). A que mal começou a arder se salva; devolve quantas se apagam. */
+  apaga(x: number, z: number) { let n = 0; for (const o of this.items) if (o.fire > 0 && hypot(o.x - x, o.z - z) < o.r + 0.6) { if ((o.fire -= 13) <= 0 || o.char < 0.3) { n++; o.fire = 0; if (o.char < 0.6) { o.char = 0; o.rot = 0; } else { o.char = 1; o.rot = 0.01; } } this.version++; } return n; }
   private blaze(o: Item) {
     const S = this.sim, r = this.rng;
     if (o.fire > 0) {
@@ -146,8 +148,10 @@ export class Homes {
     for (const o of h.L) if (o.p >= 1 && !o.char && o.k !== "tarimba" && (calm || o.k !== "barraca")) for (const q of o.seats) if (q.h < 0 && this.open(q, s)) { const d = hypot(q.x - s.x, q.z - s.z); if (d < bd) { bd = d; b = q; } } if (b) b.by = s; return b;
   }
   /** A tarimba livre mais perto, no dormitório da vala deste homem. */
-  camaLivre(s: Soldier, calm: boolean): Seat | null {
-    const t = s.c.trench, h = t && this.all.get(t); if (!h?.salas[0].com || !(calm || s.c.cd > 90)) return null; let b: Seat | null = null, bd = 40;
+  camaLivre(s: Soldier, calm: boolean): Seat | null { return calm || s.c.cd > 90 ? this.tarimba(s.c.trench, s, 40) : null; }
+  /** A mesma coisa, numa vala qualquer. */
+  tarimba(t: Trench | null, s: Soldier, bd = 210): Seat | null {
+    const h = t && this.all.get(t); if (!h?.salas[0].com) return null; let b: Seat | null = null;
     for (const o of h.L) if (o.k === "tarimba" && o.p >= 1 && !o.char) for (const q of o.seats) if (this.open(q, s)) { const d = hypot(q.x - s.x, q.z - s.z); if (d < bd) { bd = d; b = q; } } return b;
   }
   /** A peça a que pertence este lugar. */
@@ -159,7 +163,7 @@ export class Homes {
     for (const h of [...this.all.values()]) {
       if (!T.trenches.includes(h.t)) { for (const o of [...h.L]) this.drop(h, o); this.all.delete(h.t); continue; }
       h.lit = false; for (const o of [...h.L]) {
-        if (o.char) this.blaze(o); else if (S.wild.alight && this.rng.next() < STUFF[o.k].catch * 0.3 * S.wild.glowAt(o.x, o.z)) this.light(o);
+        if (o.char) this.blaze(o); else if (S.wild.alight && this.rng.next() < STUFF[o.k].catch * (S.wild.umida(o.x, o.z) ? 0.08 : 0.3) * S.wild.glowAt(o.x, o.z)) this.light(o);
         if (!o.com && SPEC[o.k].v > 3 && T.dig[T.idx(o.x, o.z)] < -0.4) this.drop(h, o); // cavaram por cima
       }
       for (const q of h.salas) if (q.com && (h.t.raze || T.trenches.some((o) => o !== h.t && T.done(o) > 0.05 && o.st.some((p) => o.id > h.t.id && p.p > 0 && ocupa(q.com!, p.x, p.z, 0.4))))) this.abandona(h, q); // a vala vai ser tapada, ou outra obra passa por cima
@@ -172,7 +176,7 @@ export class Homes {
       const open = h.L.filter((q) => q.p < 1 && !q.char && !q.com); let o: Item | null = null;
       if (open.length < (c.active >= 14 ? 2 : 1) && h.n < h.plan.length && h.age >= due(h.n)) { const near = close ? h.plan.findIndex((k, i) => i >= h.n && SPEC[k].v < 4) : h.n; if (near < 0) { if (!open.length) continue; } else { h.plan.splice(h.n, 0, ...h.plan.splice(near, 1)); const k = h.plan[h.n++]; o = this.place(h, k, c.side); if (o) { h.L.push(o); this.index(); open.push(o); } } }
       for (const o of open) for (let k = c.men.filter((s) => s.st === "ok" && s.off?.item === o && s.off.k === "obra").length; k < (SPEC[o.k].work > 12 ? 2 : 1); k++) { // dois homens por peça, um de cada lado
-        let w: Soldier | null = null, bd = 60; for (const s of this.idle(c)) { const d = hypot(s.x - o.x, s.z - o.z) * S.mente.oficios.longe(s, o); if (d < bd) { bd = d; w = s; } } if (!w) break; { const a = Math.atan2(w.x - o.x, w.z - o.z) + (k ? 1.9 : 0), r = Math.max(0.75, o.solid + 0.45); o.by = w; w.off = { k: "obra", st: "go", x: o.x + Math.sin(a) * r, z: o.z + Math.cos(a) * r, bed: -2, t: 0, item: o }; } }
+        let w: Soldier | null = null, bd = 60; for (const s of this.idle(c)) { const d = hypot(s.x - o.x, s.z - o.z) * S.mente.oficios.longe(s, o); if (d < bd) { bd = d; w = s; } } if (!w) break; { const r = Math.max(0.75, o.solid + 0.45), eu = w, cheio = (a: number) => { let v = false; S.near(o.x + Math.sin(a) * r, o.z + Math.cos(a) * r, 0.5, (m) => { if (m !== eu && m.st === "ok" && m.off?.k === "licao") v = true; }); return v; }; let a = Math.atan2(w.x - o.x, w.z - o.z) + (k ? 1.9 : 0); for (const g of [0.8, -0.8, 1.6, -1.6]) if (cheio(a)) a += g; /* não em cima de quem ensina ou aprende */ o.by = w; w.off = { k: "obra", st: "go", x: o.x + Math.sin(a) * r, z: o.z + Math.cos(a) * r, bed: -2, t: 0, item: o }; } }
       if (c.cd > 180 && this.rng.next() < 0.3) this.meet(c, h);
     }
   }
@@ -269,7 +273,7 @@ export class Homes {
   /** Desnível debaixo de um corpo estendido na direção `f`. */
   rough(x: number, z: number, f: number) { const T = this.sim.ter, s = Math.sin(f), c = Math.cos(f); let lo = 1e9, hi = -1e9; for (let q = -0.95; q <= 0.95; q += 0.38) for (const e of [-0.2, 0.2]) { const y = T.at(x + s * q + c * e, z + c * q - s * e); lo = Math.min(lo, y); hi = Math.max(hi, y); } return hi - lo; }
   /** No chão aberto: vira-se para onde o terreno é mais plano; se não há lugar plano, dorme sentado, de costas para a subida. */
-  level(s: Soldier): { x: number; z: number; f: number; h: number } {
+  level(s: { x: number; z: number; face: number }): { x: number; z: number; f: number; h: number } {
     let bf = s.face, b = 1e9; for (let k = 0; k < 8; k++) { const f = s.face + (k * Math.PI) / 8, r = this.rough(s.x, s.z, f) + Math.abs(angDiff(s.face, f)) * 0.004; if (r < b) { b = r; bf = f; } } if (b < 0.3) return { x: s.x, z: s.z, f: bf, h: -1 };
     const T = this.sim.ter, gx = T.at(s.x + 0.7, s.z) - T.at(s.x - 0.7, s.z), gz = T.at(s.x, s.z + 0.7) - T.at(s.x, s.z - 0.7); return { x: s.x, z: s.z, f: Math.atan2(-gx, -gz), h: 0 };
   }

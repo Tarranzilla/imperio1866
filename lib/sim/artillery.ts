@@ -4,6 +4,7 @@ import type { Mapa } from "./terrain.ts";
 import { Rng, angDiff, clamp, hypot } from "./rng.ts";
 import { D, DEPOT, NC, ND, NW, W } from "./terrain.ts";
 import type { Sim } from "./sim.ts";
+import { REPOUSO } from "./repouso.ts";
 import { SHELLS, SHELL_LOT } from "./supply.ts";
 import { CAIXA, COBERTO, COSTAS, EMPURRA, ERGUE, ESPERA, ESPIA, FOGO, GANCHO, PENDURA, RECARGA, ABRE, RITMO, TAMPA, T as TEMPO, duty, type Duty } from "./drill.ts";
 import type { Chest, Company, Side, Soldier } from "./types.ts";
@@ -341,7 +342,7 @@ export class Artillery {
     });
     if (up < 1.3) { const R = r.range(1.7, 2.3) * (T.mud[T.idx(x, z)] > 0.5 ? 1.15 : 1); S.homes.blast(x, z, R + 0.6); T.crater(x, z, R, r.range(0.6, 0.95) * (wet ? 0.6 : 1)); } else if (up < 6) S.homes.blast(x, z, 0.4); // no ar, só estilhaços
     if (up < 1.3) for (const M of S.med) M.postos.estouro(x, z, s.by); if (!wet) S.wild.blast(x, z, S.t); T.puff(x, z, 2.2); T.puff(x - 4, z, 0.8);
-    S.events.push({ k: "boom", x, y, z, on: wet ? "agua" : up > 1.3 ? "ar" : "terra" });
+    S.repouso.cai(x, z, REPOUSO.granada); S.events.push({ k: "boom", x, y, z, on: wet ? "agua" : up > 1.3 ? "ar" : "terra" });
     for (const g of this.guns) { if (hypot(g.box.x - x, g.box.z - z) < 1.7 && r.next() < 0.5) this.blow(g); this.hurt(g, hypot(g.x - x, g.z - z)); } for (const h of S.cav.horses) if (h.st === "tied" || h.st === "loose") { const d = hypot(h.x - x, h.z - z); if (d < 5 && r.next() < 0.9 - d / 6) { h.st = "dead"; h.by = null; S.cav.killed++; S.events.push({ k: "horse", x: h.x, z: h.z }); } else if (d < 25 && h.st === "tied" && r.next() < 0.5) { h.st = "loose"; h.t = 0; } }
     for (const { o, d, p } of hit) if (r.next() < p) { if (S.maim(o, s.by, clamp(1.1 - d / 5, 0, 1), { x, z }) && s.gun) s.gun.hits++; if (d < 4 && o.st !== "ok") { const k = (1 - d / 4) * 1.6, L = d || 1; o.x = clamp(o.x + ((o.x - x) / L) * k, 2, W - 2); o.z = clamp(o.z + ((o.z - z) / L) * k, 2, D - 2); } }
   }
